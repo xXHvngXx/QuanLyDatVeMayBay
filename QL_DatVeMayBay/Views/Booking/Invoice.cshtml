@@ -6,13 +6,9 @@
     var ves = ViewBag.DanhSachVe as DataTable;
     var dvs = ViewBag.DanhSachDichVu as DataTable;
 
-    decimal tongTienDichVu = 0;
-    if (dvs != null)
-    {
-        foreach (DataRow d in dvs.Rows) tongTienDichVu += Convert.ToDecimal(d["ThanhTien"]);
-    }
     decimal tienGiam = Convert.ToDecimal(hd!["TienGiam"]);
-    decimal tongCongThanhToan = Convert.ToDecimal(hd["TongTienSauGiam"]) + tongTienDichVu;
+    decimal tongCongThanhToan = Convert.ToDecimal(hd["TongTien"]);
+    decimal? tax = InvoiceTax.VatIncluded(tongCongThanhToan, hd["ThueSuatGTGT"]);
     bool isCorp = hd["LoaiHoaDonVAT"]?.ToString() == "Doanh nghiệp";
     bool within72h = Convert.ToInt32(hd["Within72h"]) == 1;
     string pnr = hd["MaDatCho"].ToString()!;
@@ -25,7 +21,8 @@
     <!-- Thanh thao tác (ẩn khi in / xuất PDF) -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print" style="max-width:920px;margin:0 auto;">
         <div class="d-flex gap-2">
-            <a asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+            <a asp-action="Invoice" asp-route-maDatCho="@pnr" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
+        <a asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
                 <i class="bi bi-arrow-left me-1"></i>Quay lại hồ sơ PNR
             </a>
             <a asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3">
@@ -179,14 +176,16 @@
                     }
                 </tbody>
                 <tfoot class="border-top">
+                    @if (tax.HasValue)
+                    {
+                        <tr><td colspan="4" class="text-end">Trước GTGT</td>
+                            <td class="text-end pe-3">@((tongCongThanhToan-tax.Value).ToString("N0")) VNĐ</td></tr>
+                        <tr><td colspan="4" class="text-end">GTGT mô phỏng @Convert.ToDecimal(hd["ThueSuatGTGT"]).ToString("0.##")%</td>
+                            <td class="text-end pe-3">@tax.Value.ToString("N0") VNĐ</td></tr>
+                    }
                     <tr>
                         <td colspan="3"></td>
-                        <td class="text-end fw-semibold">Cộng tiền hàng hóa, dịch vụ:</td>
-                        <td class="text-end pe-3 fw-semibold">@tongCongThanhToan.ToString("N0") VNĐ</td>
-                    </tr>
-                    <tr>
-                        <td colspan="3"></td>
-                        <td class="text-end fw-bold text-danger fs-6">TỔNG TIỀN THANH TOÁN (ĐÃ VAT):</td>
+                        <td class="text-end fw-bold text-danger fs-6">TỔNG TIỀN THANH TOÁN</td>
                         <td class="text-end pe-3 fw-bold text-danger fs-6">@tongCongThanhToan.ToString("N0") VNĐ</td>
                     </tr>
                     <tr class="border-top bg-light">

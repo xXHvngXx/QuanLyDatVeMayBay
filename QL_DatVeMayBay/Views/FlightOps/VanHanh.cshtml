@@ -6,6 +6,7 @@
     var tbs = ViewBag.TuyenBays as DataTable;
     var mbs = ViewBag.MayBays as DataTable;
     var hist = ViewBag.RecentHistory as DataTable;
+    var stops = (DataTable)ViewBag.Stops;
 }
 <div class="container-fluid my-4 px-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -68,6 +69,13 @@
                         <label class="form-label fw-semibold">Cổng</label>
                         <input type="text" name="congRaTau" class="form-control form-control-sm" value="G12" />
                     </div>
+                    <div class="col-12">
+                        <label class="form-label w-100">Điểm dừng (mỗi dòng một mã và số phút, ví dụ DAD 60)
+                            <textarea name="diemDung" rows="2" class="form-control form-control-sm"></textarea>
+                        </label>
+                        <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
+                        <input type="hidden" name="locTau" value="@ViewBag.MaMayBay" />
+                    </div>
                     <div class="col-12 mt-2">
                         <button type="submit" class="btn btn-vj-red btn-sm w-100 fw-bold">Kiểm tra xung đột &amp; Lưu lịch bay</button>
                     </div>
@@ -82,6 +90,12 @@
                     <h6 class="fw-bold mb-0"><i class="bi bi-bar-chart-steps text-primary me-1"></i>Biểu đồ Gantt khai thác tàu bay ngày @ViewBag.Ngay</h6>
                     <form method="get" class="d-flex gap-2">
                         <input type="date" name="ngay" value="@ViewBag.Ngay" class="form-control form-control-sm" />
+                        <select name="maMayBay" class="form-select form-select-sm" aria-label="Lọc tàu bay">
+                            <option value="">Tất cả tàu</option>
+                            @if (mbs != null) { foreach (DataRow m in mbs.Rows) {
+                                <option value="@m["MaMayBay"]" selected="@(Equals(m["MaMayBay"], (object?)ViewBag.MaMayBay))">@m["MaMayBay"]</option>
+                            } }
+                        </select>
                         <button type="submit" class="btn btn-sm btn-outline-danger">Xem</button>
                     </form>
                 </div>
@@ -152,6 +166,7 @@
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
                                     <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
+                                    <input type="hidden" name="maMayBay" value="@ViewBag.MaMayBay" />
                                     <select name="trangThaiMoi" class="form-select form-select-sm" style="width:140px;">
                                         @foreach (var s in new[] { "Đang mở bán", "Mở check-in", "Đóng check-in", "Đang lên tàu", "Đã đóng cửa", "Đã cất cánh", "Đã hạ cánh" })
                                         {
@@ -164,9 +179,67 @@
                                 <form method="post" action="/Admin/VanHanh/CloneWeekly" class="d-inline ms-1">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="sourceMaCB" value="@r["MaChuyenBay"]" />
+                                    <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
+                                    <input type="hidden" name="maMayBay" value="@ViewBag.MaMayBay" />
                                     <input type="hidden" name="soTuan" value="2" />
                                     <button type="submit" class="btn btn-sm btn-outline-secondary" title="Nhân bản 2 tuần kế tiếp">+2 tuần</button>
                                 </form>
+                                @{
+                                    var flightStops = stops.Rows.Cast<DataRow>().Where(s => Equals(s["MaChuyenBay"], r["MaChuyenBay"]));
+                                    string stopsText = string.Join("\n", flightStops.Select(s => $"{s["MaSanBayTG"]} {s["ThoiGianDung"]}"));
+                                }
+                                @if (!Convert.ToBoolean(r["CoVe"]) && r["TrangThaiChuyenBay"].ToString() == "Đang mở bán" &&
+                                    Convert.ToDateTime(r["NgayGioBay"]) > DateTime.Now)
+                                {
+                                    <details class="mt-2">
+                                        <summary>Chỉnh lịch và điểm dừng</summary>
+                                        <form method="post" action="/Admin/VanHanh/EditFlight" class="row g-2 mt-1">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
+                                            <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
+                                            <input type="hidden" name="locTau" value="@ViewBag.MaMayBay" />
+                                            <label class="col-md-6 small">Tuyến
+                                                <select name="maTuyenBay" class="form-select form-select-sm">
+                                                    @if (tbs != null) { foreach (DataRow t in tbs.Rows) {
+                                                        <option value="@t["MaTuyenBay"]" selected="@(Equals(t["MaTuyenBay"], r["MaTuyenBay"]))">@t["MaTuyenBay"]</option>
+                                                    } }
+                                                </select>
+                                            </label>
+                                            <label class="col-md-6 small">Tàu bay
+                                                <select name="maMayBay" class="form-select form-select-sm">
+                                                    @if (mbs != null) { foreach (DataRow m in mbs.Rows) {
+                                                        <option value="@m["MaMayBay"]" selected="@(Equals(m["MaMayBay"], r["MaMayBay"]))">@m["MaMayBay"]</option>
+                                                    } }
+                                                </select>
+                                            </label>
+                                            <label class="col-md-6 small">Giờ đi
+                                                <input name="ngayGioBay" type="datetime-local" class="form-control form-control-sm" value="@Convert.ToDateTime(r["NgayGioBay"]).ToString("yyyy-MM-ddTHH:mm")" required />
+                                            </label>
+                                            <label class="col-md-6 small">Giờ đến
+                                                <input name="ngayGioDenDK" type="datetime-local" class="form-control form-control-sm" value="@Convert.ToDateTime(r["NgayGioDenDK"]).ToString("yyyy-MM-ddTHH:mm")" required />
+                                            </label>
+                                            <label class="col-md-6 small">Giá cơ bản
+                                                <input name="giaVeCoBan" type="number" step="1" min="1" class="form-control form-control-sm" value="@Convert.ToInt64(r["GiaVeCoBan"])" required />
+                                            </label>
+                                            <label class="col-md-6 small">Điểm dừng, ví dụ DAD 60
+                                                <textarea name="diemDung" class="form-control form-control-sm" rows="2">@stopsText</textarea>
+                                            </label>
+                                            <div><button type="submit" class="btn btn-sm btn-primary">Lưu lịch</button></div>
+                                        </form>
+                                        <form method="post" action="/Admin/VanHanh/DeleteFlight" class="mt-2"
+                                              onsubmit="return confirm('Xóa lịch chưa phát sinh vé?')">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
+                                            <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
+                                            <input type="hidden" name="maMayBay" value="@ViewBag.MaMayBay" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Xóa lịch</button>
+                                        </form>
+                                    </details>
+                                }
+                                else if (!string.IsNullOrEmpty(stopsText))
+                                {
+                                    <div class="small mt-2">Điểm dừng: @stopsText.Replace("\n", " · ")</div>
+                                }
                             </td>
                         </tr>
                     }

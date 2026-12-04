@@ -99,7 +99,9 @@ namespace QL_DatVeMayBay.Controllers
         {
             DateTime date = ngay?.Date ?? DateTime.Today.AddDays(3);
             var dtFlights = DatabaseHelper.ExecuteQuery(@"
-                SELECT * FROM dbo.vw_DanhSachChuyenBayChiTiet
+                SELECT f.*, CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.VeMayBay v WHERE v.MaChuyenBay=f.MaChuyenBay)
+                    OR EXISTS (SELECT 1 FROM dbo.YeuCauHuyDoiVe y WHERE y.MaChuyenBayMoi=f.MaChuyenBay) THEN 1 ELSE 0 END AS bit) AS CoVe
+                FROM dbo.vw_DanhSachChuyenBayChiTiet f
                 WHERE CAST(NgayGioBay AS date) = @Ngay
                   AND (@MB IS NULL OR @MB = '' OR MaMayBay = @MB)
                 ORDER BY MaMayBay, NgayGioBay;",
@@ -110,6 +112,12 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.Ngay = date.ToString("yyyy-MM-dd");
             ViewBag.MaMayBay = maMayBay ?? "";
             ViewBag.Flights = dtFlights;
+            ViewBag.Stops = DatabaseHelper.ExecuteQuery("""
+                SELECT s.MaChuyenBay, s.MaSanBayTG, s.ThoiGianDung
+                FROM dbo.ChiTietChuyenBay s JOIN dbo.ChuyenBay c ON c.MaChuyenBay = s.MaChuyenBay
+                WHERE c.NgayGioBay >= @Ngay AND c.NgayGioBay < DATEADD(DAY, 1, @Ngay)
+                ORDER BY s.MaChuyenBay, s.ThuTuDung;
+                """, CommandType.Text, new SqlParameter("@Ngay", date));
             ViewBag.TuyenBays = DatabaseHelper.ExecuteQuery("SELECT MaTuyenBay, MaSanBayDi, MaSanBayDen FROM dbo.TuyenBay ORDER BY MaTuyenBay;");
             ViewBag.MayBays = DatabaseHelper.ExecuteQuery("SELECT MaMayBay, TenMayBay, MaHang, TrangThai, TongSoGhe FROM dbo.MayBay ORDER BY MaHang, MaMayBay;");
             ViewBag.RecentHistory = DatabaseHelper.ExecuteQuery(@"
@@ -125,33 +133,92 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CreateFlight(
             string maChuyenBay, string maTuyenBay, string maMayBay, DateTime ngayGioBay, DateTime ngayGioDenDK, decimal giaVeCoBan,
-            string? nhaGaDi = "T1", string? nhaGaDen = "T1", string? quayCheckIn = "C01–C06", string? congRaTau = "G12")
+            string? nhaGaDi = "T1", string? nhaGaDen = "T1", string? quayCheckIn = "C01–C06", string? congRaTau = "G12", string? diemDung = null, string? ngay = null, string? locTau = null)
         {
+            if (!ModelState.IsValid || !TryParseStops(diemDung, out var stops))
+            {
+                TempData["Error"] = "Kiểm tra lại lịch bay. Mỗi điểm dừng nhập trên một dòng, theo mẫu DAD 60.";
+                return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay = locTau });
+            }
             var (ok, msg) = await _ops.CreateFlightAsync(maChuyenBay, maTuyenBay, maMayBay, ngayGioBay, ngayGioDenDK, giaVeCoBan,
-                nhaGaDi ?? "T1", nhaGaDen ?? "T1", quayCheckIn, congRaTau, User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            if (ok) TempData["Success"] = msg; else TempData["Error"] = msg;
-            return RedirectToAction("VanHanh", new { ngay = ngayGioBay.ToString("yyyy-MM-dd") });
+                nhaGaDi ?? "T1", nhaGaDen ?? "T1", quayCheckIn, congRaTau, User.GetUserId()!, User.GetDisplayName(), ClientIp(), stops);
+            TempData[ok ? "Success" : "Error"] = msg;
+            return RedirectToAction(nameof(VanHanh), new { ngay = ngay ?? ngayGioBay.ToString("yyyy-MM-dd"), maMayBay = locTau });
+        }
+
+        [Authorize(Policy = AuthPolicies.VanHanh)]
+        [HttpPost("/Admin/VanHanh/SaveStops")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveStops(string maChuyenBay, string? diemDung, string? ngay, string? maMayBay)
+        {
+            if (!TryParseStops(diemDung, out var stops))
+            {
+                TempData["Error"] = "Nhập mỗi điểm dừng trên một dòng, theo mẫu DAD 60.";
+                return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay });
+            }
+            var (ok, msg) = await _ops.SaveStopsAsync(maChuyenBay, stops, User.GetUserId()!, User.GetDisplayName(), ClientIp());
+            TempData[ok ? "Success" : "Error"] = msg;
+            return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay });
+        }
+
+        [Authorize(Policy = AuthPolicies.VanHanh)]
+        [HttpPost("/Admin/VanHanh/EditFlight")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> EditFlight(string maChuyenBay, string maTuyenBay, string maMayBay,
+            DateTime ngayGioBay, DateTime ngayGioDenDK, decimal giaVeCoBan, string? diemDung, string? ngay, string? locTau)
+        {
+            if (!ModelState.IsValid || !TryParseStops(diemDung, out var stops))
+            {
+                TempData["Error"] = "Kiểm tra dữ liệu lịch bay và điểm dừng.";
+                return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay = locTau });
+            }
+            var (ok, msg) = await _ops.EditFlightAsync(maChuyenBay, maTuyenBay, maMayBay, ngayGioBay, ngayGioDenDK,
+                giaVeCoBan, stops, User.GetUserId()!, User.GetDisplayName(), ClientIp());
+            TempData[ok ? "Success" : "Error"] = msg;
+            return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay = locTau });
+        }
+
+        [Authorize(Policy = AuthPolicies.VanHanh)]
+        [HttpPost("/Admin/VanHanh/DeleteFlight")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteFlight(string maChuyenBay, string? ngay, string? maMayBay, string? returnUrl)
+        {
+            var (ok, msg) = await _ops.DeleteUnusedFlightAsync(maChuyenBay, User.GetUserId()!, User.GetDisplayName(), ClientIp());
+            TempData[ok ? "Success" : "Error"] = msg;
+            return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl!) : RedirectToAction(nameof(VanHanh), new { ngay, maMayBay });
+        }
+
+        internal static bool TryParseStops(string? input, out List<(string Airport, int Minutes)> stops)
+        {
+            stops = [];
+            foreach (var line in (input ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length != 2 || !int.TryParse(fields[1], out int minutes)) return false;
+                stops.Add((fields[0].ToUpperInvariant(), minutes));
+            }
+            return true;
         }
 
         [Authorize(Policy = AuthPolicies.VanHanh)]
         [HttpPost("/Admin/VanHanh/CloneWeekly")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> CloneWeekly(string sourceMaCB, int soTuan = 4)
+        public async Task<IActionResult> CloneWeekly(string sourceMaCB, int soTuan = 4, string? ngay = null, string? maMayBay = null)
         {
             var (ok, msg) = await _ops.CloneFlightWeeklyAsync(sourceMaCB, soTuan, User.GetUserId()!, User.GetDisplayName(), ClientIp());
             if (ok) TempData["Success"] = msg; else TempData["Error"] = msg;
-            return RedirectToAction("VanHanh");
+            return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay });
         }
 
         [Authorize(Policy = AuthPolicies.VanHanh)]
         [HttpPost("/Admin/VanHanh/UpdateStatus")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateStatus(string maChuyenBay, string trangThaiMoi, string? lyDo, string? congRaTau, string? quayCheckIn, string? bangChuyen, string? ngay)
+        public async Task<IActionResult> UpdateStatus(string maChuyenBay, string trangThaiMoi, string? lyDo, string? congRaTau, string? quayCheckIn, string? bangChuyen, string? ngay, string? maMayBay)
         {
             var (ok, msg) = await _ops.UpdateOperationalStatusAsync(maChuyenBay, trangThaiMoi, lyDo, congRaTau, quayCheckIn, bangChuyen,
                 User.GetUserId()!, User.GetDisplayName(), ClientIp());
             if (ok) TempData["Success"] = msg; else TempData["Error"] = msg;
-            return RedirectToAction("VanHanh", new { ngay });
+            return RedirectToAction(nameof(VanHanh), new { ngay, maMayBay });
         }
 
         // =========================================================================
@@ -341,6 +408,28 @@ namespace QL_DatVeMayBay.Controllers
             var (ok, msg) = await _ops.GenerateSeatMapAsync(maMayBay, soHang, cauHinh, soHangThuongGia, hangThoatHiem, User.GetUserId()!, User.GetDisplayName(), ClientIp());
             if (ok) TempData["Success"] = msg; else TempData["Error"] = msg;
             return RedirectToAction("DanhMuc", new { tab = "maybay" });
+        }
+
+        [Authorize(Policy = AuthPolicies.QuanTri)]
+        [HttpPost("/Admin/DanhMuc/SaveHeSoHangGhe")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveHeSoHangGhe(string maHangGhe, string? heSo)
+        {
+            if (maHangGhe is not ("ECO" or "BUS" or "FIR")
+                || !decimal.TryParse(heSo?.Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out decimal factor)
+                || factor is < 1 or > 10 || decimal.Round(factor, 2) != factor)
+            {
+                TempData["Error"] = "Hệ số giá phải từ 1 đến 10, tối đa hai chữ số thập phân.";
+                return RedirectToAction(nameof(DanhMuc), new { tab = "goigia" });
+            }
+
+            DatabaseHelper.ExecuteNonQuery("UPDATE dbo.HangGhe SET HeSoGia = @HeSo WHERE MaHangGhe = @Hang;",
+                CommandType.Text, new SqlParameter("@HeSo", factor), new SqlParameter("@Hang", maHangGhe));
+            await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "UPDATE_FARE_FACTOR", "HangGhe", maHangGhe,
+                null, new { HeSoGia = factor }, ClientIp());
+            TempData["Success"] = $"Đã cập nhật hệ số hạng {maHangGhe}.";
+            return RedirectToAction(nameof(DanhMuc), new { tab = "goigia" });
         }
 
         [Authorize(Policy = AuthPolicies.VanHanh)]

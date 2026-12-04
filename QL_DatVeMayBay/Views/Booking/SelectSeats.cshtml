@@ -286,7 +286,7 @@
     const teCount = @treEm;
     const ebCount = @emBe;
     const seatedCount = @soGheCanChon;
-    const taxTotal = @(taxPerPax * nguoiLon + taxPerChild * treEm);
+    const taxTotal = @((taxPerPax * nguoiLon + taxPerChild * treEm).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     function togglePassportExpiry(idx) {
         const val = document.getElementById('docType_' + idx).value;

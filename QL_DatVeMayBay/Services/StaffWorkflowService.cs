@@ -12,6 +12,8 @@ namespace QL_DatVeMayBay.Services
         Task<(bool Ok, string Message, string? MaDatCho)> CreateCounterBookingAsync(
             string maCB, int maGhe, string tenHK, DateTime ngaySinh, string loaiGiayTo, string soGiayTo,
             string sdt, string email, string phuongThuc, bool thuTienNgay, string maNV, string tenNV, string? ip);
+        Task<(bool Ok, string Message)> FinishCounterBookingAsync(string pnr, string? method, bool collect,
+            string staff, string staffName, bool isAdmin, string? ip);
         Task<(bool Ok, string Message)> OpenCashierShiftAsync(string maNV, string tenNV, decimal tienMatDauCa, string? ip);
         Task<(bool Ok, string Message)> CloseCashierShiftAsync(int maKetCa, string maNV, string tenNV, decimal tienMatNopVe, string? ghiChu, string? ip);
         Task<(bool Ok, string Message)> ConfirmCashierShiftAsync(int maKetCa, string maNVXacNhan, string tenNVXacNhan, string? ip);
@@ -254,78 +256,83 @@ namespace QL_DatVeMayBay.Services
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
+            if (!CounterMethods.Contains(phuongThuc) || string.IsNullOrWhiteSpace(tenHK) ||
+                string.IsNullOrWhiteSpace(sdt) || string.IsNullOrWhiteSpace(soGiayTo))
+                return (false, "Thiếu thông tin hoặc phương thức thu tiền chưa hợp lệ.", null);
 
-            // 1. Tìm hoặc tạo hồ sơ khách vãng lai nhanh (theo SĐT)
-            string maKH;
-            using (var qKH = new SqlCommand("SELECT TOP 1 MaKH FROM dbo.KhachHang WHERE SDT = @SDT;", conn))
-            {
-                qKH.Parameters.AddWithValue("@SDT", sdt.Trim());
-                var existing = await qKH.ExecuteScalarAsync();
-                if (existing != null && existing != DBNull.Value)
-                {
-                    maKH = existing.ToString()!;
-                }
-                else
-                {
-                    int nextNum = Convert.ToInt32(await new SqlCommand("SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(MaKH, 3, 10) AS int)), 0) + 1 FROM dbo.KhachHang;", conn).ExecuteScalarAsync());
-                    maKH = "KH" + nextNum.ToString("D5");
-                    using var insKH = new SqlCommand(@"
-                        INSERT INTO dbo.KhachHang (MaKH, TenKH, GioiTinh, NgaySinh, SDT, Email, MatKhau, LoaiKhachHang, CCCD, QuocTich, TrangThaiKhoa)
-                        VALUES (@Ma, @Ten, N'Nam', @NS, @SDT, @Email, @Pwd, N'Việt Nam', @Doc, N'Việt Nam', 0);", conn);
-                    insKH.Parameters.AddWithValue("@Ma", maKH);
-                    insKH.Parameters.AddWithValue("@Ten", tenHK.Trim());
-                    insKH.Parameters.AddWithValue("@NS", ngaySinh.Date);
-                    insKH.Parameters.AddWithValue("@SDT", sdt.Trim());
-                    insKH.Parameters.AddWithValue("@Email", string.IsNullOrWhiteSpace(email) ? $"{maKH.ToLowerInvariant()}@guest.skyvn.vn" : email.Trim());
-                    insKH.Parameters.AddWithValue("@Pwd", PasswordHasherService.HashPassword("Guest@" + Random.Shared.Next(100000, 999999)));
-                    insKH.Parameters.AddWithValue("@Doc", soGiayTo.Trim().ToUpperInvariant());
-                    await insKH.ExecuteNonQueryAsync();
-                }
-            }
-
-            // 2. Lấy giá ghế & thuế phí
-            decimal giaCoBan = 0m, giaSauHang = 0m, giaChonGhe = 0m;
-            string maHangGhe = "ECO";
-            bool isIntl = false;
-            using (var q = new SqlCommand(@"
-                SELECT cb.GiaVeCoBan, g.MaHangGhe, dbo.fn_TinhGiaVeThucTe(cb.GiaVeCoBan, g.MaHangGhe), g.GiaChonGhe,
-                       CASE WHEN sb1.QuocGia <> N'Việt Nam' OR sb2.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END
-                FROM dbo.ChuyenBay cb
-                JOIN dbo.TuyenBay tb ON cb.MaTuyenBay = tb.MaTuyenBay
-                JOIN dbo.SanBay sb1 ON tb.MaSanBayDi = sb1.MaSanBay
-                JOIN dbo.SanBay sb2 ON tb.MaSanBayDen = sb2.MaSanBay
-                JOIN dbo.GheNgoi g ON g.MaMayBay = cb.MaMayBay
-                WHERE cb.MaChuyenBay = @CB AND g.MaGhe = @Ghe;", conn))
-            {
-                q.Parameters.AddWithValue("@CB", maCB);
-                q.Parameters.AddWithValue("@Ghe", maGhe);
-                using var rd = await q.ExecuteReaderAsync();
-                if (!await rd.ReadAsync()) return (false, "Chuyến bay hoặc ghế ngồi không hợp lệ.", null);
-                giaCoBan = rd.GetDecimal(0); maHangGhe = rd.GetString(1); giaSauHang = rd.GetDecimal(2);
-                giaChonGhe = rd.GetDecimal(3); isIntl = rd.GetInt32(4) == 1;
-            }
-
-            decimal thue = await _pricing.GetTaxFeeAsync(isIntl, "Người lớn");
-            decimal tongVe = giaSauHang + thue + giaChonGhe;
-
-            var tvp = new DataTable();
-            tvp.Columns.Add("HuongBay", typeof(string)); tvp.Columns.Add("ThuTuChang", typeof(int));
-            tvp.Columns.Add("MaChuyenBay", typeof(string)); tvp.Columns.Add("MaGhe", typeof(int));
-            tvp.Columns.Add("MaHangGhe", typeof(string)); tvp.Columns.Add("TenHanhKhach", typeof(string));
-            tvp.Columns.Add("NgaySinh", typeof(DateTime)); tvp.Columns.Add("CCCD_HanhKhach", typeof(string));
-            tvp.Columns.Add("LoaiGiayTo", typeof(string)); tvp.Columns.Add("SoGiayTo", typeof(string));
-            tvp.Columns.Add("HanHoChieu", typeof(DateTime)); tvp.Columns.Add("QuocTich", typeof(string));
-            tvp.Columns.Add("LoaiHanhKhach", typeof(string)); tvp.Columns.Add("NguoiLonDiCung", typeof(string));
-            tvp.Columns.Add("GiaCoBan", typeof(decimal)); tvp.Columns.Add("ThuePhi", typeof(decimal)); tvp.Columns.Add("GiaVe", typeof(decimal));
-
-            tvp.Rows.Add("DI", 1, maCB, maGhe, maHangGhe, tenHK.Trim().ToUpperInvariant(), ngaySinh.Date,
-                soGiayTo.Trim().ToUpperInvariant(), loaiGiayTo, soGiayTo.Trim().ToUpperInvariant(), DBNull.Value,
-                "Việt Nam", "Người lớn", DBNull.Value, giaSauHang, thue, tongVe);
-
-            string pnr = "PNR" + DateTime.Now.ToString("yyMMdd") + Random.Shared.Next(1000, 9999);
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
             try
             {
-                using (var cmd = new SqlCommand("sp_DatVeMayBay_Batch", conn))
+
+                // 1. Tìm hoặc tạo hồ sơ khách vãng lai nhanh (theo SĐT)
+                string maKH;
+                using (var qKH = new SqlCommand("SELECT TOP 1 MaKH FROM dbo.KhachHang WHERE SDT = @SDT;", conn, tx))
+                {
+                    qKH.Parameters.AddWithValue("@SDT", sdt.Trim());
+                    var existing = await qKH.ExecuteScalarAsync();
+                    if (existing != null && existing != DBNull.Value)
+                    {
+                        maKH = existing.ToString()!;
+                    }
+                    else
+                    {
+                        int nextNum = Convert.ToInt32(await new SqlCommand("SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(MaKH, 3, 10) AS int)), 0) + 1 FROM dbo.KhachHang;", conn, tx).ExecuteScalarAsync());
+                        maKH = "KH" + nextNum.ToString("D5");
+                        using var insKH = new SqlCommand(@"
+                            INSERT INTO dbo.KhachHang (MaKH, TenKH, GioiTinh, NgaySinh, SDT, Email, MatKhau, LoaiKhachHang, CCCD, QuocTich, TrangThaiKhoa)
+                            VALUES (@Ma, @Ten, N'Nam', @NS, @SDT, @Email, @Pwd, N'Việt Nam', @Doc, N'Việt Nam', 0);", conn, tx);
+                        insKH.Parameters.AddWithValue("@Ma", maKH);
+                        insKH.Parameters.AddWithValue("@Ten", tenHK.Trim());
+                        insKH.Parameters.AddWithValue("@NS", ngaySinh.Date);
+                        insKH.Parameters.AddWithValue("@SDT", sdt.Trim());
+                        insKH.Parameters.AddWithValue("@Email", string.IsNullOrWhiteSpace(email) ? $"{maKH.ToLowerInvariant()}@guest.skyvn.vn" : email.Trim());
+                        insKH.Parameters.AddWithValue("@Pwd", PasswordHasherService.HashPassword("Guest@" + Random.Shared.Next(100000, 999999)));
+                        insKH.Parameters.AddWithValue("@Doc", soGiayTo.Trim().ToUpperInvariant());
+                        await insKH.ExecuteNonQueryAsync();
+                    }
+                }
+
+                // 2. Lấy giá ghế & thuế phí
+                decimal giaCoBan = 0m, giaSauHang = 0m, giaChonGhe = 0m;
+                string maHangGhe = "ECO";
+                bool isIntl = false;
+                using (var q = new SqlCommand(@"
+                    SELECT cb.GiaVeCoBan, g.MaHangGhe, dbo.fn_TinhGiaVeThucTe(cb.GiaVeCoBan, g.MaHangGhe), g.GiaChonGhe,
+                           CASE WHEN sb1.QuocGia <> N'Việt Nam' OR sb2.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END
+                    FROM dbo.ChuyenBay cb
+                    JOIN dbo.TuyenBay tb ON cb.MaTuyenBay = tb.MaTuyenBay
+                    JOIN dbo.SanBay sb1 ON tb.MaSanBayDi = sb1.MaSanBay
+                    JOIN dbo.SanBay sb2 ON tb.MaSanBayDen = sb2.MaSanBay
+                    JOIN dbo.GheNgoi g ON g.MaMayBay = cb.MaMayBay
+                    WHERE cb.MaChuyenBay = @CB AND g.MaGhe = @Ghe;", conn, tx))
+                {
+                    q.Parameters.AddWithValue("@CB", maCB);
+                    q.Parameters.AddWithValue("@Ghe", maGhe);
+                    using var rd = await q.ExecuteReaderAsync();
+                    if (!await rd.ReadAsync()) return (false, "Chuyến bay hoặc ghế ngồi không hợp lệ.", null);
+                    giaCoBan = rd.GetDecimal(0); maHangGhe = rd.GetString(1); giaSauHang = rd.GetDecimal(2);
+                    giaChonGhe = rd.GetDecimal(3); isIntl = rd.GetInt32(4) == 1;
+                }
+
+                decimal thue = await _pricing.GetTaxFeeAsync(isIntl, "Người lớn");
+                decimal tongVe = giaSauHang + thue + giaChonGhe;
+
+                var tvp = new DataTable();
+                tvp.Columns.Add("HuongBay", typeof(string)); tvp.Columns.Add("ThuTuChang", typeof(int));
+                tvp.Columns.Add("MaChuyenBay", typeof(string)); tvp.Columns.Add("MaGhe", typeof(int));
+                tvp.Columns.Add("MaHangGhe", typeof(string)); tvp.Columns.Add("TenHanhKhach", typeof(string));
+                tvp.Columns.Add("NgaySinh", typeof(DateTime)); tvp.Columns.Add("CCCD_HanhKhach", typeof(string));
+                tvp.Columns.Add("LoaiGiayTo", typeof(string)); tvp.Columns.Add("SoGiayTo", typeof(string));
+                tvp.Columns.Add("HanHoChieu", typeof(DateTime)); tvp.Columns.Add("QuocTich", typeof(string));
+                tvp.Columns.Add("LoaiHanhKhach", typeof(string)); tvp.Columns.Add("NguoiLonDiCung", typeof(string));
+                tvp.Columns.Add("GiaCoBan", typeof(decimal)); tvp.Columns.Add("ThuePhi", typeof(decimal)); tvp.Columns.Add("GiaVe", typeof(decimal));
+
+                tvp.Rows.Add("DI", 1, maCB, maGhe, maHangGhe, tenHK.Trim().ToUpperInvariant(), ngaySinh.Date,
+                    soGiayTo.Trim().ToUpperInvariant(), loaiGiayTo, soGiayTo.Trim().ToUpperInvariant(), DBNull.Value,
+                    "Việt Nam", "Người lớn", DBNull.Value, giaSauHang, thue, tongVe);
+
+                string pnr = "PNR" + DateTime.Now.ToString("yyMMdd") + Random.Shared.Next(1000, 9999);
+                using (var cmd = new SqlCommand("sp_DatVeMayBay_Batch", conn, tx))
                 {
                     cmd.CommandType = CommandType.StoredProcedure;
                     cmd.Parameters.AddWithValue("@MaDatCho", pnr);
@@ -341,7 +348,7 @@ namespace QL_DatVeMayBay.Services
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                using (var upMeta = new SqlCommand("UPDATE dbo.PhieuDatCho SET KenhDat = N'QUẦY', MaNV_TaoDon = @NV WHERE MaDatCho = @PNR;", conn))
+                using (var upMeta = new SqlCommand("UPDATE dbo.PhieuDatCho SET KenhDat = N'QUẦY', MaNV_TaoDon = @NV WHERE MaDatCho = @PNR;", conn, tx))
                 {
                     upMeta.Parameters.AddWithValue("@NV", maNV);
                     upMeta.Parameters.AddWithValue("@PNR", pnr);
@@ -352,7 +359,7 @@ namespace QL_DatVeMayBay.Services
                 {
                     string maHD = "HD" + DateTime.Now.ToString("yyMMddHHmm") + Random.Shared.Next(100, 999);
                     if (maHD.Length > 15) maHD = maHD[..15];
-                    using var cmdPay = new SqlCommand("sp_ThanhToanDonVe", conn);
+                    using var cmdPay = new SqlCommand("sp_ThanhToanDonVe", conn, tx);
                     cmdPay.CommandType = CommandType.StoredProcedure;
                     cmdPay.Parameters.AddWithValue("@MaHD", maHD);
                     cmdPay.Parameters.AddWithValue("@MaDatCho", pnr);
@@ -361,12 +368,10 @@ namespace QL_DatVeMayBay.Services
                     cmdPay.Parameters.AddWithValue("@MaGiaoDich", $"POS_{pnr}");
                     await cmdPay.ExecuteNonQueryAsync();
 
-                    await _seatService.BroadcastSeatChangeAsync(maCB, new[] { maGhe }, true, "sold", $"Xuất vé tại quầy PNR {pnr}.");
                 }
-                else
-                {
-                    await _seatService.BroadcastSeatChangeAsync(maCB, new[] { maGhe }, true, "held", $"Giữ chỗ 15p tại quầy PNR {pnr}.");
-                }
+
+                tx.Commit();
+                await _seatService.BroadcastSeatChangeAsync(maCB, new[] { maGhe }, true, thuTienNgay ? "sold" : "held");
 
                 await _audit.LogAsync("NV", maNV, tenNV, "COUNTER_BOOKING", "PhieuDatCho", pnr, null,
                     new { maCB, maGhe, tenHK, tongVe, thuTienNgay, phuongThuc }, ip);
@@ -379,6 +384,68 @@ namespace QL_DatVeMayBay.Services
             {
                 return (false, ex.Message, null);
             }
+        }
+
+        private static readonly HashSet<string> CounterMethods = ["Tiền mặt", "Thẻ ATM nội địa", "VietQR"];
+
+        public async Task<(bool Ok, string Message)> FinishCounterBookingAsync(string pnr, string? method, bool collect,
+            string staff, string staffName, bool isAdmin, string? ip)
+        {
+            if (collect && (method == null || !CounterMethods.Contains(method)))
+                return (false, "Chọn phương thức thu tiền tại quầy.");
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction();
+            var released = new List<(string Flight, int Seat)>();
+            try
+            {
+                using var booking = new SqlCommand("""
+                    SELECT TrangThai FROM dbo.PhieuDatCho WITH (UPDLOCK,HOLDLOCK)
+                    WHERE MaDatCho=@PNR AND KenhDat=N'QUẦY' AND (@Admin=1 OR MaNV_TaoDon=@NV);
+                    """, conn, tx);
+                booking.Parameters.AddWithValue("@PNR", pnr);
+                booking.Parameters.AddWithValue("@NV", staff);
+                booking.Parameters.AddWithValue("@Admin", isAdmin);
+                string? state = (string?)await booking.ExecuteScalarAsync();
+                if (state == "Đã thanh toán" && collect)
+                    return (true, "Đơn đã được thu tiền trước đó.");
+                if (state != "Chờ thanh toán")
+                    return (false, "Đơn không được phân cho bạn hoặc không còn giữ chỗ.");
+
+                if (collect)
+                {
+                    using var pay = new SqlCommand("dbo.sp_ThanhToanDonVe", conn, tx) { CommandType = CommandType.StoredProcedure };
+                    pay.Parameters.AddWithValue("@MaHD", $"HD{Guid.NewGuid():N}"[..15].ToUpperInvariant());
+                    pay.Parameters.AddWithValue("@MaDatCho", pnr);
+                    pay.Parameters.AddWithValue("@MaNV", staff);
+                    pay.Parameters.AddWithValue("@PhuongThuc", method!);
+                    pay.Parameters.AddWithValue("@MaGiaoDich", $"POS_{pnr}");
+                    pay.Parameters.AddWithValue("@SuppressResult", true);
+                    await pay.ExecuteNonQueryAsync();
+                }
+                else
+                {
+                    using var cancel = new SqlCommand("dbo.sp_KetThucDonCho", conn, tx) { CommandType = CommandType.StoredProcedure };
+                    cancel.Parameters.AddWithValue("@PNR", pnr);
+                    cancel.Parameters.AddWithValue("@TrangThai", "Đã hủy");
+                    using var rows = await cancel.ExecuteReaderAsync();
+                    while (await rows.ReadAsync()) released.Add((rows.GetString(0), rows.GetInt32(1)));
+                }
+                tx.Commit();
+            }
+            catch (SqlException ex)
+            {
+                return (false, ex.Message);
+            }
+            if (collect)
+                await _seatService.BroadcastPaymentSeatsAsync(pnr, $"POS_{pnr}", "VE_MAY_BAY");
+            else
+                foreach (var flight in released.GroupBy(s => s.Flight))
+                    await _seatService.BroadcastSeatChangeAsync(flight.Key, flight.Select(s => s.Seat).ToArray(), false, "available");
+
+            await _audit.LogAsync("NV", staff, staffName, collect ? "COLLECT_COUNTER_ORDER" : "CANCEL_COUNTER_ORDER",
+                "PhieuDatCho", pnr, null, new { method }, ip);
+            return (true, collect ? $"Đã thu tiền và xuất vé cho {pnr}." : $"Đã hủy đơn giữ chỗ {pnr}.");
         }
 
         public async Task<(bool Ok, string Message)> OpenCashierShiftAsync(string maNV, string tenNV, decimal tienMatDauCa, string? ip)

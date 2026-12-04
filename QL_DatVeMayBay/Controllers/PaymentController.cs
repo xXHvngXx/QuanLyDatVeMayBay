@@ -30,6 +30,8 @@ namespace QL_DatVeMayBay.Controllers
         private readonly IAuditService _audit;
         private readonly IHubContext<SeatHub> _hubContext;
         private readonly IWebHostEnvironment _env;
+        private readonly ISeatService _seats;
+        private readonly INotificationService _notifications;
 
         public PaymentController(
             IConfiguration config,
@@ -39,7 +41,7 @@ namespace QL_DatVeMayBay.Controllers
             IAssignmentService assignment,
             IAuditService audit,
             IHubContext<SeatHub> hubContext,
-            IWebHostEnvironment env)
+            IWebHostEnvironment env, ISeatService seats, INotificationService notifications)
         {
             _config = config;
             _connStr = config.GetConnectionString("DefaultConnection")!;
@@ -50,6 +52,8 @@ namespace QL_DatVeMayBay.Controllers
             _audit = audit;
             _hubContext = hubContext;
             _env = env;
+            _seats = seats;
+            _notifications = notifications;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -124,6 +128,8 @@ namespace QL_DatVeMayBay.Controllers
                 cmd.CommandType = CommandType.StoredProcedure;
                 cmd.Parameters.AddWithValue("@MaGiaoDich", maGiaoDich);
                 cmd.Parameters.AddWithValue("@AnhUrl", relativeUrl);
+                cmd.Parameters.AddWithValue("@PNR", maDatCho);
+                cmd.Parameters.AddWithValue("@BaoGia", signature);
                 cmd.Parameters.AddWithValue("@GhiChu", string.IsNullOrWhiteSpace(ghiChu) ? DBNull.Value : ghiChu.Trim());
                 await cmd.ExecuteNonQueryAsync();
 
@@ -158,37 +164,130 @@ namespace QL_DatVeMayBay.Controllers
             return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
         }
 
-        // Interactive Sandbox Callback (có AntiForgeryToken cho nút mô phỏng trên giao diện)
-        [Authorize]
+        [Authorize(Policy = AuthPolicies.KhachHang)]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Callback(
-            string maGiaoDich,
-            string maDatCho,
-            string loaiGiaoDich,
-            decimal soTien,
-            string phuongThuc,
-            string ketQua,
-            string signature)
+        public async Task<IActionResult> ChangeVoucher(string maDatCho, string maGiaoDich, string? maKM)
         {
+            string? code = string.IsNullOrWhiteSpace(maKM) ? null : maKM.Trim().ToUpperInvariant();
+            if (code?.Length > 20)
+            {
+                TempData["Error"] = "Mã voucher tối đa 20 ký tự.";
+                return PaymentPage(maDatCho, maGiaoDich);
+            }
             if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp()))
                 return Forbid();
 
-            var res = await _paymentService.ConfirmTransactionAsync(
-                maGiaoDich, maDatCho, loaiGiaoDich, soTien, phuongThuc, ketQua, signature, ClientIp());
-
-            if (res.Success)
+            await using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction();
+            try
             {
-                TempData["Success"] = res.IdempotentReplay
-                    ? $"Giao dịch {maGiaoDich} đã được xử lý trước đó (Idempotent) cho PNR {maDatCho}."
-                    : $"Thanh toán {phuongThuc} thành công! Vé/Dịch vụ cho mã đặt chỗ {maDatCho} đã được kích hoạt.";
-                return RedirectToAction("Lookup", "Booking", new { maDatCho });
+                using var cmd = new SqlCommand("dbo.sp_DoiVoucherDonCho", conn, tx) { CommandType = CommandType.StoredProcedure };
+                cmd.Parameters.AddWithValue("@PNR", maDatCho);
+                cmd.Parameters.AddWithValue("@GD", maGiaoDich);
+                cmd.Parameters.AddWithValue("@KH", User.GetUserId()!);
+                cmd.Parameters.Add("@MaKM", SqlDbType.VarChar, 20).Value = (object?)code ?? DBNull.Value;
+                if (await cmd.ExecuteScalarAsync() is not decimal amount)
+                    throw new InvalidOperationException("Thiếu kết quả cập nhật voucher.");
+                using var refresh = new SqlCommand("""
+                    UPDATE dbo.GiaoDichThanhToan SET SoTien=@Tien, Signature=@Sig, QrImageUrl=@QR, NgayCapNhat=GETDATE()
+                    WHERE MaGiaoDich=@GD AND MaDatCho=@PNR AND TrangThai=N'Chờ thanh toán';
+                    """, conn, tx);
+                refresh.Parameters.AddWithValue("@Tien", amount);
+                refresh.Parameters.AddWithValue("@Sig", _gateway.ComputeSignature(maGiaoDich, maDatCho, amount, "VE_MAY_BAY"));
+                refresh.Parameters.AddWithValue("@QR", _gateway.BuildQrUrl(amount, $"{maDatCho} VE_MAY_BAY"));
+                refresh.Parameters.AddWithValue("@GD", maGiaoDich);
+                refresh.Parameters.AddWithValue("@PNR", maDatCho);
+                await refresh.ExecuteNonQueryAsync();
+                tx.Commit();
+                TempData["Success"] = code == null ? "Đã gỡ voucher." : $"Đã áp dụng voucher {code}.";
+            }
+            catch (SqlException ex)
+            {
+                TempData["Error"] = ex.Number == 1205 ? "Đơn vừa được xử lý ở phiên khác. Vui lòng thử lại." : ex.Message;
+            }
+            return PaymentPage(maDatCho, maGiaoDich);
+        }
+
+        [Authorize(Policy = AuthPolicies.KhachHang)]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Callback(string maGiaoDich, string maDatCho, string phuongThuc, string ketQua, string signature)
+        {
+            if (!_env.IsDevelopment()) return NotFound();
+            string? channel = phuongThuc switch { "VNPAY" => "VNPay", "MOMO" => "Ví MoMo", _ => null };
+            if (channel == null || ketQua is not ("SUCCESS" or "FAILED")) return BadRequest();
+            if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp()))
+                return Forbid();
+
+            var released = new List<(string Flight, int Seat)>();
+            string result = "";
+            bool replay = false;
+            await using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            try
+            {
+                using var cmd = new SqlCommand("dbo.sp_ThanhToanMoPhong", conn) { CommandType = CommandType.StoredProcedure };
+                cmd.Parameters.AddWithValue("@PNR", maDatCho);
+                cmd.Parameters.AddWithValue("@GD", maGiaoDich);
+                cmd.Parameters.AddWithValue("@KH", User.GetUserId()!);
+                cmd.Parameters.AddWithValue("@BaoGia", signature);
+                cmd.Parameters.AddWithValue("@PhuongThuc", channel);
+                cmd.Parameters.AddWithValue("@KetQua", ketQua);
+                cmd.Parameters.AddWithValue("@MaHD", $"HD{Guid.NewGuid():N}"[..15].ToUpperInvariant());
+                using var rows = await cmd.ExecuteReaderAsync();
+                do
+                {
+                    if (rows.GetName(0) == "Result")
+                    {
+                        if (await rows.ReadAsync())
+                        {
+                            result = rows.GetString(0);
+                            replay = rows.GetBoolean(1);
+                        }
+                    }
+                    else
+                    {
+                        while (await rows.ReadAsync())
+                            released.Add((rows.GetString(0), rows.GetInt32(1)));
+                    }
+                } while (await rows.NextResultAsync());
+            }
+            catch (SqlException ex)
+            {
+                TempData["Error"] = ex.Number == 1205 ? "Giao dịch đang được xử lý. Vui lòng thử lại." : ex.Message;
+                return PaymentPage(maDatCho, maGiaoDich);
             }
 
-            TempData["Error"] = res.ErrorMessage
-                ?? $"Giao dịch {maGiaoDich} kết thúc với trạng thái: {res.FinalState}. Bạn có thể thử thanh toán lại trong thời gian giữ chỗ.";
-            return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
+            if (result == "Thành công")
+            {
+                if (!replay)
+                {
+                    await _seats.BroadcastPaymentSeatsAsync(maDatCho, maGiaoDich, "VE_MAY_BAY");
+                    await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated",
+                        new { maDatCho, maGiaoDich, status = result });
+                    await _notifications.GuiAsync("KH", User.GetUserId()!, "THANH_TOAN_THANH_CONG", $"Đã xuất vé {maDatCho}",
+                        $"Thanh toán {channel} mô phỏng thành công. Vé và hóa đơn đã có trong hồ sơ.",
+                        $"/Booking/Lookup?maDatCho={maDatCho}", maDatCho, guiEmail: true);
+                }
+                TempData["Success"] = $"Thanh toán {channel} mô phỏng đã được ghi nhận.";
+            }
+            else
+            {
+                foreach (var flight in released.GroupBy(s => s.Flight))
+                    await _seats.BroadcastSeatChangeAsync(flight.Key, flight.Select(s => s.Seat).ToArray(), false, "available");
+                await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated",
+                    new { maDatCho, maGiaoDich, status = "Hết hạn giữ chỗ" });
+                TempData["Error"] = $"Thanh toán mô phỏng {result.ToLowerInvariant()}. Đơn giữ chỗ đã kết thúc.";
+            }
+            await _audit.LogAsync("KH", User.GetUserId(), User.GetDisplayName(), "DEMO_PAYMENT", "GiaoDichThanhToan",
+                maGiaoDich, null, new { maDatCho, channel, result, replay }, ClientIp());
+            return RedirectToAction("Lookup", "Booking", new { maDatCho });
         }
+
+        private IActionResult PaymentPage(string pnr, string gd) =>
+            RedirectToAction("Payment", "Booking", new { maDatCho = pnr, maGD = gd });
 
         // Endpoint Webhook thực tế cho cổng thanh toán bên ngoài (không dùng AntiForgery, bắt buộc HMAC + chống replay + IP allow-list)
         [AllowAnonymous]
@@ -196,9 +295,10 @@ namespace QL_DatVeMayBay.Controllers
         [HttpPost("/api/payment/webhook")]
         public async Task<IActionResult> Webhook([FromBody] PaymentWebhookPayload payload)
         {
+            if (!_config.GetValue<bool>("PaymentGateway:EnableWebhook")) return NotFound();
             string ip = ClientIp();
             var allowedIps = _config.GetSection("PaymentGateway:AllowedWebhookIps").Get<string[]>();
-            if (allowedIps != null && allowedIps.Length > 0 && !allowedIps.Contains(ip) && !allowedIps.Contains("*"))
+            if (allowedIps == null || !allowedIps.Contains(ip))
             {
                 await _audit.LogAsync("ANONYMOUS", null, "Webhook", "WEBHOOK_IP_REJECTED", "GiaoDichThanhToan", payload?.MaGiaoDich, null, new { IP = ip }, ip);
                 return StatusCode(StatusCodes.Status403Forbidden, new { ok = false, error = "IP không nằm trong danh sách được phép." });

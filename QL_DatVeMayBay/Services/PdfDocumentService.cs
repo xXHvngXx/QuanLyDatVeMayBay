@@ -27,6 +27,7 @@ namespace QL_DatVeMayBay.Services
     public interface IPdfDocumentService
     {
         Task<(byte[] PdfBytes, string MaXacThuc)> GenerateAsync(PdfDocumentModel model);
+        Task<string> RegisterVerificationAsync(PdfDocumentModel model);
         byte[] GenerateQrPng(string content, int pixelsPerModule = 6);
     }
 
@@ -70,23 +71,33 @@ namespace QL_DatVeMayBay.Services
             return qrCode.GetGraphic(pixelsPerModule);
         }
 
-        public async Task<(byte[] PdfBytes, string MaXacThuc)> GenerateAsync(PdfDocumentModel model)
+        public async Task<string> RegisterVerificationAsync(PdfDocumentModel model)
         {
             string maXacThuc = $"DOC-{DateTime.Now:yyMMddHHmm}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
-            string verifyUrl = string.IsNullOrWhiteSpace(model.BaseVerifyUrl)
-                ? $"/Verify/{maXacThuc}"
-                : $"{model.BaseVerifyUrl.TrimEnd('/')}/Verify/{maXacThuc}";
-
             // Lưu mã xác thực vào CSDL để quét QR ra trang /Verify/{code}
             using (var conn = new SqlConnection(_connStr))
             {
                 await conn.OpenAsync();
+                using var tx = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
+                if (model.LoaiChungTu == "BOARDING_PASS")
+                {
+                    using var existing = new SqlCommand(@"
+                        SELECT TOP (1) MaXacThuc FROM dbo.ChungTuXacThuc WITH (UPDLOCK, HOLDLOCK)
+                        WHERE LoaiChungTu = @Loai AND MaThamChieu = @Ref ORDER BY NgayPhatHanh DESC;", conn, tx);
+                    existing.Parameters.AddWithValue("@Loai", model.LoaiChungTu);
+                    existing.Parameters.AddWithValue("@Ref", model.MaThamChieu);
+                    if (await existing.ExecuteScalarAsync() is string code)
+                    {
+                        tx.Commit();
+                        return code;
+                    }
+                }
                 const string sql = @"
                     INSERT INTO dbo.ChungTuXacThuc
                     (MaXacThuc, LoaiChungTu, MaThamChieu, TieuDe, NguoiLap, NguoiDuyet, NguoiNhan, TongTien, NgayPhatHanh, DuLieuTomTat)
                     VALUES
                     (@Ma, @Loai, @Ref, @TieuDe, @Lap, @Duyet, @Nhan, @Tien, GETDATE(), @TomTat);";
-                using var cmd = new SqlCommand(sql, conn);
+                using var cmd = new SqlCommand(sql, conn, tx);
                 cmd.Parameters.AddWithValue("@Ma", maXacThuc);
                 cmd.Parameters.AddWithValue("@Loai", model.LoaiChungTu);
                 cmd.Parameters.AddWithValue("@Ref", model.MaThamChieu);
@@ -99,7 +110,18 @@ namespace QL_DatVeMayBay.Services
                 if (summary.Length > 980) summary = summary[..980];
                 cmd.Parameters.AddWithValue("@TomTat", summary);
                 await cmd.ExecuteNonQueryAsync();
+                tx.Commit();
             }
+
+            return maXacThuc;
+        }
+
+        public async Task<(byte[] PdfBytes, string MaXacThuc)> GenerateAsync(PdfDocumentModel model)
+        {
+            string maXacThuc = await RegisterVerificationAsync(model);
+            string verifyUrl = string.IsNullOrWhiteSpace(model.BaseVerifyUrl)
+                ? $"/Verify/{maXacThuc}"
+                : $"{model.BaseVerifyUrl.TrimEnd('/')}/Verify/{maXacThuc}";
 
             byte[] qrBytes = GenerateQrPng(verifyUrl, 5);
 

@@ -60,21 +60,27 @@ namespace QL_DatVeMayBay.Services
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
             string? trangThaiVe = null, maDatCho = null;
-            using (var cmdCheck = new SqlCommand("SELECT TrangThai, MaDatCho FROM dbo.VeMayBay WHERE MaVe = @MaVe;", conn))
+            using (var cmdCheck = new SqlCommand(@"
+                SELECT v.TrangThai, v.MaDatCho FROM dbo.VeMayBay v WITH (UPDLOCK)
+                JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                WHERE v.MaVe = @MaVe AND (@SuCo = 1 OR (cb.NgayGioBay > GETDATE()
+                  AND cb.TrangThai NOT IN (N'Đã cất cánh', N'Đã hạ cánh', N'Đã hủy')));", conn, tx))
             {
                 cmdCheck.Parameters.AddWithValue("@MaVe", maVe);
+                cmdCheck.Parameters.AddWithValue("@SuCo", doSuCoChuyenBay);
                 using var rd = await cmdCheck.ExecuteReaderAsync();
                 if (await rd.ReadAsync()) { trangThaiVe = rd.GetString(0); maDatCho = rd.GetString(1); }
             }
 
-            if (trangThaiVe == null || (trangThaiVe != "Đã xuất vé" && trangThaiVe != "Đã đặt chỗ"))
+            if (trangThaiVe != "Đã xuất vé")
                 return new CancelRequestCreateResult(false, 0, null, "Vé không đủ điều kiện gửi yêu cầu hủy (đã Check-in, đã hủy hoặc đã đổi).");
 
             using (var cmdDup = new SqlCommand(@"
                 SELECT COUNT(*) FROM dbo.YeuCauHuyDoiVe
-                WHERE MaVe = @MaVe AND TrangThai NOT IN (N'Đã hoàn tất', N'Bị từ chối', N'Khách đã hủy yêu cầu');", conn))
+                WHERE MaVe = @MaVe AND TrangThai NOT IN (N'Đã hoàn tất', N'Bị từ chối', N'Khách đã hủy yêu cầu');", conn, tx))
             {
                 cmdDup.Parameters.AddWithValue("@MaVe", maVe);
                 if (Convert.ToInt32(await cmdDup.ExecuteScalarAsync()) > 0)
@@ -82,7 +88,7 @@ namespace QL_DatVeMayBay.Services
             }
 
             decimal giaGoc = 0m, phanTram = 0m, tienHoan = 0m, phiPhat = 0m, gioConLai = 0m;
-            using (var cmdCalc = new SqlCommand("SELECT GiaVeGoc, GioConLai, PhanTramHoan, SoTienHoan, PhiPhat FROM dbo.fn_TinhTienHoanTraHuyVe(@MaVe);", conn))
+            using (var cmdCalc = new SqlCommand("SELECT GiaVeGoc, GioConLai, PhanTramHoan, SoTienHoan, PhiPhat FROM dbo.fn_TinhTienHoanTraHuyVe(@MaVe);", conn, tx))
             {
                 cmdCalc.Parameters.AddWithValue("@MaVe", maVe);
                 using var rd = await cmdCalc.ExecuteReaderAsync();
@@ -104,7 +110,7 @@ namespace QL_DatVeMayBay.Services
                 OUTPUT INSERTED.MaYeuCau
                 VALUES
                 (@MaVe, N'Hủy vé', GETDATE(), @LyDo, @TK, @SuCo, @PT, @Goc, @Phat, @Hoan, N'Chờ tiếp nhận', NULL, @GhiChu);";
-            using var cmdIns = new SqlCommand(insSql, conn);
+            using var cmdIns = new SqlCommand(insSql, conn, tx);
             cmdIns.Parameters.AddWithValue("@MaVe", maVe);
             cmdIns.Parameters.AddWithValue("@LyDo", string.IsNullOrWhiteSpace(lyDo) ? "Khách thay đổi kế hoạch" : lyDo.Trim());
             cmdIns.Parameters.AddWithValue("@TK", string.IsNullOrWhiteSpace(taiKhoanNhanHoan) ? DBNull.Value : taiKhoanNhanHoan.Trim());
@@ -115,6 +121,7 @@ namespace QL_DatVeMayBay.Services
             cmdIns.Parameters.AddWithValue("@Hoan", tienHoan);
             cmdIns.Parameters.AddWithValue("@GhiChu", ghiChu);
             int maYC = Convert.ToInt32(await cmdIns.ExecuteScalarAsync());
+            tx.Commit();
 
             await _timeline.AddAsync("HUY_DOI_VE", maYC.ToString(), "KH", maKH, tenKH,
                 "Gửi yêu cầu hủy vé & hoàn tiền", "Chờ tiếp nhận",
@@ -151,46 +158,79 @@ namespace QL_DatVeMayBay.Services
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
-            decimal giaVeCu = 0m;
-            string? maDatCho = null, trangThaiVe = null;
-            using (var q = new SqlCommand("SELECT GiaVe, MaDatCho, TrangThai FROM dbo.VeMayBay WHERE MaVe = @V;", conn))
+            decimal giaVeCu;
+            string maDatCho, oldRoute, loaiHanhKhach;
+            using (var q = new SqlCommand(@"
+                SELECT v.GiaVe, v.MaDatCho, cb.MaTuyenBay, v.LoaiHanhKhach
+                FROM dbo.VeMayBay v WITH (UPDLOCK)
+                JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                WHERE v.MaVe = @V AND v.TrangThai = N'Đã xuất vé' AND v.MaChuyenBay <> @Moi
+                  AND (@SuCo = 1 OR (cb.NgayGioBay >= DATEADD(HOUR, 24, GETDATE())
+                    AND cb.TrangThai NOT IN (N'Đã cất cánh', N'Đã hạ cánh', N'Đã hủy')));", conn, tx))
             {
                 q.Parameters.AddWithValue("@V", maVeCu);
+                q.Parameters.AddWithValue("@Moi", maChuyenBayMoi);
+                q.Parameters.AddWithValue("@SuCo", doSuCoChuyenBay);
                 using var rd = await q.ExecuteReaderAsync();
-                if (await rd.ReadAsync()) { giaVeCu = rd.GetDecimal(0); maDatCho = rd.GetString(1); trangThaiVe = rd.GetString(2); }
+                if (!await rd.ReadAsync())
+                    return new CancelRequestCreateResult(false, 0, null, "Chỉ đổi vé đã xuất sang chuyến khác, từ 24 giờ trước giờ bay.");
+                giaVeCu = rd.GetDecimal(0);
+                maDatCho = rd.GetString(1);
+                oldRoute = rd.GetString(2);
+                loaiHanhKhach = rd.GetString(3);
             }
+            using (var pending = new SqlCommand(@"
+                SELECT COUNT(*) FROM dbo.YeuCauHuyDoiVe WHERE MaVe = @V
+                  AND TrangThai NOT IN (N'Đã hoàn tất', N'Bị từ chối', N'Khách đã hủy yêu cầu');", conn, tx))
+            {
+                pending.Parameters.AddWithValue("@V", maVeCu);
+                if (Convert.ToInt32(await pending.ExecuteScalarAsync()) > 0)
+                    return new CancelRequestCreateResult(false, 0, null, "Vé đã có yêu cầu hủy hoặc đổi đang xử lý.");
+            }
+            if (loaiHanhKhach == "Em bé")
+                return new CancelRequestCreateResult(false, 0, null, "Liên hệ CSKH để đổi vé em bé cùng hành khách đi kèm.");
 
-            if (trangThaiVe == null || (trangThaiVe != "Đã xuất vé" && trangThaiVe != "Đã đặt chỗ"))
-                return new CancelRequestCreateResult(false, 0, null, "Vé không đủ điều kiện gửi yêu cầu đổi chuyến.");
-
-            decimal giaCoBanMoi = 0m;
-            bool isIntlMoi = false;
+            decimal classFare;
+            bool isIntlMoi;
             using (var qNew = new SqlCommand(@"
-                SELECT cb.GiaVeCoBan, CASE WHEN sb1.QuocGia <> N'Việt Nam' OR sb2.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END
+                SELECT dbo.fn_TinhGiaVeThucTe(cb.GiaVeCoBan, g.MaHangGhe), g.MaHangGhe,
+                       CAST(CASE WHEN sb1.QuocGia <> N'Việt Nam' OR sb2.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END AS bit)
                 FROM dbo.ChuyenBay cb JOIN dbo.TuyenBay tb ON cb.MaTuyenBay = tb.MaTuyenBay
                 JOIN dbo.SanBay sb1 ON tb.MaSanBayDi = sb1.MaSanBay JOIN dbo.SanBay sb2 ON tb.MaSanBayDen = sb2.MaSanBay
-                WHERE cb.MaChuyenBay = @CB AND cb.TrangThai = N'Đang mở bán' AND cb.NgayGioBay > DATEADD(MINUTE, 60, GETDATE());", conn))
+                JOIN dbo.GheNgoi g ON g.MaMayBay = cb.MaMayBay AND g.MaGhe = @Ghe AND g.TrangThai = 1
+                WHERE cb.MaChuyenBay = @CB AND cb.MaTuyenBay = @Tuyen AND cb.TrangThai = N'Đang mở bán'
+                  AND cb.NgayGioBay > DATEADD(MINUTE, 60, GETDATE())
+                  AND NOT EXISTS (SELECT 1 FROM dbo.vw_GheGiuChoDoiVe x WHERE x.MaChuyenBayMoi = @CB AND x.MaGheMoi = @Ghe)
+                  AND NOT EXISTS (SELECT 1 FROM dbo.VeMayBay v WHERE v.MaChuyenBay = @CB AND v.MaGhe = @Ghe
+                    AND v.TrangThai IN (N'Đã đặt chỗ', N'Đã xuất vé', N'Đã Check-in'));", conn, tx))
             {
                 qNew.Parameters.AddWithValue("@CB", maChuyenBayMoi);
+                qNew.Parameters.AddWithValue("@Tuyen", oldRoute);
+                qNew.Parameters.AddWithValue("@Ghe", maGheMoi);
                 using var rd = await qNew.ExecuteReaderAsync();
-                if (!await rd.ReadAsync()) return new CancelRequestCreateResult(false, 0, null, "Chuyến bay mới không mở bán hoặc đã đóng cửa.");
-                giaCoBanMoi = rd.GetDecimal(0); isIntlMoi = rd.GetInt32(1) == 1;
+                if (!await rd.ReadAsync())
+                    return new CancelRequestCreateResult(false, 0, null, "Chọn ghế còn trống trên chuyến cùng tuyến đang mở bán và còn trên 60 phút.");
+                classFare = rd.GetDecimal(0);
+                maHangGheMoi = rd.GetString(1);
+                isIntlMoi = rd.GetBoolean(2);
             }
 
-            decimal heSo = maHangGheMoi == "FIR" ? 3.5m : maHangGheMoi == "BUS" ? 2.0m : 1.0m;
-            decimal taxMoi = await _pricing.GetTaxFeeAsync(isIntlMoi, "Người lớn");
-            decimal giaVeMoi = Math.Round(giaCoBanMoi * heSo / 1000m, 0) * 1000m + taxMoi;
+            decimal taxMoi = await _pricing.GetTaxFeeAsync(isIntlMoi, loaiHanhKhach);
+            decimal giaVeMoi = (loaiHanhKhach == "Trẻ em" ? FlightPricingHelper.ChildFare(classFare) : classFare) + taxMoi;
             decimal chenhLech = doSuCoChuyenBay ? 0m : Math.Max(0m, giaVeMoi - giaVeCu);
-            decimal phiDoi = (doSuCoChuyenBay || maHangGheMoi is "BUS" or "FIR") ? 0m : FlightPricingHelper.EcoRescheduleFee;
+            decimal phiDoi = (doSuCoChuyenBay || maHangGheMoi is "BUS" or "FIR")
+                ? 0m
+                : await _pricing.GetSystemConfigDecimalAsync("PhiDoiEco", FlightPricingHelper.EcoRescheduleFee);
 
             const string insSql = @"
                 INSERT INTO dbo.YeuCauHuyDoiVe
-                (MaVe, LoaiYeuCau, NgayYeuCau, LyDo, MaChuyenBayMoi, MaGheMoi, MaHangGheMoi, DoSuCoChuyenBay, SoTienGoc, PhiPhat, PhiChenhLech, TrangThai, MaNVXuLy, GhiChu)
+                (MaVe, LoaiYeuCau, NgayYeuCau, LyDo, MaChuyenBayMoi, MaGheMoi, MaHangGheMoi, DoSuCoChuyenBay, SoTienGoc, PhiPhat, PhiChenhLech, GiaVeMoi, ThueVeMoi, TrangThai, MaNVXuLy, GhiChu)
                 OUTPUT INSERTED.MaYeuCau
                 VALUES
-                (@MaVe, N'Đổi vé', GETDATE(), @LyDo, @CBMoi, @GheMoi, @HangMoi, @SuCo, @GiaCu, @PhiDoi, @ChenhLech, N'Chờ tiếp nhận', NULL, @GhiChu);";
-            using var cmdIns = new SqlCommand(insSql, conn);
+                (@MaVe, N'Đổi vé', GETDATE(), @LyDo, @CBMoi, @GheMoi, @HangMoi, @SuCo, @GiaCu, @PhiDoi, @ChenhLech, @GiaMoi, @ThueMoi, N'Chờ tiếp nhận', NULL, @GhiChu);";
+            using var cmdIns = new SqlCommand(insSql, conn, tx);
             cmdIns.Parameters.AddWithValue("@MaVe", maVeCu);
             cmdIns.Parameters.AddWithValue("@LyDo", string.IsNullOrWhiteSpace(lyDo) ? $"Đổi sang chuyến {maChuyenBayMoi}" : lyDo.Trim());
             cmdIns.Parameters.AddWithValue("@CBMoi", maChuyenBayMoi);
@@ -200,8 +240,11 @@ namespace QL_DatVeMayBay.Services
             cmdIns.Parameters.AddWithValue("@GiaCu", giaVeCu);
             cmdIns.Parameters.AddWithValue("@PhiDoi", phiDoi);
             cmdIns.Parameters.AddWithValue("@ChenhLech", chenhLech);
+            cmdIns.Parameters.AddWithValue("@GiaMoi", giaVeMoi);
+            cmdIns.Parameters.AddWithValue("@ThueMoi", taxMoi);
             cmdIns.Parameters.AddWithValue("@GhiChu", $"Đổi sang {maChuyenBayMoi} ({maHangGheMoi}) | Phí đổi {phiDoi:N0}đ + Chênh lệch {chenhLech:N0}đ");
             int maYC = Convert.ToInt32(await cmdIns.ExecuteScalarAsync());
+            tx.Commit();
 
             await _timeline.AddAsync("HUY_DOI_VE", maYC.ToString(), "KH", maKH, tenKH,
                 $"Gửi yêu cầu đổi vé sang chuyến {maChuyenBayMoi}", "Chờ tiếp nhận",
@@ -360,6 +403,7 @@ namespace QL_DatVeMayBay.Services
 
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
             string? loaiYC = null, maVe = null, maDatCho = null, maKH = null, maCB = null, tkHoan = null, maCBMoi = null, maHangMoi = null;
             int maGheCu = 0, maGheMoi = 0;
@@ -369,11 +413,12 @@ namespace QL_DatVeMayBay.Services
             using (var q = new SqlCommand(@"
                 SELECT yc.LoaiYeuCau, yc.MaVe, v.MaDatCho, pdc.MaKH, v.MaChuyenBay, ISNULL(v.MaGhe, 0),
                        yc.SoTienGoc, yc.PhiPhat, yc.SoTienHoan, yc.PhiChenhLech, yc.TaiKhoanNhanHoan,
-                       yc.MaChuyenBayMoi, ISNULL(yc.MaGheMoi, 0), ISNULL(yc.MaHangGheMoi, 'ECO'), yc.CoNgoaiLePhi
-                FROM dbo.YeuCauHuyDoiVe yc
-                JOIN dbo.VeMayBay v ON yc.MaVe = v.MaVe
+                       yc.MaChuyenBayMoi, ISNULL(yc.MaGheMoi, 0), ISNULL(yc.MaHangGheMoi, 'ECO'), yc.CoNgoaiLePhi, v.TrangThai, cb.NgayGioBay, yc.DoSuCoChuyenBay
+                FROM dbo.YeuCauHuyDoiVe yc WITH (UPDLOCK)
+                JOIN dbo.VeMayBay v WITH (UPDLOCK) ON yc.MaVe = v.MaVe
+                 JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
                 JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
-                WHERE yc.MaYeuCau = @Id;", conn))
+                WHERE yc.MaYeuCau = @Id AND yc.TrangThai IN (N'Chờ tiếp nhận', N'Đã tiếp nhận', N'Đang thẩm định', N'Chờ duyệt');", conn, tx))
             {
                 q.Parameters.AddWithValue("@Id", maYeuCau);
                 using var rd = await q.ExecuteReaderAsync();
@@ -386,6 +431,8 @@ namespace QL_DatVeMayBay.Services
                 maGheMoi = rd.GetInt32(12);
                 maHangMoi = rd.GetString(13);
                 coNgoaiLe = rd.GetBoolean(14);
+                if (rd.GetString(15) != "Đã xuất vé" || (!rd.GetBoolean(17) && rd.GetDateTime(16) <= DateTime.Now))
+                    return new WorkflowActionResult(false, "Vé không còn đủ điều kiện xử lý yêu cầu này.");
             }
 
             // Nếu điều chỉnh phí phạt khác giá trị mặc định -> đánh dấu có ngoại lệ phí
@@ -406,7 +453,7 @@ namespace QL_DatVeMayBay.Services
                     UPDATE dbo.YeuCauHuyDoiVe
                     SET TrangThai = N'Chờ duyệt', PhiPhat = @Phat, SoTienHoan = @Hoan, CoNgoaiLePhi = @NL, LyDoNgoaiLe = @LyDoNL,
                         MaNVTiepNhan = ISNULL(MaNVTiepNhan, @NV), NgayTiepNhan = ISNULL(NgayTiepNhan, GETDATE())
-                    WHERE MaYeuCau = @Id;", conn))
+                    WHERE MaYeuCau = @Id;", conn, tx))
                 {
                     upEsc.Parameters.AddWithValue("@Phat", phiPhat);
                     upEsc.Parameters.AddWithValue("@Hoan", soTienHoan);
@@ -416,6 +463,8 @@ namespace QL_DatVeMayBay.Services
                     upEsc.Parameters.AddWithValue("@Id", maYeuCau);
                     await upEsc.ExecuteNonQueryAsync();
                 }
+
+                tx.Commit();
 
                 var escAssign = await _assignment.PhanCongTuDongAsync(
                     "HUY_DOI_VE", maYeuCau.ToString(), targetRoleId: 4,
@@ -437,14 +486,11 @@ namespace QL_DatVeMayBay.Services
             if (loaiYC == "Hủy vé")
             {
                 // 1. Hủy vé & nhả ghế realtime chỉ SAU KHI DUYỆT
-                using (var upVe = new SqlCommand("UPDATE dbo.VeMayBay SET TrangThai = N'Đã hủy' WHERE MaVe = @MaVe;", conn))
+                using (var upVe = new SqlCommand("UPDATE dbo.VeMayBay SET TrangThai = N'Đã hủy' WHERE MaVe = @MaVe;", conn, tx))
                 {
                     upVe.Parameters.AddWithValue("@MaVe", maVe);
                     await upVe.ExecuteNonQueryAsync();
                 }
-
-                if (maGheCu > 0 && !string.IsNullOrEmpty(maCB))
-                    await _seatService.BroadcastSeatChangeAsync(maCB, new[] { maGheCu }, false, "available", $"Ghế vừa mở bán lại sau khi duyệt hủy vé {maVe}.");
 
                 string nextStatus = soTienHoan > 0 ? "Chờ chi hoàn" : "Đã hoàn tất";
                 using (var upYC = new SqlCommand(@"
@@ -453,7 +499,7 @@ namespace QL_DatVeMayBay.Services
                         MaNVTiepNhan = ISNULL(MaNVTiepNhan, @NV), NgayTiepNhan = ISNULL(NgayTiepNhan, GETDATE()),
                         MaNVDuyet = @NV, NgayDuyet = GETDATE(), NgayXuLy = GETDATE(),
                         GhiChu = ISNULL(GhiChu, N'') + CASE WHEN @GC IS NOT NULL THEN N' | Duyệt: ' + @GC ELSE N'' END
-                    WHERE MaYeuCau = @Id;", conn))
+                    WHERE MaYeuCau = @Id;", conn, tx))
                 {
                     upYC.Parameters.AddWithValue("@TT", nextStatus);
                     upYC.Parameters.AddWithValue("@Phat", phiPhat);
@@ -466,18 +512,14 @@ namespace QL_DatVeMayBay.Services
                     await upYC.ExecuteNonQueryAsync();
                 }
 
-                await _assignment.CapNhatTrangThaiAsync("HUY_DOI_VE", maYeuCau.ToString(), "Hoàn tất", maNV, $"Đã duyệt bởi {tenNV}");
-                await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV,
-                    $"Phê duyệt hủy vé {maVe} (Số tiền hoàn: {soTienHoan:N0}đ)", nextStatus, ghiChu, true);
-
                 // 2. Nếu có tiền hoàn > 0 -> tạo bản ghi HoanTien (Chờ chi) + phân công Thu ngân (RoleID = 2)
+                int? maHT = null;
                 if (soTienHoan > 0)
                 {
-                    int maHT;
                     using (var insHT = new SqlCommand(@"
                         INSERT INTO dbo.HoanTien (MaYeuCau, MaDatCho, MaVe, SoTienHoan, TaiKhoanNhan, TrangThai, NgayTao)
                         OUTPUT INSERTED.MaHoanTien
-                        VALUES (@YC, @PNR, @Ve, @Tien, @TK, N'Chờ chi', GETDATE());", conn))
+                        VALUES (@YC, @PNR, @Ve, @Tien, @TK, N'Chờ chi', GETDATE());", conn, tx))
                     {
                         insHT.Parameters.AddWithValue("@YC", maYeuCau);
                         insHT.Parameters.AddWithValue("@PNR", maDatCho);
@@ -487,8 +529,20 @@ namespace QL_DatVeMayBay.Services
                         maHT = Convert.ToInt32(await insHT.ExecuteScalarAsync());
                     }
 
+                }
+                tx.Commit();
+
+                if (maGheCu > 0 && !string.IsNullOrEmpty(maCB))
+                    await _seatService.BroadcastSeatChangeAsync(maCB, new[] { maGheCu }, false, "available", $"Ghế vừa mở bán lại sau khi duyệt hủy vé {maVe}.");
+
+                await _assignment.CapNhatTrangThaiAsync("HUY_DOI_VE", maYeuCau.ToString(), "Hoàn tất", maNV, $"Đã duyệt bởi {tenNV}");
+                await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV,
+                    $"Phê duyệt hủy vé {maVe} (Số tiền hoàn: {soTienHoan:N0}đ)", nextStatus, ghiChu, true);
+
+                if (maHT.HasValue)
+                {
                     var cashAssign = await _assignment.PhanCongTuDongAsync(
-                        "HOAN_TIEN", maHT.ToString(), targetRoleId: 2,
+                        "HOAN_TIEN", maHT.Value.ToString(), targetRoleId: 2,
                         tieuDeThongBao: $"Chi hoàn tiền #{maHT} ({soTienHoan:N0}đ — {maVe})",
                         noiDungThongBao: $"Yêu cầu hủy vé #{maYeuCau} đã được {tenNV} duyệt. Vui lòng chi hoàn {soTienHoan:N0}đ tới TK: {tkHoan ?? "Theo phương thức gốc"}.",
                         duongDanXuLy: "/Admin/ThuNgan", slaMinutesOverride: 480, maNVPhanCong: maNV);
@@ -514,15 +568,32 @@ namespace QL_DatVeMayBay.Services
             {
                 // ĐỔI VÉ: nếu có thu thêm > 0 -> tạo giao dịch DOI_VE cho khách thanh toán; nếu = 0 -> xuất vé mới ngay
                 decimal tongThuThem = Math.Max(0m, phiPhat + phiChenhLech);
+                using var verifySeat = new SqlCommand("""
+                    SELECT cb.NgayGioBay FROM dbo.ChuyenBay cb WITH (UPDLOCK, HOLDLOCK)
+                    JOIN dbo.GheNgoi g ON g.MaMayBay = cb.MaMayBay AND g.MaGhe = @Ghe AND g.TrangThai = 1
+                    WHERE cb.MaChuyenBay = @CB AND cb.TrangThai = N'Đang mở bán'
+                      AND cb.NgayGioBay > DATEADD(MINUTE, 60, GETDATE())
+                     AND NOT EXISTS (SELECT 1 FROM dbo.VeMayBay v WITH (UPDLOCK, HOLDLOCK)
+                          WHERE v.MaChuyenBay = @CB AND v.MaGhe = @Ghe
+                            AND v.TrangThai IN (N'Đã đặt chỗ',N'Đã xuất vé',N'Đã Check-in'))
+                     AND NOT EXISTS (SELECT 1 FROM dbo.vw_GheGiuChoDoiVe x WHERE x.MaChuyenBayMoi = @CB AND x.MaGheMoi = @Ghe);
+                    """, conn, tx);
+                verifySeat.Parameters.AddWithValue("@CB", maCBMoi!);
+                verifySeat.Parameters.AddWithValue("@Ghe", maGheMoi);
+                if (await verifySeat.ExecuteScalarAsync() is not DateTime newDeparture)
+                    return new WorkflowActionResult(false, "Chuyến đổi hoặc ghế mới không còn khả dụng.");
+
                 if (tongThuThem > 0)
                 {
+                    DateTime deadline = DateTime.Now.AddHours(2);
+                    if (deadline > newDeparture.AddHours(-1)) deadline = newDeparture.AddHours(-1);
                     var txn = await _gateway.CreateOrGetTransactionAsync(conn, maDatCho!, "DOI_VE", "Chuyển khoản ngân hàng (VietQR)",
-                        tongThuThem, DateTime.Now.AddHours(2), $"EXCH_{maYeuCau}_{DateTime.Now:HHmmss}");
+                        tongThuThem, deadline, $"EXCH_{maYeuCau}_{DateTime.Now:HHmmss}", tx);
 
                     using (var upYC = new SqlCommand(@"
                         UPDATE dbo.YeuCauHuyDoiVe
                         SET TrangThai = N'Chờ thanh toán thêm', PhiPhat = @Phat, MaNVDuyet = @NV, NgayDuyet = GETDATE(), MaGiaoDichThuThem = @GD
-                        WHERE MaYeuCau = @Id;", conn))
+                        WHERE MaYeuCau = @Id;", conn, tx))
                     {
                         upYC.Parameters.AddWithValue("@Phat", phiPhat);
                         upYC.Parameters.AddWithValue("@NV", maNV);
@@ -531,6 +602,8 @@ namespace QL_DatVeMayBay.Services
                         await upYC.ExecuteNonQueryAsync();
                     }
 
+                    tx.Commit();
+                    await _seatService.BroadcastSeatChangeAsync(maCBMoi!, new[] { maGheMoi }, true, "held");
                     await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV,
                         $"Duyệt đổi vé, tạo yêu cầu thanh toán bổ sung {tongThuThem:N0}đ", "Chờ thanh toán thêm", $"Mã GD: {txn.MaGiaoDich}", true);
 
@@ -543,24 +616,24 @@ namespace QL_DatVeMayBay.Services
                 }
                 else
                 {
-                    // Miễn phí đổi -> xuất vé mới ngay
-                    using (var cmdExec = new SqlCommand("sp_DoiVeMayBay", conn))
+                    using (var upFee = new SqlCommand("UPDATE dbo.YeuCauHuyDoiVe SET PhiPhat = @Phi, TrangThai = N'Đang thẩm định' WHERE MaYeuCau = @Id;", conn, tx))
+                    {
+                        upFee.Parameters.AddWithValue("@Phi", phiPhat);
+                        upFee.Parameters.AddWithValue("@Id", maYeuCau);
+                        await upFee.ExecuteNonQueryAsync();
+                    }
+                    using (var cmdExec = new SqlCommand("dbo.sp_HoanTatYeuCauDoiVe", conn, tx))
                     {
                         cmdExec.CommandType = CommandType.StoredProcedure;
-                        cmdExec.Parameters.AddWithValue("@MaVeCu", maVe);
-                        cmdExec.Parameters.AddWithValue("@MaChuyenBayMoi", maCBMoi);
-                        cmdExec.Parameters.AddWithValue("@MaGheMoi", maGheMoi);
-                        cmdExec.Parameters.AddWithValue("@MaHangGheMoi", maHangMoi);
-                        cmdExec.Parameters.AddWithValue("@MaNVXuLy", maNV);
+                        cmdExec.Parameters.AddWithValue("@Id", maYeuCau);
+                        cmdExec.Parameters.AddWithValue("@MaNV", maNV);
                         await cmdExec.ExecuteNonQueryAsync();
                     }
-
-                    using (var upYC = new SqlCommand("UPDATE dbo.YeuCauHuyDoiVe SET TrangThai = N'Đã hoàn tất', MaNVDuyet = @NV, NgayDuyet = GETDATE(), NgayXuLy = GETDATE() WHERE MaYeuCau = @Id;", conn))
-                    {
-                        upYC.Parameters.AddWithValue("@NV", maNV);
-                        upYC.Parameters.AddWithValue("@Id", maYeuCau);
-                        await upYC.ExecuteNonQueryAsync();
-                    }
+                    tx.Commit();
+                    if (maGheCu > 0 && maCB != null)
+                        await _seatService.BroadcastSeatChangeAsync(maCB, new[] { maGheCu }, false, "available");
+                    if (maGheMoi > 0 && maCBMoi != null)
+                        await _seatService.BroadcastSeatChangeAsync(maCBMoi, new[] { maGheMoi }, true, "sold");
 
                     await _assignment.CapNhatTrangThaiAsync("HUY_DOI_VE", maYeuCau.ToString(), "Hoàn tất", maNV, "Đã xuất vé đổi miễn phí");
                     await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV,

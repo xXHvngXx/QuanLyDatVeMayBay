@@ -51,6 +51,8 @@ namespace QL_DatVeMayBay.Services
     public class NotificationService : INotificationService
     {
         private readonly string _connStr;
+        private readonly string _publicBaseUrl;
+        private readonly IHttpContextAccessor _http;
         private readonly IHubContext<NotificationHub> _hubContext;
         private readonly IEmailQueueService _emailQueue;
         private readonly ILogger<NotificationService> _logger;
@@ -59,9 +61,11 @@ namespace QL_DatVeMayBay.Services
             IConfiguration config,
             IHubContext<NotificationHub> hubContext,
             IEmailQueueService emailQueue,
-            ILogger<NotificationService> logger)
+            ILogger<NotificationService> logger, IHttpContextAccessor http)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
+            _publicBaseUrl = config["App:PublicBaseUrl"]?.TrimEnd('/') ?? "";
+            _http = http;
             _hubContext = hubContext;
             _emailQueue = emailQueue;
             _logger = logger;
@@ -135,9 +139,18 @@ namespace QL_DatVeMayBay.Services
 
                     if (!string.IsNullOrWhiteSpace(targetEmail))
                     {
-                        string linkHtml = string.IsNullOrWhiteSpace(duongDan)
-                            ? ""
-                            : $"<p><a href='{duongDan}' style='background:#d71920;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold'>Xem chi tiết trên SkyVN Air</a></p>";
+                        var request = _http.HttpContext?.Request;
+                        string baseUrl = _publicBaseUrl.Length != 0 ? _publicBaseUrl :
+                            request == null ? "" : $"{request.Scheme}://{request.Host}";
+                        string linkHtml = string.IsNullOrWhiteSpace(duongDan) ? "" :
+                            $"<p><a href='{System.Net.WebUtility.HtmlEncode(baseUrl + duongDan)}'>Mở hồ sơ SkyVN Air</a></p>";
+                        if (loaiThongBao == "THANH_TOAN_THANH_CONG" && !string.IsNullOrWhiteSpace(maThamChieu))
+                        {
+                            string pnr = Uri.EscapeDataString(maThamChieu);
+                            string root = System.Net.WebUtility.HtmlEncode(baseUrl);
+                            linkHtml += $"<p><a href='{root}/Booking/ExportETicketPdf?maDatCho={pnr}'>Tải vé điện tử</a> · " +
+                                $"<a href='{root}/Booking/Invoice?maDatCho={pnr}&amp;pdf=true'>Tải hóa đơn PDF</a></p>";
+                        }
                         string html = $@"
                             <div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden'>
                                 <div style='background:#d71920;color:#fff;padding:16px 20px'><h2 style='margin:0'>SkyVN Air — Thông báo</h2></div>

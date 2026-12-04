@@ -16,17 +16,20 @@ namespace QL_DatVeMayBay.Controllers
         private readonly ILogger<HomeController> _logger;
         private readonly INotificationService _notification;
         private readonly IAuditService _audit;
+        private readonly IPricingService _pricing;
 
         public HomeController(
             IConfiguration config,
             ILogger<HomeController> logger,
             INotificationService notification,
-            IAuditService audit)
+            IAuditService audit,
+            IPricingService pricing)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _logger = logger;
             _notification = notification;
             _audit = audit;
+            _pricing = pricing;
         }
 
         public async Task<IActionResult> Index(
@@ -42,7 +45,7 @@ namespace QL_DatVeMayBay.Controllers
             int nguoiLon = 1,
             int treEm = 0,
             int emBe = 0,
-            string? maKM = null)
+            string? maKM = null, string? hangGhe = null)
         {
             if (loaiHanhTrinh != "KHU_HOI") loaiHanhTrinh = "MOT_CHIEU";
 
@@ -128,9 +131,15 @@ namespace QL_DatVeMayBay.Controllers
             bool coThamSoLoc = !string.IsNullOrEmpty(maSanBayDi) || !string.IsNullOrEmpty(maSanBayDen) || ngayDi.HasValue || cheDoBay != "ALL" || !string.IsNullOrEmpty(maHang) || !string.IsNullOrEmpty(khungGio);
             bool daLoc = coThamSoLoc && !trungSanBay;
 
+            ViewBag.DomesticTax = await _pricing.GetTaxFeeAsync(false, "Người lớn");
+            ViewBag.InternationalTax = await _pricing.GetTaxFeeAsync(true, "Người lớn");
+            ViewBag.DomesticChildTax = await _pricing.GetTaxFeeAsync(false, "Trẻ em");
+            ViewBag.InternationalChildTax = await _pricing.GetTaxFeeAsync(true, "Trẻ em");
             ViewBag.SanBays = sanBays;
             ViewBag.Hangs = hangs;
             ViewBag.HangGhes = hangGhes;
+            hangGhe = ValidFareClass(hangGhe);
+            ViewBag.FareFilter = hangGhe ?? "";
             ViewBag.DaLoc = daLoc;
             ViewBag.LoaiHanhTrinh = loaiHanhTrinh;
             ViewBag.CheDoBay = cheDoBay;
@@ -152,20 +161,28 @@ namespace QL_DatVeMayBay.Controllers
 
             if (daLoc)
             {
-                var directOut = await QueryDirectFlightsAsync(conn, di, den, defaultDepart, cheDoBay, maHang, khungGio, sortBy, soGheCanDat);
+                var directOut = await QueryDirectFlightsAsync(conn, di, den, defaultDepart, cheDoBay, maHang, khungGio, sortBy, soGheCanDat, hangGhe);
                 var transitOut = cheDoBay != "THANG"
-                    ? await QueryTransitFlightsAsync(conn, di, den, defaultDepart, soGheCanDat, maHang, khungGio, sortBy)
+                    ? await QueryTransitFlightsAsync(conn, di, den, defaultDepart, soGheCanDat, maHang, khungGio, sortBy, hangGhe)
                     : new List<Dictionary<string, object>>();
 
                 ViewBag.LichChuyenBay = directOut;
                 ViewBag.ChuyenQuaCanhDi = transitOut;
+                if (directOut.Count + transitOut.Count == 0)
+                    ViewBag.NearbyDeparture = await FindNearbyDaysAsync(conn, di, den, defaultDepart, DateTime.Today,
+                        cheDoBay, maHang, khungGio, sortBy, soGheCanDat, hangGhe);
 
                 if (loaiHanhTrinh == "KHU_HOI")
                 {
-                    ViewBag.LichChuyenBayVe = await QueryDirectFlightsAsync(conn, den, di, defaultReturn, cheDoBay, maHang, khungGio, sortBy, soGheCanDat);
-                    ViewBag.ChuyenQuaCanhVe = cheDoBay != "THANG"
-                        ? await QueryTransitFlightsAsync(conn, den, di, defaultReturn, soGheCanDat, maHang, khungGio, sortBy)
+                    var directReturn = await QueryDirectFlightsAsync(conn, den, di, defaultReturn, cheDoBay, maHang, khungGio, sortBy, soGheCanDat, hangGhe);
+                    var transitReturn = cheDoBay != "THANG"
+                        ? await QueryTransitFlightsAsync(conn, den, di, defaultReturn, soGheCanDat, maHang, khungGio, sortBy, hangGhe)
                         : new List<Dictionary<string, object>>();
+                    ViewBag.LichChuyenBayVe = directReturn;
+                    ViewBag.ChuyenQuaCanhVe = transitReturn;
+                    if (directReturn.Count + transitReturn.Count == 0)
+                        ViewBag.NearbyReturn = await FindNearbyDaysAsync(conn, den, di, defaultReturn, defaultDepart,
+                            cheDoBay, maHang, khungGio, sortBy, soGheCanDat, hangGhe);
                 }
             }
             else
@@ -177,46 +194,96 @@ namespace QL_DatVeMayBay.Controllers
             return View();
         }
 
-        [HttpGet]
-        public async Task<IActionResult> GiaTheoThang(string di = "SGN", string den = "HAN", int? thang = null, int? nam = null, int soNguoi = 1)
+        private static string? ValidFareClass(string? value) =>
+            value is "ECO" or "BUS" or "FIR" ? value : null;
+
+        private async Task<List<string>> FindNearbyDaysAsync(SqlConnection conn, string di, string den, DateTime date,
+            DateTime earliest, string mode, string? airline, string? time, string sort, int seats, string? fare)
         {
-            DateTime target = new DateTime(nam ?? DateTime.Today.Year, thang ?? DateTime.Today.Month, 1);
+            var days = new List<string>();
+            foreach (int offset in new[] { -1, 1, -2, 2, -3, 3 })
+            {
+                var near = date.AddDays(offset);
+                if (near < earliest || near < DateTime.Today) continue;
+                var direct = await QueryDirectFlightsAsync(conn, di, den, near, mode, airline, time, sort, seats, fare);
+                if (direct.Count != 0 || (mode != "THANG" &&
+                    (await QueryTransitFlightsAsync(conn, di, den, near, seats, airline, time, sort, fare)).Count != 0))
+                    days.Add(near.ToString("yyyy-MM-dd"));
+            }
+            return days;
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> GiaTheoThang(string di = "SGN", string den = "HAN", int? thang = null,
+            int? nam = null, int soNguoi = 1, string? hangGhe = null, string? maHang = null,
+            string cheDoBay = "ALL", string? khungGio = null)
+        {
+            if (!ModelState.IsValid || thang is < 1 or > 12 || nam is < 1753 or > 9998 ||
+                di.Length > 10 || den.Length > 10 || di == den)
+                return BadRequest();
+            var target = new DateTime(nam ?? DateTime.Today.Year, thang ?? DateTime.Today.Month, 1);
+            var until = target.AddMonths(1);
+            string fare = ValidFareClass(hangGhe) ?? "ECO";
+            di = di.Trim().ToUpperInvariant();
+            den = den.Trim().ToUpperInvariant();
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
 
-            using var cmd = new SqlCommand("sp_GiaThapNhatTheoNgay", conn);
-            cmd.CommandType = CommandType.StoredProcedure;
-            cmd.Parameters.AddWithValue("@MaSanBayDi", di.Trim().ToUpperInvariant());
-            cmd.Parameters.AddWithValue("@MaSanBayDen", den.Trim().ToUpperInvariant());
-            cmd.Parameters.AddWithValue("@Thang", target.Month);
-            cmd.Parameters.AddWithValue("@Nam", target.Year);
-            cmd.Parameters.AddWithValue("@SoNguoi", Math.Clamp(soNguoi, 1, 9));
+            using var direct = new SqlCommand("""
+                SELECT CAST(v.NgayGioBay AS date) AS NgayLich, dbo.fn_TinhGiaVeThucTe(v.GiaVeCoBan, @Fare) AS GiaLich,
+                       DATEPART(HOUR, v.NgayGioBay) AS Gio
+                FROM dbo.vw_DanhSachChuyenBayChiTiet v
+                WHERE v.MaSanBayDi = @Di AND v.MaSanBayDen = @Den
+                  AND v.NgayGioBay >= @From AND v.NgayGioBay < @Until
+                  AND v.NgayGioBay > DATEADD(MINUTE, ISNULL(v.DongBanTruocPhut,60), GETDATE())
+                  AND v.TrangThaiChuyenBay = N'Đang mở bán'
+                  AND dbo.fn_DemSoGheTrongTheoHang(v.MaChuyenBay, @Fare) >= @Seats
+                  AND (@Airline IS NULL OR v.MaHang = @Airline)
+                  AND (@Mode = 'ALL' OR (@Mode = 'THANG' AND v.LaChuyenQuaCanh=0)
+                       OR (@Mode = 'QUA_CANH' AND v.LaChuyenQuaCanh=1));
+                """, conn);
+            direct.Parameters.AddWithValue("@Di", di);
+            direct.Parameters.AddWithValue("@Den", den);
+            direct.Parameters.AddWithValue("@From", target);
+            direct.Parameters.AddWithValue("@Until", until);
+            direct.Parameters.AddWithValue("@Fare", fare);
+            direct.Parameters.AddWithValue("@Seats", Math.Clamp(soNguoi, 1, 9));
+            direct.Parameters.Add("@Airline", SqlDbType.VarChar, 10).Value = string.IsNullOrEmpty(maHang) ? DBNull.Value : maHang;
+            direct.Parameters.AddWithValue("@Mode", cheDoBay);
 
-            var days = new List<object>();
-            using var rd = await cmd.ExecuteReaderAsync();
-            while (await rd.ReadAsync())
+            var options = (await ReadDictListAsync(direct)).Select(r => (Date: Convert.ToDateTime(r["NgayLich"]),
+                Price: Convert.ToDecimal(r["GiaLich"]), Hour: Convert.ToInt32(r["Gio"]))).ToList();
+
+            if (cheDoBay != "THANG")
             {
-                decimal? giaMin = rd.IsDBNull(3) ? null : rd.GetDecimal(3);
-                days.Add(new
-                {
-                    ngay = rd.GetDateTime(0).ToString("yyyy-MM-dd"),
-                    ngayTrongThang = rd.GetInt32(1),
-                    soChuyenBay = rd.GetInt32(2),
-                    giaThapNhat = giaMin,
-                    giaRutGon = giaMin.HasValue ? VietnameseCurrencyHelper.FormatShortPrice(giaMin.Value) : null,
-                    laNgayReNhat = rd.GetInt32(4) == 1
-                });
+                using var transit = new SqlCommand("sp_TimChuyenQuaCanh", conn) { CommandType = CommandType.StoredProcedure };
+                transit.Parameters.AddWithValue("@MaSanBayDi", di);
+                transit.Parameters.AddWithValue("@MaSanBayDen", den);
+                transit.Parameters.AddWithValue("@NgayBay", target);
+                transit.Parameters.AddWithValue("@NgayDen", until.AddDays(-1));
+                transit.Parameters.AddWithValue("@SoHanhKhach", Math.Clamp(soNguoi, 1, 9));
+                transit.Parameters.AddWithValue("@MaHangGhe", fare);
+                transit.Parameters.Add("@MaHang", SqlDbType.VarChar, 10).Value = string.IsNullOrEmpty(maHang) ? DBNull.Value : maHang;
+                options.AddRange((await ReadDictListAsync(transit)).Select(r => (Date: Convert.ToDateTime(r["NgayLich"]).Date,
+                    Price: Convert.ToDecimal(r["GiaLich"]), Hour: Convert.ToDateTime(r["NgayLich"]).Hour)));
             }
 
-            return Json(new
+            var byDate = options.Where(f => khungGio switch
             {
-                thang = target.Month,
-                nam = target.Year,
-                tenThang = $"Tháng {target.Month:00}/{target.Year}",
-                di = di.ToUpperInvariant(),
-                den = den.ToUpperInvariant(),
-                days
+                "SANG" => f.Hour < 12, "CHIEU" => f.Hour is >= 12 and < 18, "TOI" => f.Hour >= 18, _ => true
+            }).GroupBy(f => f.Date).ToDictionary(g => g.Key, g => (Count: g.Count(), Price: g.Min(f => f.Price)));
+            var best = byDate.Count == 0 ? 0 : byDate.Values.Min(f => f.Price);
+            var days = Enumerable.Range(1, DateTime.DaysInMonth(target.Year, target.Month)).Select(day =>
+            {
+                var date = new DateTime(target.Year, target.Month, day);
+                var value = byDate.GetValueOrDefault(date);
+                return new { ngay = date.ToString("yyyy-MM-dd"), ngayTrongThang = day, soChuyenBay = value.Count,
+                    giaThapNhat = value.Count == 0 ? (decimal?)null : value.Price,
+                    giaRutGon = value.Count == 0 ? null : VietnameseCurrencyHelper.FormatShortPrice(value.Price),
+                    laNgayReNhat = value.Count > 0 && value.Price == best };
             });
+            return Json(new { thang = target.Month, nam = target.Year,
+                tenThang = $"Tháng {target.Month:00}/{target.Year} · {fare}", di, den, days });
         }
 
         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
@@ -315,7 +382,7 @@ namespace QL_DatVeMayBay.Controllers
         }
 
         private async Task<List<Dictionary<string, object>>> QueryDirectFlightsAsync(
-            SqlConnection conn, string di, string den, DateTime ngay, string cheDoBay, string? maHang, string? khungGio, string sortBy, int soGheCan)
+            SqlConnection conn, string di, string den, DateTime ngay, string cheDoBay, string? maHang, string? khungGio, string sortBy, int soGheCan, string? hangGhe)
         {
             string orderClause = sortBy switch
             {
@@ -334,6 +401,7 @@ namespace QL_DatVeMayBay.Controllers
                 FROM vw_DanhSachChuyenBayChiTiet v
                 WHERE v.TrangThaiChuyenBay = N'Đang mở bán'
                   AND v.SoGheTrong >= @SoGheCan
+                  AND (@MaHangGhe IS NULL OR dbo.fn_DemSoGheTrongTheoHang(v.MaChuyenBay, @MaHangGhe) >= @SoGheCan)
                   AND v.NgayGioBay > DATEADD(MINUTE, 60, GETDATE())
                   AND v.MaSanBayDi = @Di
                   AND v.MaSanBayDen = @Den
@@ -353,6 +421,7 @@ namespace QL_DatVeMayBay.Controllers
             cmd.Parameters.AddWithValue("@Den", den);
             cmd.Parameters.AddWithValue("@Ngay", ngay.Date);
             cmd.Parameters.AddWithValue("@SoGheCan", Math.Max(1, soGheCan));
+            cmd.Parameters.Add("@MaHangGhe", SqlDbType.VarChar, 10).Value = (object?)hangGhe ?? DBNull.Value;
             cmd.Parameters.AddWithValue("@MaHang", string.IsNullOrWhiteSpace(maHang) ? DBNull.Value : maHang.Trim().ToUpperInvariant());
             cmd.Parameters.AddWithValue("@CheDo", cheDoBay);
             cmd.Parameters.AddWithValue("@KhungGio", string.IsNullOrWhiteSpace(khungGio) ? DBNull.Value : khungGio.Trim().ToUpperInvariant());
@@ -360,7 +429,7 @@ namespace QL_DatVeMayBay.Controllers
         }
 
         private async Task<List<Dictionary<string, object>>> QueryTransitFlightsAsync(
-            SqlConnection conn, string di, string den, DateTime ngay, int soGheCan, string? maHang, string? khungGio, string sortBy)
+            SqlConnection conn, string di, string den, DateTime ngay, int soGheCan, string? maHang, string? khungGio, string sortBy, string? hangGhe)
         {
             using var cmd = new SqlCommand("sp_TimChuyenQuaCanh", conn);
             cmd.CommandType = CommandType.StoredProcedure;
@@ -368,9 +437,47 @@ namespace QL_DatVeMayBay.Controllers
             cmd.Parameters.AddWithValue("@MaSanBayDen", den);
             cmd.Parameters.AddWithValue("@NgayBay", ngay.Date);
             cmd.Parameters.AddWithValue("@SoHanhKhach", Math.Max(1, soGheCan));
+            cmd.Parameters.Add("@MaHangGhe", SqlDbType.VarChar, 10).Value = (object?)hangGhe ?? DBNull.Value;
             cmd.Parameters.AddWithValue("@MaHang", string.IsNullOrWhiteSpace(maHang) ? DBNull.Value : maHang.Trim().ToUpperInvariant());
 
             var rows = await ReadDictListAsync(cmd);
+            if (rows.Count > 0)
+            {
+                var flightCodes = rows.SelectMany(r => new[] { r["Chuyen1_Ma"].ToString(), r["Chuyen2_Ma"].ToString() }).Distinct();
+                using var fareCommand = new SqlCommand("""
+                    SELECT c.MaChuyenBay, c.GiaVeCoBan,
+                        dbo.fn_TinhGiaVeThucTe(c.GiaVeCoBan, 'ECO') GiaECO,
+                        dbo.fn_TinhGiaVeThucTe(c.GiaVeCoBan, 'BUS') GiaBUS,
+                        dbo.fn_TinhGiaVeThucTe(c.GiaVeCoBan, 'FIR') GiaFIR,
+                        dbo.fn_DemSoGheTrongTheoHang(c.MaChuyenBay, 'ECO') GheECO,
+                        dbo.fn_DemSoGheTrongTheoHang(c.MaChuyenBay, 'BUS') GheBUS,
+                        CASE WHEN d.QuocGia <> N'Việt Nam' OR a.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END AS QuocTe
+                    FROM OPENJSON(@Flights) ids JOIN dbo.ChuyenBay c ON c.MaChuyenBay = ids.value
+                    JOIN dbo.TuyenBay t ON t.MaTuyenBay = c.MaTuyenBay
+                    JOIN dbo.SanBay d ON d.MaSanBay = t.MaSanBayDi
+                    JOIN dbo.SanBay a ON a.MaSanBay = t.MaSanBayDen;
+                    """, conn);
+                fareCommand.Parameters.Add("@Flights", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(flightCodes);
+                var fares = (await ReadDictListAsync(fareCommand)).ToDictionary(r => r["MaChuyenBay"].ToString()!);
+                rows = rows.Where(r => fares.ContainsKey(r["Chuyen1_Ma"].ToString()!) && fares.ContainsKey(r["Chuyen2_Ma"].ToString()!)).ToList();
+                foreach (var row in rows)
+                {
+                    var first = fares[row["Chuyen1_Ma"].ToString()!];
+                    var second = fares[row["Chuyen2_Ma"].ToString()!];
+                    foreach (string tier in new[] { "ECO", "BUS", "FIR" })
+                    {
+                        string c = "Gia" + tier;
+                        decimal one = Convert.ToDecimal(first[c]), two = Convert.ToDecimal(second[c]);
+                        row[c] = one + two;
+                        row["Child" + tier] = FlightPricingHelper.ChildFare(one) + FlightPricingHelper.ChildFare(two);
+                    }
+                    row["Infant"] = FlightPricingHelper.InfantFare(Convert.ToDecimal(first["GiaVeCoBan"]))
+                        + FlightPricingHelper.InfantFare(Convert.ToDecimal(second["GiaVeCoBan"]));
+                    row["IntlLegs"] = Convert.ToInt32(first["QuocTe"]) + Convert.ToInt32(second["QuocTe"]);
+                    row["GheECO"] = Math.Min(Convert.ToInt32(first["GheECO"]), Convert.ToInt32(second["GheECO"]));
+                    row["GheBUS"] = Math.Min(Convert.ToInt32(first["GheBUS"]), Convert.ToInt32(second["GheBUS"]));
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(khungGio))
             {

@@ -1,3 +1,4 @@
+@using System.Globalization
 @using QL_DatVeMayBay.Models
 @{
     ViewData["Title"] = "Bước 3: Chọn Chỗ Ngồi & Dịch Vụ";
@@ -58,6 +59,7 @@
     <div id="realtimeAlert" class="alert alert-info d-none fw-semibold rounded-4"></div>
 
     <form method="post" asp-action="ConfirmServicesAndHold" id="servicesForm">
+        <input type="hidden" name="confirmedTotal" id="confirmedTotal" value="@((estFare + estTax).ToString(CultureInfo.InvariantCulture))" />
         <div class="row g-4">
             <!-- CỘT TRÁI: CHỈ 3 DỊCH VỤ CHUẨN VIETJET -->
             <div class="col-lg-7">
@@ -79,67 +81,51 @@
                     </div>
                 </div>
 
-                <!-- 2. CHỌN HÀNH LÝ / DỊCH VỤ NỐI CHUYẾN -->
-                <div class="vj-svc-row p-3 mb-3">
-                    <div class="d-flex justify-content-between align-items-center" style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#bagCollapse">
-                        <div class="d-flex align-items-center gap-3">
-                            <div class="rounded-3 bg-danger-subtle text-danger p-3 fs-3"><i class="bi bi-luggage-fill"></i></div>
-                            <div>
-                                <div class="fw-bold fs-6">Chọn hành lý / Dịch vụ nối chuyến</div>
-                                <div class="small text-muted">Hãy lựa chọn gói hành lý ký gửi &amp; ưu tiên nối chuyến phù hợp</div>
-                            </div>
+                <section class="vj-svc-row p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <h2 class="h6 mb-1">Dịch vụ theo hành khách và chặng</h2>
+                            <p class="small text-muted mb-2">Chọn hành lý, suất ăn hoặc bảo hiểm mô phỏng cho từng vé.</p>
                         </div>
-                        <span class="fw-bold text-danger" id="bagFeeBadge">0 VNĐ ›</span>
+                        <div class="small text-end">
+                            <div>Hành lý và dịch vụ <strong id="bagFeeBadge">0 VNĐ</strong></div>
+                            <div>Suất ăn <strong id="mealFeeBadge">0 VNĐ</strong></div>
+                        </div>
                     </div>
-                    <div class="collapse show mt-3 pt-3 border-top" id="bagCollapse">
-                        <div class="row g-2">
-                            @foreach (var dv in bagServices)
-                            {
-                                decimal gia = Convert.ToDecimal(dv["DonGia"]);
-                                <div class="col-md-6">
-                                    <div class="form-check border rounded-3 p-2 h-100">
-                                        <input class="form-check-input svc-bag" type="checkbox" name="selectedServiceIds" value="@dv["MaDV"]" id="dv_@dv["MaDV"]" data-price="@gia" onchange="recalcServiceTotal()">
-                                        <label class="form-check-label w-100 small" for="dv_@dv["MaDV"]">
-                                            <strong>@dv["TenDV"]</strong> <span class="badge bg-info text-dark float-end">+@gia.ToString("N0")đ</span>
-                                            <div class="text-muted" style="font-size:.73rem;">@dv["MoTa"]</div>
-                                        </label>
-                                    </div>
+                    @for (int legIndex = 0; legIndex < legs.Count; legIndex++)
+                    {
+                        var leg = legs[legIndex];
+                        string flight = leg["MaChuyenBay"].ToString()!;
+                        <h3 class="h6 mt-3">@leg["LegLabel"] · @leg["MaSanBayDi"] → @leg["MaSanBayDen"]</h3>
+                        @for (int passengerIndex = 0; passengerIndex < draft.Passengers.Count; passengerIndex++)
+                        {
+                            var traveler = draft.Passengers[passengerIndex];
+                            <details class="border rounded-3 p-2 mb-2" open="@(passengerIndex == 0)">
+                                <summary class="fw-semibold">@traveler.TenHanhKhach (@traveler.LoaiHanhKhach)</summary>
+                                <div class="row g-2 mt-1">
+                                    @foreach (var service in bagServices.Concat(mealServices))
+                                    {
+                                        string id = $"dv_{legIndex}_{passengerIndex}_{service["MaDV"]}";
+                                        string key = $"{passengerIndex}:{flight}:{service["MaDV"]}";
+                                        string category = service["LoaiDV"].ToString() == "Suất ăn" ? "svc-meal" : "svc-bag";
+                                        decimal price = Convert.ToDecimal(service["DonGia"]);
+                                        bool available = Convert.ToDateTime(leg["NgayGioBay"]) >= DateTime.Now.AddHours(
+                                            Convert.ToInt32(service.GetValueOrDefault("GioiHanGioTruocBay", 0)));
+                                        <div class="col-sm-6">
+                                            <label for="@id" class="form-check p-2 ps-4 border rounded-3 small">
+                                                <input id="@id" type="checkbox" class="form-check-input @category"
+                                                       name="selectedTicketServices" value="@key" disabled="@(!available)"
+                                                       data-price="@price.ToString(CultureInfo.InvariantCulture)" onchange="recalcServiceTotal()" />
+                                                @service["TenDV"] · @price.ToString("N0")đ
+                                                @if (!available) { <span class="text-muted"> · Đã đóng bán</span> }
+                                            </label>
+                                        </div>
+                                    }
                                 </div>
-                            }
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 3. CHỌN SUẤT ĂN (SKY CAFÉ) -->
-                <div class="vj-svc-row p-3 mb-3">
-                    <div class="d-flex justify-content-between align-items-center" style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#mealCollapse">
-                        <div class="d-flex align-items-center gap-3">
-                            <div class="rounded-3 bg-success-subtle text-success p-3 fs-3"><i class="bi bi-cup-hot-fill"></i></div>
-                            <div>
-                                <div class="fw-bold fs-6">Chọn suất ăn <span class="text-danger fst-italic">Sky Café</span></div>
-                                <div class="small text-muted">Chọn suất ăn nóng phục vụ ngay trên chuyến bay</div>
-                            </div>
-                        </div>
-                        <span class="fw-bold text-danger" id="mealFeeBadge">0 VNĐ ›</span>
-                    </div>
-                    <div class="collapse show mt-3 pt-3 border-top" id="mealCollapse">
-                        <div class="row g-2">
-                            @foreach (var dv in mealServices)
-                            {
-                                decimal gia = Convert.ToDecimal(dv["DonGia"]);
-                                <div class="col-md-6">
-                                    <div class="form-check border rounded-3 p-2 h-100">
-                                        <input class="form-check-input svc-meal" type="checkbox" name="selectedServiceIds" value="@dv["MaDV"]" id="dv_@dv["MaDV"]" data-price="@gia" onchange="recalcServiceTotal()">
-                                        <label class="form-check-label w-100 small" for="dv_@dv["MaDV"]">
-                                            <strong>@dv["TenDV"]</strong> <span class="badge bg-warning text-dark float-end">+@gia.ToString("N0")đ</span>
-                                            <div class="text-muted" style="font-size:.73rem;">@dv["MoTa"]</div>
-                                        </label>
-                                    </div>
-                                </div>
-                            }
-                        </div>
-                    </div>
-                </div>
+                            </details>
+                        }
+                    }
+                </section>
             </div>
 
             <!-- CỘT PHẢI: KHUNG THÔNG TIN ĐẶT CHỖ -->
@@ -162,7 +148,15 @@
                         <hr />
                         <div class="d-flex justify-content-between mb-1"><span>Giá vé:</span><strong>@estFare.ToString("N0") VNĐ</strong></div>
                         <div class="d-flex justify-content-between mb-1"><span>Thuế, phí:</span><strong>@estTax.ToString("N0") VNĐ</strong></div>
-                        <div class="d-flex justify-content-between mb-1"><span>Dịch vụ (Ghế + Hành lý + Suất ăn):</span><strong class="text-primary" id="sideServiceTotal">0 VNĐ</strong></div>
+                         <div class="d-flex justify-content-between mb-1"><span>Ghế và dịch vụ:</span><strong class="text-primary" id="sideServiceTotal">0 VNĐ</strong></div>
+                         <label class="form-label mt-3" for="voucherInput">Voucher</label>
+                         <div class="input-group input-group-sm">
+                             <input class="form-control" id="voucherInput" value="@draft.MaKM" maxlength="20" />
+                             <button type="button" id="applyVoucher" class="btn btn-outline-primary">Áp dụng</button>
+                         </div>
+                         <input type="hidden" name="appliedVoucher" id="appliedVoucher" />
+                         <div class="small mt-1" id="voucherStatus" role="status"></div>
+                         <div class="d-flex justify-content-between mb-1"><span>Giảm giá:</span><strong id="voucherDiscount">0 VNĐ</strong></div>
                     </div>
                     <div class="bg-danger text-white p-3 d-flex justify-content-between align-items-center">
                         <span class="fw-bold">Tổng tiền</span>
@@ -278,7 +272,9 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
 <script>
-    const baseAndTax = @(estFare + estTax);
+    const baseAndTax = @((estFare + estTax).ToString(CultureInfo.InvariantCulture));
+    const seatedPassengerTypes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(draft!.Passengers
+        .Where(p => p.LoaiHanhKhach != "Em bé").Select(p => p.LoaiHanhKhach)));
     const hasServerError = @(TempData["Error"] != null ? "true" : "false");
     const legCodes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(legs.Select(l => l["MaChuyenBay"].ToString()).Distinct()));
 
@@ -293,11 +289,11 @@
 
     function switchLegTab(btn) {
         document.querySelectorAll('#seatOffcanvas .nav-link').forEach(b => {
-            b.classList.remove('active', 'bg-danger', 'text-white');
+            b.classList.remove('bg-danger', 'text-white');
             b.classList.add('bg-light', 'text-dark');
         });
         btn.classList.remove('bg-light', 'text-dark');
-        btn.classList.add('active', 'bg-danger', 'text-white');
+        btn.classList.add('bg-danger', 'text-white');
 
         const routeLbl = document.getElementById('drawerRouteLabel');
         if (routeLbl && btn.dataset.route) {
@@ -330,11 +326,61 @@
         recalcServiceTotal();
     }
 
+    const voucherField = document.getElementById('voucherInput');
+    const voucherStatus = document.getElementById('voucherStatus');
+    const appliedVoucher = document.getElementById('appliedVoucher');
+    const submitButton = document.querySelector('#servicesForm button[type="submit"]');
+    let quotedTicketTotal = baseAndTax;
+    let voucherQuote = null;
+    let voucherRequest = 0;
+
+    async function quoteVoucher() {
+        const code = voucherField.value.trim().toUpperCase();
+        if (!code) return;
+        const request = ++voucherRequest;
+        const ticketTotal = quotedTicketTotal;
+        voucherQuote = null;
+        voucherStatus.textContent = 'Đang kiểm tra voucher…';
+        submitButton.disabled = true;
+        try {
+            const url = '/Booking/PreviewVoucher?' + new URLSearchParams({ maKM: code, tienVe: String(ticketTotal) });
+            const response = await fetch(url, { cache: 'no-store' });
+            if (!response.ok) throw new Error();
+            const quote = await response.json();
+            if (request !== voucherRequest) return;
+            if (quote.eligible && ticketTotal === quotedTicketTotal) {
+                voucherQuote = { code, discount: Number(quote.discount), ticketTotal };
+                voucherStatus.textContent = 'Đã áp dụng ' + code;
+            } else {
+                voucherStatus.textContent = quote.eligible ? 'Giá vé vừa đổi. Hãy áp dụng lại voucher.' : quote.message;
+            }
+        } catch {
+            if (request === voucherRequest) voucherStatus.textContent = 'Chưa kiểm tra được voucher. Vui lòng thử lại.';
+        } finally {
+            if (request === voucherRequest) {
+                submitButton.disabled = false;
+                recalcServiceTotal();
+            }
+        }
+    }
+
+    document.getElementById('applyVoucher').addEventListener('click', quoteVoucher);
+    voucherField.addEventListener('input', () => {
+        ++voucherRequest;
+        voucherQuote = null;
+        voucherStatus.textContent = '';
+        submitButton.disabled = false;
+        recalcServiceTotal();
+    });
+    if (voucherField.value.trim()) quoteVoucher();
+
     function recalcServiceTotal() {
         let seatFee = 0, bagFee = 0, mealFee = 0;
-        document.querySelectorAll('input[data-seatid]:checked').forEach(x => {
-            const addCost = parseFloat(x.dataset.addcost || x.dataset.fee || '0');
-            seatFee += addCost;
+        document.querySelectorAll('#seatOffcanvas .tab-pane').forEach(pane => {
+            pane.querySelectorAll('input[data-seatid]:checked').forEach((seat, index) => {
+                const upgrade = seatedPassengerTypes[index] === 'Trẻ em' ? seat.dataset.childUpgrade : seat.dataset.upgrade;
+                seatFee += Number(seat.dataset.fee) + Number(upgrade);
+            });
         });
         document.querySelectorAll('.svc-bag:checked').forEach(x => bagFee += parseFloat(x.dataset.price || '0'));
         document.querySelectorAll('.svc-meal:checked').forEach(x => mealFee += parseFloat(x.dataset.price || '0'));
@@ -346,28 +392,58 @@
 
         const svcSum = seatFee + bagFee + mealFee;
         document.getElementById('sideServiceTotal').textContent = svcSum.toLocaleString('vi-VN') + ' VNĐ';
-        document.getElementById('sideGrandTotal').textContent = (baseAndTax + svcSum).toLocaleString('vi-VN') + ' VNĐ';
+        quotedTicketTotal = baseAndTax + seatFee;
+        if (voucherQuote && voucherQuote.ticketTotal !== quotedTicketTotal) {
+            voucherQuote = null;
+            voucherStatus.textContent = 'Giá vé vừa đổi. Hãy áp dụng lại voucher.';
+        }
+        const discount = voucherQuote?.discount ?? 0;
+        const payable = baseAndTax + svcSum - discount;
+        appliedVoucher.value = voucherQuote?.code ?? '';
+        document.getElementById('voucherDiscount').textContent = discount.toLocaleString('vi-VN') + ' VNĐ';
+        document.getElementById('sideGrandTotal').textContent = payable.toLocaleString('vi-VN') + ' VNĐ';
+        document.getElementById('confirmedTotal').value = String(payable);
     }
 
-    const conn = new signalR.HubConnectionBuilder().withUrl("/seatHub").withAutomaticReconnect().build();
-    conn.on("SeatStatusChanged", function (data) {
-        (data.seatIds || []).forEach(id => {
-            const chk = document.getElementById(`seat_${data.maChuyenBay}_${id}`);
-            const lbl = document.getElementById(`lbl_${data.maChuyenBay}_${id}`);
-            if (chk && lbl) {
-                chk.checked = false;
-                chk.disabled = !!data.isOccupied;
+    if (window.signalR) {
+        const conn = new signalR.HubConnectionBuilder().withUrl("/seatHub").withAutomaticReconnect().build();
+        const joinFlights = () => Promise.all(legCodes.map(code => conn.invoke("JoinFlightRoom", code)));
+        const originalLabels = new Map();
+
+        conn.on("SeatStatusChanged", data => {
+            (data.seatIds || []).forEach(id => {
+                const key = 'seat_' + data.maChuyenBay + '_' + id;
+                const seat = document.getElementById(key);
+                const label = document.getElementById('lbl_' + data.maChuyenBay + '_' + id);
+                if (!seat || !label) return;
                 if (data.isOccupied) {
-                    lbl.innerHTML = data.seatState === 'sold'
-                        ? '<span class="vj-sold-box">✕</span>'
-                        : '<span class="vj-held-box">🔒</span>';
+                    if (!originalLabels.has(key) && !seat.disabled) originalLabels.set(key, label.innerHTML);
+                    seat.checked = false;
+                    seat.disabled = true;
+                    label.classList.add('disabled');
+                    label.innerHTML = data.seatState === 'sold'
+                        ? '<span class="vj-sold-box">✕</span>' : '<span class="vj-held-box">🔒</span>';
+                } else if (seat.dataset.allowed === '1') {
+                    if (originalLabels.has(key)) {
+                        label.innerHTML = originalLabels.get(key);
+                    } else {
+                        label.textContent = seat.dataset.code + ' · ' + Number(seat.dataset.addcost).toLocaleString('vi-VN') + 'đ';
+                    }
+                    seat.disabled = false;
+                    label.classList.remove('disabled');
                 }
-            }
+            });
+            recalcServiceTotal();
+            const alertBox = document.getElementById("realtimeAlert");
+            alertBox.textContent = data.message || "Sơ đồ ghế vừa cập nhật thời gian thực!";
+            alertBox.classList.remove("d-none");
         });
-        recalcServiceTotal();
-        const alertBox = document.getElementById("realtimeAlert");
-        alertBox.textContent = data.message || "Sơ đồ ghế vừa cập nhật thời gian thực!";
-        alertBox.classList.remove("d-none");
-    });
-    conn.start().then(() => legCodes.forEach(c => conn.invoke("JoinFlightRoom", c)));
+
+        conn.onreconnected(() => joinFlights());
+        conn.start().then(joinFlights).catch(() => {
+            const alertBox = document.getElementById("realtimeAlert");
+            alertBox.textContent = "Sơ đồ ghế thời gian thực tạm gián đoạn. Hệ thống sẽ kiểm tra ghế khi bạn tiếp tục.";
+            alertBox.classList.remove("d-none");
+        });
+    }
 </script>

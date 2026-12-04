@@ -232,12 +232,13 @@
             if (submitBtn && submitBtn.tagName === 'BUTTON' && !submitBtn.disabled) {
                 var lockLabel = form.getAttribute('data-sky-lock-submit') || 'Đang xử lý...';
                 submitBtn.dataset.origHtml = submitBtn.innerHTML;
-                submitBtn.disabled = true;
+                // Let the browser include the clicked button's name/value in the request.
+                submitBtn.setAttribute('aria-disabled', 'true');
                 submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>' + window.escapeHtml(lockLabel);
                 setTimeout(function () {
                     // Khôi phục nếu người dùng hủy điều hướng hoặc tải tệp
                     form.dataset.skySubmitting = '0';
-                    submitBtn.disabled = false;
+                    submitBtn.removeAttribute('aria-disabled');
                     if (submitBtn.dataset.origHtml) submitBtn.innerHTML = submitBtn.dataset.origHtml;
                     hideTopProgress();
                 }, 12000);

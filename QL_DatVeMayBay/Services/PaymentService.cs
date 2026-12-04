@@ -104,26 +104,14 @@ namespace QL_DatVeMayBay.Services
                     } while (await rd.NextResultAsync());
                 }
 
-                if (normalizedResult == "SUCCESS")
+                if (finalState == "Thành công" && !replay)
                 {
-                    var legsSeats = new List<(string MaCB, int MaGhe)>();
-                    using (var qSeats = new SqlCommand("SELECT MaChuyenBay, MaGhe FROM VeMayBay WHERE MaDatCho = @Ma AND MaGhe IS NOT NULL", conn))
-                    {
-                        qSeats.Parameters.AddWithValue("@Ma", maDatCho);
-                        using var rd = await qSeats.ExecuteReaderAsync();
-                        while (await rd.ReadAsync())
-                            legsSeats.Add((rd.GetString(0), rd.GetInt32(1)));
-                    }
-
-                    foreach (var g in legsSeats.GroupBy(x => x.MaCB))
-                    {
-                        await _seatService.BroadcastSeatChangeAsync(g.Key, g.Select(x => x.MaGhe), true, "sold",
-                            $"Thanh toán thành công cho PNR {maDatCho}.");
-                    }
+                    await _seatService.BroadcastPaymentSeatsAsync(maDatCho, maGiaoDich, loaiGiaoDich);
 
                     await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated", new
                     {
                         maDatCho,
+                        maGiaoDich,
                         status = "Thành công",
                         message = "Giao dịch đã được xác nhận thành công!"
                     });

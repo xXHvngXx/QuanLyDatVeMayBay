@@ -1,10 +1,10 @@
 <img src="docs/skyvn_banner.svg" alt="SkyVN Air" width="100%" />
 
-# Hệ Thống Quản Lý Đặt Vé Máy Bay Nội Địa Việt Nam — SkyVN Air V3 (`QL_DatVeMayBay`)
+# Hệ Thống Quản Lý Đặt Vé Máy Bay Nội Địa Việt Nam — SkyVN Air V4 (`QL_DatVeMayBay`)
 
 Đồ án môn **Phân tích Thiết kế Hệ thống Thông tin (PTTK HTTT) — Nhóm 10 (HUIT)** xây dựng trên nền tảng **ASP.NET Core MVC (.NET 8) + SQL Server (ADO.NET / Stored Procedures) + SignalR + QuestPDF + QRCoder**.
 
-Phiên bản **V3 Production-Ready** nâng cấp toàn diện từ bản demo thành hệ thống vận hành thực tế với **6 vai trò nhân viên**, **45 bảng CSDL**, **16 Stored Procedures**, **10 quy trình nghiệp vụ khép kín** (trả lời đầy đủ 5 câu hỏi hội đồng: *Ai làm – Ai giao & có báo không – Ai duyệt & ghi log – Khách nhận chứng từ PDF/QR gì – Xử lý quá hạn SLA/từ chối*).
+Bản V4 dùng để trình diễn và kiểm thử đồ án với sáu vai trò nhân viên. Thanh toán trực tuyến gồm đối soát VietQR, VNPay và MoMo mô phỏng trong Development. Chứng từ GTGT dùng dữ liệu và thuế suất mô phỏng.
 
 ---
 
@@ -15,11 +15,18 @@ Phiên bản **V3 Production-Ready** nâng cấp toàn diện từ bản demo th
 - SQL Server 2019 / 2022 (hoặc SQL Express) + `sqlcmd` / SSMS
 
 ### Bước 1: Khởi tạo hoặc nâng cấp cơ sở dữ liệu
-- **Dựng mới từ đầu (Fresh Build V3 — 45 bảng, 4.787 chuyến bay, 1.448 ghế, 14 nhân viên, 70 khách hàng):**
+- **Dựng CSDL V4 mới và nạp dữ liệu mẫu**
   ```powershell
-  sqlcmd -S "." -E -b -I -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
+  sqlcmd -S "." -E -C -b -I -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
   ```
-- **Hoặc nâng cấp từng bước bằng Migration Idempotent (không xóa DB cũ):** chạy lần lượt `V3_001` → `V3_007` trong thư mục `QL_DatVeMayBay\Database\Migrations\`.
+- **Nâng cấp CSDL đã có dữ liệu V3:** tạo bản sao lưu rồi chạy `V4_008`, `V4_009` rồi `V4_010` theo thứ tự trên đúng CSDL đích. Các script hỗ trợ chạy lại. Nếu CSDL còn ở phiên bản trước V3, cần áp dụng đủ `V3_001` → `V3_007` trước.
+  ```powershell
+  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_008_ExchangeRefundPayment.sql"
+  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_009_VoucherInsuranceComplaints.sql"
+  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_010_WordWorkflowParity.sql"
+  ```
+
+Chạy script gộp `QL_DatVeMayBay.sql` sẽ xóa và tạo lại CSDL cùng tên. Kết quả kiểm tra từng dòng và đối chiếu Word nằm trong [UAT ngày 04/12](docs/UAT_2026-12-04.md).
 
 > **Bảo mật cấu hình:** Chuỗi kết nối mẫu và `PaymentGateway:HmacSecret` được đặt trong `appsettings.Development.json` (để chạy phát triển cục bộ). Khi triển khai thật, cấu hình qua `dotnet user-secrets` hoặc biến môi trường (`ConnectionStrings__DefaultConnection`, `PaymentGateway__HmacSecret`).
 
@@ -49,15 +56,15 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
 
 ---
 
-## 3. Kiến trúc & Quy tắc Nghiệp vụ Chuẩn hóa (V3)
+## 3. Kiến trúc và quy tắc nghiệp vụ V4
 
 1. **Xác thực & Phân quyền (Cookie Auth + 9 Policies + Anti-IDOR):**
    - Dùng `SkyVNCookieAuth` (`HttpOnly`, `SameSite=Lax`, 8h sliding), không còn fallback `KH00001`.
    - Tra cứu PNR công khai bắt buộc khớp chính xác Họ tên/SĐT (giới hạn 5 lần sai/15p/IP).
    - Mọi trang hóa đơn, E-Ticket PDF, `.ics`, phòng chat đều kiểm tra quyền sở hữu (Anti-IDOR, trả `403 Forbidden` + ghi `NhatKyHeThong`).
 2. **Thuế & Phí thống nhất từ bảng cấu hình `CauHinhThuePhi`:**
-   - Chặng nội địa: **220.000đ** / hành khách có ghế (Người lớn & Trẻ em), Em bé < 2 tuổi miễn thuế phí (10% giá cơ bản).
-   - Chặng quốc tế: **550.000đ** / hành khách có ghế.
+   - Thuế phí mẫu cho chặng nội địa là **220.000đ** cho người lớn và **110.000đ** cho trẻ em. Em bé trả 10% giá vé cơ bản và được miễn thuế phí.
+   - Cấu hình chặng quốc tế mẫu là **550.000đ** cho người lớn và **275.000đ** cho trẻ em. Trang tra cứu chỉ liệt kê 20 sân bay nội địa.
 3. **Đặt vé, Giữ chỗ 15 phút & Chống tranh chấp ghế:**
    - `SERIALIZABLE` + `WITH (UPDLOCK, HOLDLOCK)` + Filtered Unique Index chống trùng ghế; SignalR `SeatHub` cập nhật 4 trạng thái ghế realtime; `SeatHoldCleanupService` quét 10 giây giải phóng đơn quá hạn và tự hoàn lượt dùng voucher.
 4. **Hạ tầng Nhân viên & Truy vết (5 Câu hỏi Hội đồng):**
@@ -65,7 +72,7 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
    - `ThongBao` + `NotificationHub` (chuông realtime) + `HangDoiEmail` + `LichSuXuLyYeuCau` + `NhatKyHeThong`.
    - **6 loại chứng từ PDF A4 tiếng Việt (QuestPDF Arial Unicode + mã QR QRCoder)** xác thực công khai tại `/Verify/{maXacThuc}`: *Vé điện tử E-Ticket, Thẻ lên máy bay Boarding Pass, Phiếu Xác nhận Hủy/Hoàn tiền, Phiếu thu tiền mặt tại quầy, Biên bản bàn giao kết ca Thu ngân, Hóa đơn VAT 72h*.
 5. **Tích hợp thanh toán:**
-   - `POST /api/payment/webhook` tách riêng khỏi CSRF, xác thực chữ ký `HMAC-SHA256`, chống replay timestamp > 5 phút, allow-list IP và xử lý idempotent.
+   - VNPay và MoMo mô phỏng chỉ xuất hiện trong Development. Webhook đối tác mặc định tắt. Khi bật cần cấu hình IP được phép và khóa HMAC riêng.
 
 ---
 
@@ -82,6 +89,7 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
 ## 5. Danh mục Tài liệu Dự án
 
 - Bảng tra cứu 10 quy trình nghiệp vụ (5 câu hỏi hội đồng): [`docs/BANG_TRA_CUU_QUY_TRINH.md`](docs/BANG_TRA_CUU_QUY_TRINH.md)
+- Đối chiếu hai checklist, 20 ca sử dụng và kết quả V4_010 ngày 04/12: [UAT V4](docs/UAT_2026-12-04.md)
 - Báo cáo kết quả kiểm thử thực tế (22/22 PASS, 60/60 RBAC): [`docs/KET_QUA_KIEM_THU.md`](docs/KET_QUA_KIEM_THU.md)
 - Báo cáo kiểm thử đồng thời (5 luồng tranh 1 ghế & Chat): [`docs/TEST_DONG_THOI.md`](docs/TEST_DONG_THOI.md)
 - Nhật ký quyết định thiết kế: [`docs/QUYET_DINH_THIET_KE.md`](docs/QUYET_DINH_THIET_KE.md)

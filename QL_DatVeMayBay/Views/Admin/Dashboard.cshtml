@@ -5,6 +5,7 @@
     Layout = "_StaffLayout";
     ViewData["Title"] = "Trung tâm Điều hành & Thống kê Đại lý";
     int roleId = User.GetRoleId();
+    string tab = ViewBag.ActiveTab ?? "report";
     string roleName = User.GetRoleName();
 
     var dtHang = ViewBag.DoanhThuTheoHang as DataTable;
@@ -51,7 +52,7 @@
             <h3 class="fw-bold mb-0">Trung tâm Điều hành & Thống kê Đại lý</h3>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            <a asp-action="RevenueReport" class="btn btn-danger btn-sm rounded-pill fw-bold px-3">
+            <a href="/Admin/RevenueReport" class="btn btn-danger btn-sm rounded-pill fw-bold px-3">
                 <i class="bi bi-printer-fill me-1"></i>Báo cáo Doanh thu (In / PDF)
             </a>
             <form method="post" asp-action="RunCleanupCursor">
@@ -93,29 +94,29 @@
 
     <!-- TAB ĐIỀU HƯỚNG NGHIỆP VỤ -->
     <ul class="nav nav-pills mb-4 gap-2" role="tablist">
-        <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-report">1. Biểu đồ & Báo cáo (UC09)</button></li>
+        <li class="nav-item"><a class="nav-link @(tab == "report" ? "active" : "")" asp-action="Dashboard" asp-route-tab="report">Tổng quan và báo cáo</a></li>
         <li class="nav-item">
-            <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-orders">
-                2. Duyệt Chuyển khoản &amp; Đơn vé
+            <a class="nav-link @(tab == "orders" ? "active" : "")" asp-action="Dashboard" asp-route-tab="orders">
+                Đối soát thanh toán
                 @if (pendingCount > 0)
                 {
                     <span class="badge bg-danger ms-1">@pendingCount chờ duyệt</span>
                 }
-            </button>
+            </a>
         </li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-refunds">3. Hoàn / Đổi vé (UC05/06)</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-flights">4. Lịch bay (UC12)</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-promos">5. Khuyến mãi (UC13)</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-reviews">6. Đánh giá (UC08)</button></li>
+        <li class="nav-item"><a class="nav-link @(tab == "refunds" ? "active" : "")" asp-action="Dashboard" asp-route-tab="refunds">Hoàn / Đổi vé</a></li>
+        <li class="nav-item"><a class="nav-link @(tab == "flights" ? "active" : "")" asp-action="Dashboard" asp-route-tab="flights">Lịch bay</a></li>
+        <li class="nav-item"><a class="nav-link @(tab == "promos" ? "active" : "")" asp-action="Dashboard" asp-route-tab="promos">Khuyến mãi</a></li>
+        <li class="nav-item"><a class="nav-link @(tab == "reviews" ? "active" : "")" asp-action="Dashboard" asp-route-tab="reviews">Đánh giá &amp; CSKH</a></li>
         @if (roleId == 1)
         {
-            <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-staff">7. Nhân sự (UC14)</button></li>
+            <li class="nav-item"><a class="nav-link @(tab == "staff" ? "active" : "")" asp-action="Dashboard" asp-route-tab="staff">Nhân sự</a></li>
         }
     </ul>
 
     <div class="tab-content">
         <!-- TAB 1: BIỂU ĐỒ & BÁO CÁO -->
-        <div class="tab-pane fade show active" id="tab-report">
+        <div class="tab-pane fade @(tab == "report" ? "show active" : "")" id="tab-report">
             <div class="row g-4 mb-4">
                 <div class="col-lg-6">
                     <div class="card card-modern p-4 h-100">
@@ -188,7 +189,7 @@
         </div>
 
         <!-- TAB 2: DUYỆT CHUYỂN KHOẢN VIETQR & ĐƠN ĐẶT CHỖ -->
-        <div class="tab-pane fade" id="tab-orders">
+        <div class="tab-pane fade @(tab == "orders" ? "show active" : "")" id="tab-orders">
             <div class="card card-modern p-4 mb-4 border-start border-4 border-primary">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0"><i class="bi bi-bank2 text-primary me-2"></i>Đối soát &amp; Duyệt ảnh Chuyển khoản Ngân hàng</h5>
@@ -244,7 +245,7 @@
                                             }
                                         </td>
                                         <td>
-                                            @if ((stGD == "Chờ duyệt" || stGD == "Chờ thanh toán") && (roleId == 1 || roleId == 2))
+                                            @if (stGD == "Chờ duyệt" && (roleId == 1 || roleId == 2))
                                             {
                                                 <div class="d-flex flex-column gap-1">
                                                     <form method="post" asp-action="ApprovePayment">
@@ -315,7 +316,7 @@
         </div>
 
         <!-- TAB 3: HOÀN / ĐỔI VÉ -->
-        <div class="tab-pane fade" id="tab-refunds">
+        <div class="tab-pane fade @(tab == "refunds" ? "show active" : "")" id="tab-refunds">
             <div class="card card-modern p-4">
                 <h5 class="fw-bold mb-3">Nhật ký Hủy vé (Luật 72h) & Đổi chuyến</h5>
                 <div class="table-responsive">
@@ -357,7 +358,7 @@
         </div>
 
         <!-- TAB 4: QUẢN LÝ LỊCH BAY -->
-        <div class="tab-pane fade" id="tab-flights">
+        <div class="tab-pane fade @(tab == "flights" ? "show active" : "")" id="tab-flights">
             @if (roleId == 1)
             {
                 <div class="card card-modern p-4 mb-4">
@@ -375,7 +376,10 @@
 </select></div>
                     <div class="col-md-2"><label class="form-label small">Giờ cất cánh</label><input type="datetime-local" name="ngayGioBay" class="form-control form-control-sm" value="2027-01-10T08:00" required /></div>
                     <div class="col-md-2"><label class="form-label small">Giờ hạ cánh</label><input type="datetime-local" name="ngayGioDenDK" class="form-control form-control-sm" value="2027-01-10T10:15" required /></div>
-                    <div class="col-md-2"><label class="form-label small">Giá cơ bản</label><div class="input-group input-group-sm"><input type="number" name="giaVeCoBan" class="form-control" value="1350000" step="50000" required /><button type="submit" class="btn btn-primary">Thêm</button></div></div>
+                    <div class="col-md-2"><label class="form-label small">Giá cơ bản</label><div class="col-md-4"><label class="form-label">Điểm dừng, ví dụ DAD 60
+                            <textarea name="diemDung" rows="1" class="form-control form-control-sm"></textarea>
+                        </label></div>
+                        <div class="input-group input-group-sm"><input type="number" name="giaVeCoBan" class="form-control" value="1350000" step="50000" required /><button type="submit" class="btn btn-primary">Thêm</button></div></div>
                 </form>
             </div>
                         }
@@ -403,12 +407,14 @@
                                             <span class="badge bg-success">@r["TrangThaiChuyenBay"]</span>
                                             @if (roleId == 1)
                                             {
+                                                <a href="/Admin/VanHanh?ngay=@Convert.ToDateTime(r["NgayGioBay"]).ToString("yyyy-MM-dd")" class="btn btn-sm btn-outline-primary">Chỉnh lịch</a>
                                                 <form method="post" asp-action="UpdateFlightStatus" class="d-inline-flex gap-1 mt-1">
                                                     <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
                                                     <select name="trangThai" class="form-select form-select-sm py-0" style="width:auto;font-size:.75rem;">
                                                         <option value="Đang mở bán">Mở bán</option>
                                                         <option value="Hoãn chuyến">Hoãn chuyến</option>
                                                         <option value="Đã hủy">Hủy chuyến</option>
+                                                        <option value="Đã hạ cánh">Xác nhận đã hạ cánh</option>
                                                     </select>
                                                     <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2">Lưu</button>
                                                 </form>
@@ -424,7 +430,7 @@
         </div>
 
         <!-- TAB 5: KHUYẾN MÃI (UC13) -->
-        <div class="tab-pane fade" id="tab-promos">
+        <div class="tab-pane fade @(tab == "promos" ? "show active" : "")" id="tab-promos">
             @if (roleId == 1)
             {
                 <div class="card card-modern p-4 mb-4">
@@ -436,12 +442,13 @@
                         <div class="col-md-2"><label class="form-label small">Giảm tối đa</label><input type="number" name="giamToiDa" class="form-control form-control-sm" value="300000" required /></div>
                         <div class="col-md-2"><label class="form-label small">Đơn tối thiểu</label><input type="number" name="donHangToiThieu" class="form-control form-control-sm" value="1000000" required /></div>
                         <div class="col-md-1"><label class="form-label small">SL</label><input type="number" name="soLuong" class="form-control form-control-sm" value="50" required /></div>
-                        <div class="col-md-1"><input type="hidden" name="ngayKetThuc" value="2027-06-01" /><button type="submit" class="btn btn-primary btn-sm w-100">Tạo</button></div>
+                        <div class="col-md-1"><label class="form-label small">Kết thúc</label><input type="date" name="ngayKetThuc" class="form-control form-control-sm" required /><button type="submit" class="btn btn-primary btn-sm w-100">Tạo</button></div>
                     </form>
                 </div>
             }
 
             <div class="card card-modern p-4">
+                <a href="/Admin/KhuyenMai" class="btn btn-sm btn-outline-primary mb-2">Chỉnh sửa ưu đãi</a>
                 <h5 class="fw-bold mb-3">Danh sách Mã Khuyến mãi</h5>
                 <table class="table table-hover align-middle small">
                     <thead class="table-light">
@@ -475,7 +482,7 @@
         </div>
 
         <!-- TAB 6: ĐÁNH GIÁ CHUYẾN BAY (UC08) -->
-        <div class="tab-pane fade" id="tab-reviews">
+        <div class="tab-pane fade @(tab == "reviews" ? "show active" : "")" id="tab-reviews">
             <div class="card card-modern p-4">
                 <h5 class="fw-bold mb-3">Phản hồi & Đánh giá sao từ Hành khách</h5>
                 <table class="table table-hover align-middle small">
@@ -505,7 +512,7 @@
         <!-- TAB 7: NHÂN SỰ (CHỈ ADMIN) -->
         @if (roleId == 1)
         {
-            <div class="tab-pane fade" id="tab-staff">
+            <div class="tab-pane fade @(tab == "staff" ? "show active" : "")" id="tab-staff">
                 <div class="card card-modern p-4">
                     <h5 class="fw-bold mb-3">Danh sách Nhân sự & Phân quyền RBAC</h5>
                     <table class="table table-hover align-middle small">

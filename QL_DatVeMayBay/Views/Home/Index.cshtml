@@ -1,4 +1,6 @@
-﻿@{
+﻿@using System.Globalization
+@using QL_DatVeMayBay.Services
+@{
     ViewData["Title"] = "Đặt Vé Máy Bay Trực Tuyến";
     var sanBays = ViewBag.SanBays as List<Dictionary<string, object>> ?? new();
     var hangs = ViewBag.Hangs as List<Dictionary<string, object>> ?? new();
@@ -15,7 +17,20 @@
     int emBe = ViewBag.EmBe ?? 0;
     int soGheCanDat = ViewBag.SoGheCanDat ?? 1;
     bool isIntlDest = destInfo != null && destInfo["QuocGia"]?.ToString() != "Việt Nam";
-    decimal estTaxOneLeg = isIntlDest ? 550000m : 220000m;
+    decimal domesticTax = ViewBag.DomesticTax;
+    decimal internationalTax = ViewBag.InternationalTax;
+    decimal estTaxOneLeg = isIntlDest ? internationalTax : domesticTax;
+    decimal domesticChildTax = ViewBag.DomesticChildTax;
+    decimal internationalChildTax = ViewBag.InternationalChildTax;
+    decimal childTaxOneLeg = isIntlDest ? internationalChildTax : domesticChildTax;
+    string JsAmount(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+}
+
+@if (ViewBag.FareFilter is string activeFare && activeFare.Length > 0)
+{
+    <style>
+        .fare-cell:not(.tier-@activeFare.ToLowerInvariant()) { display: none }
+    </style>
 }
 
 <style>
@@ -260,6 +275,16 @@
 
             <!-- DÒNG LỌC PHỤ -->
             <div class="row g-2 mt-2 pt-2 border-top align-items-center small">
+                <div class="col-md-2">
+                    <label class="visually-hidden" for="fareClassFilter">Hạng vé</label>
+                    <select id="fareClassFilter" name="hangGhe" class="form-select form-select-sm" onchange="loadFareCalendar()">
+                        <option value="">Tất cả hạng</option>
+                        @foreach (var code in new[] { "ECO", "BUS", "FIR" })
+                        {
+                            <option value="@code" selected="@((string)ViewBag.FareFilter == code)">@code</option>
+                        }
+                    </select>
+                </div>
                 <div class="col-md-3">
                     <input type="text" name="maKM" value="@ViewBag.MaKM" class="form-control form-control-sm text-uppercase" placeholder="Mã khuyến mãi (VD: HE2026, TET2027)..." />
                 </div>
@@ -404,6 +429,16 @@
                 @if (lichBay.Count == 0 && quaCanhDi.Count == 0)
                 {
                     <div class="alert alert-warning rounded-4">Không tìm thấy chuyến bay lượt đi vào ngày này. Hãy chọn ngày khác trên Lịch giá rẻ ở trên.</div>
+                    @if (ViewBag.NearbyDeparture is List<string> nearDays && nearDays.Count > 0)
+                    {
+                        <div class="d-flex gap-2 flex-wrap mb-3" aria-label="Ngày bay lân cận">
+                            @foreach (var day in nearDays)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        onclick="selectNearbyDate('ngayDiInput', '@day')">@day</button>
+                            }
+                        </div>
+                    }
                 }
 
                 @foreach (var item in lichBay)
@@ -427,13 +462,13 @@
                                         @Convert.ToDateTime(item["NgayGioBay"]).ToString("HH:mm") <span class="text-muted fs-6">→</span> @Convert.ToDateTime(item["NgayGioDenDK"]).ToString("HH:mm")
                                     </div>
                                     <div class="small text-muted">@item["ThoiGianBay"] phút • @(Convert.ToInt32(item["LaChuyenQuaCanh"]) == 1 ? item["ThongTinQuaCanh"] : "Bay thẳng")</div>
-                                    <div class="small text-success fw-semibold mt-1">Tổng trống: @item["SoGheTrong"] ghế</div>
+                                    <div class="small text-success fw-semibold mt-1">Tổng trống: @(gEco + gBus) ghế</div>
                                 </div>
                             </div>
 
                             <div class="col-4 col-md-2">
                                 <div class="fare-cell tier-fir @(gBus < soGheCanDat ? "soldout" : "")"
-                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','FIR',{pFir},{estTaxOneLeg},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pFir))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                     @if (gBus >= soGheCanDat)
                                     {
                                         <div class="fw-bold text-dark">@((pFir / 1000m).ToString("N0"))k</div>
@@ -448,7 +483,7 @@
 
                             <div class="col-4 col-md-3">
                                 <div class="fare-cell tier-bus @(gBus < soGheCanDat ? "soldout" : "")"
-                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','BUS',{pBus},{estTaxOneLeg},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pBus))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                     @if (gBus >= soGheCanDat)
                                     {
                                         <div class="fw-bold text-danger">@pBus.ToString("N0")đ</div>
@@ -463,7 +498,7 @@
 
                             <div class="col-4 col-md-3">
                                 <div class="fare-cell tier-eco @(gEco < soGheCanDat ? "soldout" : "")"
-                                     onclick="@(gEco >= soGheCanDat ? $"pickFare('DI','{maCB}','','ECO',{pEco},{estTaxOneLeg},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                     onclick="@(gEco >= soGheCanDat ? $"pickFare('DI','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pEco))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                     @if (gEco >= soGheCanDat)
                                     {
                                         <div class="fw-bold text-success">@pEco.ToString("N0")đ</div>
@@ -486,26 +521,29 @@
                 {
                     string c1 = tc["Chuyen1_Ma"].ToString()!;
                     string c2 = tc["Chuyen2_Ma"].ToString()!;
-                    decimal baseSum = Convert.ToDecimal(tc["TongGiaVeCoBan"]);
-                    decimal taxSum = Convert.ToBoolean(tc["LaTuyenQuocTe"]) ? 700000m : 300000m;
+                    int intlLegs = Convert.ToInt32(tc["IntlLegs"]);
+                    decimal taxSum = intlLegs * internationalTax + (2 - intlLegs) * domesticTax;
+                    decimal childTax = intlLegs * internationalChildTax + (2 - intlLegs) * domesticChildTax;
                     <div class="card border-warning shadow-sm rounded-4 mb-3 p-3 bg-white">
                         <div class="row g-2 align-items-center">
                             <div class="col-md-6">
                                 <span class="badge bg-warning text-dark">Nối chuyến tại @tc["Hub_ThanhPho"] (chờ @tc["ThoiGianNoiChuyenPhut"]p)</span>
                                 <div class="fw-bold mt-1">@c1 + @c2 • @Convert.ToDateTime(tc["Chuyen1_GioDi"]).ToString("HH:mm") → @Convert.ToDateTime(tc["Chuyen2_GioDen"]).ToString("HH:mm")</div>
                             </div>
-                            <div class="col-md-3">
-                                <div class="fare-cell tier-bus" onclick="pickFare('DI','@c1','@c2','BUS',@(baseSum * 2m),@taxSum,'@tc["MaSanBayDi"]','@tc["MaSanBayDen"]','@Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm',this)">
-                                    <strong class="text-danger">@((baseSum * 2m).ToString("N0"))đ</strong>
-                                    <small>Thương gia</small>
+                            @foreach (var tier in new[] { "FIR", "BUS", "ECO" })
+                            {
+                                decimal fare = Convert.ToDecimal(tc["Gia" + tier]);
+                                int seats = Convert.ToInt32(tc[tier == "ECO" ? "GheECO" : "GheBUS"]);
+                                string click = seats >= soGheCanDat
+                                    ? $"pickFare('DI','{c1}','{c2}','{tier}',{JsAmount(fare)},{JsAmount(taxSum)},{JsAmount(Convert.ToDecimal(tc["Child" + tier]))},{JsAmount(Convert.ToDecimal(tc["Infant"]))},{JsAmount(childTax)},'{tc["MaSanBayDi"]}','{tc["MaSanBayDen"]}','{Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm}',this)"
+                                    : "";
+                                <div class="col-4 col-md-2">
+                                    <div class="fare-cell tier-@tier.ToLowerInvariant() @(seats < soGheCanDat ? "soldout" : "")" onclick="@click">
+                                        <strong class="d-block">@tier · @fare.ToString("N0")đ</strong>
+                                        <small>@(seats < soGheCanDat ? "Không đủ ghế" : $"Còn {seats} ghế")</small>
+                                    </div>
                                 </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="fare-cell tier-eco" onclick="pickFare('DI','@c1','@c2','ECO',@baseSum,@taxSum,'@tc["MaSanBayDi"]','@tc["MaSanBayDen"]','@Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm',this)">
-                                    <strong class="text-success">@baseSum.ToString("N0")đ</strong>
-                                    <small>Phổ thông</small>
-                                </div>
-                            </div>
+                            }
                         </div>
                     </div>
                 }
@@ -525,6 +563,16 @@
                     @if (lichBayVe.Count == 0 && quaCanhVe.Count == 0)
                     {
                         <div class="alert alert-warning rounded-4">Không tìm thấy chuyến bay lượt về vào ngày này. Hãy chọn ngày về khác hoặc chọn "Tất cả hãng".</div>
+                    @if (ViewBag.NearbyReturn is List<string> nearDays && nearDays.Count > 0)
+                    {
+                        <div class="d-flex gap-2 flex-wrap mb-3" aria-label="Ngày bay lân cận">
+                            @foreach (var day in nearDays)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        onclick="selectNearbyDate('ngayVeInput', '@day')">@day</button>
+                            }
+                        </div>
+                    }
                     }
 
                     @foreach (var item in lichBayVe)
@@ -548,13 +596,13 @@
                                             @Convert.ToDateTime(item["NgayGioBay"]).ToString("HH:mm") <span class="text-muted fs-6">→</span> @Convert.ToDateTime(item["NgayGioDenDK"]).ToString("HH:mm")
                                         </div>
                                         <div class="small text-muted">@item["ThoiGianBay"] phút • @(Convert.ToInt32(item["LaChuyenQuaCanh"]) == 1 ? item["ThongTinQuaCanh"] : "Bay thẳng")</div>
-                                        <div class="small text-success fw-semibold mt-1">Tổng trống: @item["SoGheTrong"] ghế</div>
+                                        <div class="small text-success fw-semibold mt-1">Tổng trống: @(gEco + gBus) ghế</div>
                                     </div>
                                 </div>
 
                                 <div class="col-4 col-md-2">
                                     <div class="fare-cell tier-fir @(gBus < soGheCanDat ? "soldout" : "")"
-                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','FIR',{pFir},{estTaxOneLeg},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pFir))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                         @if (gBus >= soGheCanDat)
                                         {
                                             <div class="fw-bold text-dark">@((pFir / 1000m).ToString("N0"))k</div>
@@ -569,7 +617,7 @@
 
                                 <div class="col-4 col-md-3">
                                     <div class="fare-cell tier-bus @(gBus < soGheCanDat ? "soldout" : "")"
-                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','BUS',{pBus},{estTaxOneLeg},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pBus))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                         @if (gBus >= soGheCanDat)
                                         {
                                             <div class="fw-bold text-danger">@pBus.ToString("N0")đ</div>
@@ -584,7 +632,7 @@
 
                                 <div class="col-4 col-md-3">
                                     <div class="fare-cell tier-eco @(gEco < soGheCanDat ? "soldout" : "")"
-                                         onclick="@(gEco >= soGheCanDat ? $"pickFare('VE','{maCB}','','ECO',{pEco},{estTaxOneLeg},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                         onclick="@(gEco >= soGheCanDat ? $"pickFare('VE','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pEco))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                         @if (gEco >= soGheCanDat)
                                         {
                                             <div class="fw-bold text-success">@pEco.ToString("N0")đ</div>
@@ -607,26 +655,29 @@
                     {
                         string c1 = tc["Chuyen1_Ma"].ToString()!;
                         string c2 = tc["Chuyen2_Ma"].ToString()!;
-                        decimal baseSum = Convert.ToDecimal(tc["TongGiaVeCoBan"]);
-                        decimal taxSum = Convert.ToBoolean(tc["LaTuyenQuocTe"]) ? 700000m : 300000m;
+                        int intlLegs = Convert.ToInt32(tc["IntlLegs"]);
+                        decimal taxSum = intlLegs * internationalTax + (2 - intlLegs) * domesticTax;
+                        decimal childTax = intlLegs * internationalChildTax + (2 - intlLegs) * domesticChildTax;
                         <div class="card border-primary shadow-sm rounded-4 mb-3 p-3 bg-white">
                             <div class="row g-2 align-items-center">
                                 <div class="col-md-6">
                                     <span class="badge bg-primary">Nối chuyến tại @tc["Hub_ThanhPho"] (chờ @tc["ThoiGianNoiChuyenPhut"]p)</span>
                                     <div class="fw-bold mt-1">@c1 + @c2 • @Convert.ToDateTime(tc["Chuyen1_GioDi"]).ToString("HH:mm") → @Convert.ToDateTime(tc["Chuyen2_GioDen"]).ToString("HH:mm")</div>
                                 </div>
-                                <div class="col-md-3">
-                                    <div class="fare-cell tier-bus" onclick="pickFare('VE','@c1','@c2','BUS',@(baseSum * 2m),@taxSum,'@tc["MaSanBayDi"]','@tc["MaSanBayDen"]','@Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm',this)">
-                                        <strong class="text-danger">@((baseSum * 2m).ToString("N0"))đ</strong>
-                                        <small>Thương gia</small>
+                                @foreach (var tier in new[] { "FIR", "BUS", "ECO" })
+                                {
+                                    decimal fare = Convert.ToDecimal(tc["Gia" + tier]);
+                                    int seats = Convert.ToInt32(tc[tier == "ECO" ? "GheECO" : "GheBUS"]);
+                                    string click = seats >= soGheCanDat
+                                        ? $"pickFare('VE','{c1}','{c2}','{tier}',{JsAmount(fare)},{JsAmount(taxSum)},{JsAmount(Convert.ToDecimal(tc["Child" + tier]))},{JsAmount(Convert.ToDecimal(tc["Infant"]))},{JsAmount(childTax)},'{tc["MaSanBayDi"]}','{tc["MaSanBayDen"]}','{Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm}',this)"
+                                        : "";
+                                    <div class="col-4 col-md-2">
+                                        <div class="fare-cell tier-@tier.ToLowerInvariant() @(seats < soGheCanDat ? "soldout" : "")" onclick="@click">
+                                            <strong class="d-block">@tier · @fare.ToString("N0")đ</strong>
+                                            <small>@(seats < soGheCanDat ? "Không đủ ghế" : $"Còn {seats} ghế")</small>
+                                        </div>
                                     </div>
-                                </div>
-                                <div class="col-md-3">
-                                    <div class="fare-cell tier-eco" onclick="pickFare('VE','@c1','@c2','ECO',@baseSum,@taxSum,'@tc["MaSanBayDi"]','@tc["MaSanBayDen"]','@Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm',this)">
-                                        <strong class="text-success">@baseSum.ToString("N0")đ</strong>
-                                        <small>Phổ thông</small>
-                                    </div>
-                                </div>
+                                }
                             </div>
                         </div>
                     }
@@ -878,9 +929,10 @@
         if (v) { v.min = d; if (v.value < d) v.value = d; }
     }
 
-    function pickFare(dir, cb, cb2, tier, fareAdult, taxOne, di, den, gio, el) {
+    function pickFare(dir, cb, cb2, tier, fareAdult, taxOne, fareChild, fareInfant, taxChild, di, den, gio, el) {
         const target = dir === 'DI' ? selOut : selRet;
         target.cb = cb; target.cb2 = cb2; target.tier = tier; target.fare = fareAdult; target.tax = taxOne;
+        target.fareChild = fareChild; target.fareInfant = fareInfant; target.taxChild = taxChild;
         target.text = `${di} → ${den} | ${cb}${cb2 ? '+' + cb2 : ''} (${gio}) • Hạng ${tier}`;
 
         if (dir === 'DI') {
@@ -907,11 +959,8 @@
     function updateSidebar() {
         const calcLeg = (t) => {
             if (!t.cb) return { fare: 0, tax: 0 };
-            const baseEco = t.fare / (t.tier === 'FIR' ? 3.5 : t.tier === 'BUS' ? 2.0 : 1.0);
-            const infantOne = Math.max(100000, Math.round(baseEco * 0.1 / 1000) * 1000);
-            const childTaxOne = Math.round(t.tax * 0.5 / 1000) * 1000;
-            const fareSum = t.fare * nl + (Math.round(t.fare * 0.9 / 1000) * 1000) * te + infantOne * eb;
-            const taxSum = t.tax * nl + childTaxOne * te;
+            const fareSum = t.fare * nl + t.fareChild * te + t.fareInfant * eb;
+            const taxSum = t.tax * nl + t.taxChild * te;
             return { fare: fareSum, tax: taxSum };
         };
 
@@ -975,7 +1024,10 @@
         if (!di || !den || di === den) return;
 
         const selectedDi = document.getElementById('ngayDiInput').value;
-        const res = await window.skyFetch(`/Home/GiaTheoThang?di=${di}&den=${den}&thang=${calMonth}&nam=${calYear}&soNguoi=${nl + te}`, { skySilent: true });
+        const dataForm = new FormData(document.getElementById('searchForm'));
+        const query = new URLSearchParams({ di, den, thang: calMonth, nam: calYear, soNguoi: nl + te });
+        ['hangGhe', 'maHang', 'cheDoBay', 'khungGio'].forEach(k => { if (dataForm.get(k)) query.set(k, dataForm.get(k)); });
+        const res = await window.skyFetch('/Home/GiaTheoThang?' + query, { skySilent: true });
         if (!res.ok || !res.data) return;
         const data = res.data;
         try {
@@ -992,6 +1044,12 @@
                 grid.innerHTML += `<div class="${cls}" ${dis ? '' : `onclick="pickCalendarDate('${d.ngay}')"`}><div>${d.ngayTrongThang}</div>${p}</div>`;
             });
         } catch (e) { }
+    }
+
+    function selectNearbyDate(id, iso) {
+        document.getElementById(id).value = iso;
+        syncReturnMinDate();
+        document.getElementById('searchForm').requestSubmit();
     }
 
     function pickCalendarDate(iso) {

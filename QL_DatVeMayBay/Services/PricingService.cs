@@ -8,6 +8,7 @@ namespace QL_DatVeMayBay.Services
         Task<string?> GetSystemConfigAsync(string key);
         Task<decimal> GetSystemConfigDecimalAsync(string key, decimal fallback);
         Task<int> GetSystemConfigIntAsync(string key, int fallback);
+        Task<decimal> GetClassFareAsync(decimal baseFare, string fareClass);
         decimal CalculateEstimatedFareTotal(List<Dictionary<string, object>> legs, int nl, int te, int eb);
     }
 
@@ -67,6 +68,16 @@ namespace QL_DatVeMayBay.Services
         {
             string? val = await GetSystemConfigAsync(key);
             return int.TryParse(val, out int i) ? i : fallback;
+        }
+
+        public async Task<decimal> GetClassFareAsync(decimal baseFare, string fareClass)
+        {
+            using var connection = new SqlConnection(_connStr);
+            await connection.OpenAsync();
+            using var command = new SqlCommand("SELECT dbo.fn_TinhGiaVeThucTe(@Base, @Class);", connection);
+            command.Parameters.AddWithValue("@Base", baseFare);
+            command.Parameters.AddWithValue("@Class", fareClass);
+            return Convert.ToDecimal(await command.ExecuteScalarAsync());
         }
 
         public decimal CalculateEstimatedFareTotal(List<Dictionary<string, object>> legs, int nl, int te, int eb)

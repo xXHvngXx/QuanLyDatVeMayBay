@@ -18,6 +18,7 @@ builder.Services.Configure<WebEncoderOptions>(options =>
 });
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddSignalR();
 
 // Cookie Authentication & Role-based Authorization Policies
@@ -50,6 +51,28 @@ builder.Services.AddAuthentication(AuthSchemes.Cookie)
         options.SlidingExpiration = true;
         options.Events = new CookieAuthenticationEvents
         {
+            OnValidatePrincipal = async ctx =>
+            {
+                var principal = ctx.Principal;
+                if (principal == null || !principal.IsStaff()) return;
+                var config = ctx.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+                try
+                {
+                    using var conn = new SqlConnection(config.GetConnectionString("DefaultConnection"));
+                    await conn.OpenAsync(ctx.HttpContext.RequestAborted);
+                    using var cmd = new SqlCommand("SELECT RoleID,LaTruongNhom FROM dbo.NhanVien WHERE MaNV=@NV AND TrangThai=1;", conn);
+                    cmd.Parameters.AddWithValue("@NV", principal!.GetUserId()!);
+                    using var reader = await cmd.ExecuteReaderAsync(ctx.HttpContext.RequestAborted);
+                    if (await reader.ReadAsync(ctx.HttpContext.RequestAborted) && reader.GetInt32(0) == principal.GetRoleId() &&
+                        reader.GetBoolean(1) == (principal.FindFirst(SkyClaimTypes.LaTruongNhom)?.Value == "1"))
+                        return;
+                }
+                catch (SqlException)
+                {
+                    // Không cấp quyền nhân viên khi không kiểm tra được trạng thái tài khoản.
+                }
+                ctx.RejectPrincipal();
+            },
             OnRedirectToLogin = ctx =>
             {
                 string origPathAndQuery = ctx.Request.Path + ctx.Request.QueryString;
@@ -129,7 +152,8 @@ builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IStaffWorkflowService, StaffWorkflowService>();
 
 // Background Services
-builder.Services.AddHostedService<SeatHoldCleanupService>();
+builder.Services.AddSingleton<SeatHoldCleanupService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SeatHoldCleanupService>());
 builder.Services.AddHostedService<EmailSenderBackgroundService>();
 builder.Services.AddHostedService<SlaMonitorBackgroundService>();
 builder.Services.AddHostedService<FlightReminderBackgroundService>();

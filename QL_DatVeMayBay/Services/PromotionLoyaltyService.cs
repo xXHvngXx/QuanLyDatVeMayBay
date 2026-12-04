@@ -52,9 +52,10 @@ namespace QL_DatVeMayBay.Services
             const string sql = @"
                 SELECT MaKM, TenKM, LoaiKM, PhanTramGiam, GiaTriGiam, GiamToiDa, DonHangToiThieu,
                        SoLuong, GioiHanMoiKhach, ApDungChoHang, ApDungChoTuyen, DoiTuong,
-                       (SELECT COUNT(*) FROM dbo.LichSuDungKhuyenMai ls WHERE ls.MaKM = km.MaKM AND ls.MaKH = @KH AND ls.TrangThai = N'Đã dùng') AS DaDungKH
+                       (SELECT COUNT(*) FROM dbo.LichSuDungKhuyenMai ls WHERE ls.MaKM = km.MaKM AND ls.MaKH = @KH AND ls.TrangThai IN (N'Đang giữ', N'Đã dùng')) AS DaDungKH
                 FROM dbo.KhuyenMai km
                 WHERE TrangThai = 1 AND CAST(GETDATE() AS date) BETWEEN NgayBatDau AND NgayKetThuc
+                  AND (MaKHApDung IS NULL OR MaKHApDung = @KH)
                 ORDER BY GiamToiDa DESC;";
             using var cmd = new SqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@KH", maKH ?? "");
@@ -86,7 +87,7 @@ namespace QL_DatVeMayBay.Services
                 else if (!string.IsNullOrWhiteSpace(apHang) && !string.IsNullOrWhiteSpace(maHang) && !apHang.Contains(maHang, StringComparison.OrdinalIgnoreCase))
                     reason = $"Chỉ áp dụng cho hãng bay {apHang}.";
 
-                decimal discount = loai == "SO_TIEN_CO_DINH" ? gt : Math.Round(tongTien * (pt / 100m) / 1000m, 0) * 1000m;
+                decimal discount = loai == "SO_TIEN_CO_DINH" ? gt : Math.Round(tongTien * (pt / 100m) / 1000m, 0, MidpointRounding.AwayFromZero) * 1000m;
                 if (maxG > 0 && discount > maxG) discount = maxG;
                 if (discount > tongTien) discount = tongTien;
 

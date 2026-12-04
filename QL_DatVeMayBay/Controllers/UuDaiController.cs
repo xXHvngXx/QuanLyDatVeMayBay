@@ -26,8 +26,10 @@ namespace QL_DatVeMayBay.Controllers
         {
             var dt = DatabaseHelper.ExecuteQuery(@"
                 SELECT * FROM dbo.KhuyenMai
-                WHERE TrangThai = 1 AND NgayKetThuc >= CAST(GETDATE() AS date)
-                ORDER BY CASE WHEN LoaiKM = 'FLASH_SALE' THEN 0 ELSE 1 END, NgayKetThuc ASC;");
+                WHERE TrangThai = 1 AND SoLuong > 0 AND NgayKetThuc >= CAST(GETDATE() AS date)
+                  AND (MaKHApDung IS NULL OR MaKHApDung = @KH)
+                ORDER BY CASE WHEN LoaiKM = 'FLASH_SALE' THEN 0 ELSE 1 END, NgayKetThuc ASC;",
+                CommandType.Text, new SqlParameter("@KH", SqlDbType.VarChar, 10) { Value = (object?)(User.IsCustomer() ? User.GetUserId() : null) ?? DBNull.Value });
             ViewBag.Vouchers = dt;
 
             if (User.IsCustomer())
@@ -69,14 +71,20 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpGet("/Admin/KhuyenMai")]
-        public IActionResult AdminIndex()
+        public IActionResult AdminIndex(string? q, string? sua)
         {
+            ViewBag.Query = q;
+            ViewBag.Edit = string.IsNullOrWhiteSpace(sua) ? null : DatabaseHelper.ExecuteQuery(
+                "SELECT * FROM dbo.KhuyenMai WHERE MaKM=@Ma;", CommandType.Text, new SqlParameter("@Ma", sua))
+                .AsEnumerable().FirstOrDefault();
             ViewBag.Promos = DatabaseHelper.ExecuteQuery(@"
                 SELECT km.*,
                        ISNULL((SELECT SUM(ls.SoTienGiam) FROM dbo.LichSuDungKhuyenMai ls WHERE ls.MaKM = km.MaKM AND ls.TrangThai = N'Đã dùng'), 0) AS TongTienDaGiam,
                        ISNULL((SELECT SUM(pdc.TongTienSauGiam) FROM dbo.PhieuDatCho pdc WHERE pdc.MaKM = km.MaKM AND pdc.TrangThai = N'Đã thanh toán'), 0) AS DoanhThuPhatSinh
                 FROM dbo.KhuyenMai km
-                ORDER BY km.TrangThai DESC, km.NgayKetThuc DESC;");
+                 WHERE @Q IS NULL OR km.MaKM LIKE @Q OR km.TenKM LIKE @Q
+                ORDER BY km.TrangThai DESC, km.NgayKetThuc DESC;", CommandType.Text,
+                 new SqlParameter("@Q", SqlDbType.NVarChar, 130) { Value = string.IsNullOrWhiteSpace(q) ? DBNull.Value : $"%{q.Trim()}%" });
             return View();
         }
 
@@ -87,16 +95,21 @@ namespace QL_DatVeMayBay.Controllers
             string maKM, string tenKM, string loaiKM, decimal phanTramGiam, decimal giaTriGiam,
             decimal giamToiDa, decimal donHangToiThieu, int soLuong, int gioiHanMoiKhach,
             DateTime ngayBatDau, DateTime ngayKetThuc, string? apDungChoTuyen, string? apDungChoHang,
-            string? doiTuong, string? moTa)
+            string? doiTuong, string? moTa, string? q)
         {
-            if (ngayKetThuc < ngayBatDau)
+            if (!ModelState.IsValid || string.IsNullOrWhiteSpace(maKM) || maKM.Trim().Length > 20 ||
+                string.IsNullOrWhiteSpace(tenKM) || tenKM.Trim().Length > 120 || soLuong < 0 ||
+                gioiHanMoiKhach < 1 || ngayBatDau.Year < 1753 || ngayKetThuc < ngayBatDau ||
+                loaiKM is not ("PHAN_TRAM" or "SO_TIEN_CO_DINH" or "FLASH_SALE" or "MIEN_PHI_DICH_VU") ||
+                phanTramGiam is < 0 or > 100 || giaTriGiam < 0 || giamToiDa < 0 || donHangToiThieu < 0 ||
+                apDungChoTuyen?.Length > 100 || apDungChoHang?.Length > 50 || doiTuong?.Length > 40 || moTa?.Length > 400)
             {
-                TempData["Error"] = "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.";
-                return RedirectToAction("AdminIndex");
+                TempData["Error"] = "Kiểm tra khoảng ngày, giá trị giảm, số lượt và các trường của ưu đãi.";
+                return RedirectToAction(nameof(AdminIndex), new { q });
             }
             string code = maKM.Trim().ToUpperInvariant();
             DatabaseHelper.ExecuteNonQuery(@"
-                MERGE dbo.KhuyenMai AS t USING (SELECT @Ma AS Ma) AS s ON t.MaKM = s.Ma
+                MERGE dbo.KhuyenMai WITH (HOLDLOCK) AS t USING (SELECT @Ma AS Ma) AS s ON t.MaKM = s.Ma
                 WHEN MATCHED THEN UPDATE SET TenKM=@Ten, LoaiKM=@Loai, PhanTramGiam=@PT, GiaTriGiam=@GT, GiamToiDa=@Max, DonHangToiThieu=@Min,
                     SoLuong=@SL, GioiHanMoiKhach=@GH, NgayBatDau=@BD, NgayKetThuc=@KT, ApDungChoTuyen=@Tuyen, ApDungChoHang=@Hang, DoiTuong=@DT, MoTa=@MT
                 WHEN NOT MATCHED THEN INSERT (MaKM, TenKM, LoaiKM, PhanTramGiam, GiaTriGiam, GiamToiDa, DonHangToiThieu, SoLuong, GioiHanMoiKhach, NgayBatDau, NgayKetThuc, ApDungChoTuyen, ApDungChoHang, DoiTuong, MoTa, TrangThai)
@@ -114,19 +127,44 @@ namespace QL_DatVeMayBay.Controllers
             await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "SAVE_PROMO_V3", "KhuyenMai", code, null,
                 new { tenKM, loaiKM, phanTramGiam, giaTriGiam, ngayBatDau, ngayKetThuc }, ClientIp());
             TempData["Success"] = $"Đã lưu chương trình khuyến mãi {code}!";
-            return RedirectToAction("AdminIndex");
+            return RedirectToAction(nameof(AdminIndex), new { q });
         }
 
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpPost("/Admin/KhuyenMai/Toggle")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> TogglePromo(string maKM)
+        public async Task<IActionResult> TogglePromo(string maKM, string? q)
         {
             DatabaseHelper.ExecuteNonQuery("UPDATE dbo.KhuyenMai SET TrangThai = CASE WHEN TrangThai = 1 THEN 0 ELSE 1 END WHERE MaKM = @Ma;",
                 CommandType.Text, new SqlParameter("@Ma", maKM));
             await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "TOGGLE_PROMO", "KhuyenMai", maKM, null, null, ClientIp());
             TempData["Success"] = $"Đã cập nhật trạng thái mã {maKM}.";
-            return RedirectToAction("AdminIndex");
+            return RedirectToAction(nameof(AdminIndex), new { q });
         }
+
+        [Authorize(Policy = AuthPolicies.QuanTri)]
+        [HttpPost("/Admin/KhuyenMai/Delete")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeletePromo(string maKM, string? q, string? returnUrl)
+        {
+            int count;
+            try
+            {
+                count = DatabaseHelper.ExecuteNonQuery("""
+                    DELETE FROM dbo.KhuyenMai WHERE MaKM=@Ma
+                        AND NOT EXISTS (SELECT 1 FROM dbo.PhieuDatCho WHERE MaKM=@Ma)
+                        AND NOT EXISTS (SELECT 1 FROM dbo.LichSuDungKhuyenMai WHERE MaKM=@Ma)
+                        AND NOT EXISTS (SELECT 1 FROM dbo.KhieuNai WHERE MaKM=@Ma);
+                    """, CommandType.Text, new SqlParameter("@Ma", maKM));
+            }
+            catch (SqlException ex) when (ex.Number == 547) { count = 0; }
+            if (count > 0)
+                await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "DELETE_UNUSED_PROMO", "KhuyenMai",
+                    maKM, null, null, ClientIp());
+            TempData[count > 0 ? "Success" : "Error"] = count > 0 ? $"Đã xóa mã {maKM}." :
+                "Mã đã có hồ sơ liên quan. Dùng tạm dừng để ngừng áp dụng.";
+            return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl!) : RedirectToAction(nameof(AdminIndex), new { q });
+        }
+
     }
 }

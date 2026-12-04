@@ -1,0 +1,102 @@
+@using System.Data
+@using QL_DatVeMayBay.Security
+@model DataTable
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Khiếu nại khách hàng";
+    string? status = ViewBag.Status;
+    var history = ViewBag.BookingHistory as DataTable;
+}
+<div class="container-fluid py-3">
+    <h1 class="h3">Khiếu nại khách hàng</h1>
+    <form method="get" action="/Admin/KhieuNai" class="d-flex gap-2 align-items-center mb-3">
+        <label class="form-label mb-0" for="trangThai">Trạng thái</label>
+        <select id="trangThai" name="trangThai" class="form-select w-auto">
+            <option value="">Tất cả</option>
+            @foreach (var option in new[] { "Chờ tiếp nhận", "Đang xử lý", "Đã phản hồi" })
+            {
+                <option value="@option" selected="@(option == status)">@option</option>
+            }
+        </select>
+        <label for="categoryFilter" class="form-label mb-0">Phân loại</label>
+        <select name="phanLoai" id="categoryFilter" class="form-select w-auto">
+            <option value="">Tất cả</option>
+            @foreach (var option in QL_DatVeMayBay.Controllers.ComplaintsController.Categories)
+            {
+                <option selected="@((string?)ViewBag.Category == option)">@option</option>
+            }
+        </select>
+        <button type="submit" class="btn btn-outline-primary">Lọc</button>
+    </form>
+    @if (Model.Rows.Count == 0) { <p>Không có khiếu nại theo bộ lọc này.</p> }
+    @foreach (DataRow row in Model.Rows)
+    {
+        string state = row["TrangThai"].ToString()!;
+        bool permitted = User.IsTeamLead() || row.IsNull("NguoiPhuTrach") ||
+            Equals(row["NguoiPhuTrach"], User.GetUserId()) || Equals(row["MaNV"], User.GetUserId());
+        <article class="card p-3 mb-3" id="kn-@row["MaKhieuNai"]">
+            <h2 class="h6">#@row["MaKhieuNai"] · @row["ChuDe"]</h2>
+            <p class="small text-muted">@row["TenKH"] (@row["MaKH"]) · @row["PhanLoai"] · @state · @Convert.ToDateTime(row["NgayGui"]).ToString("dd/MM/yyyy HH:mm")
+                @if (row["NguoiPhuTrach"] != DBNull.Value) { <span>· Phụ trách @row["NguoiPhuTrach"]</span> }
+            </p>
+            @if (row["MaDatCho"] != DBNull.Value)
+            {
+                <p class="small">Đặt chỗ <a asp-controller="Booking" asp-action="Lookup" asp-route-maDatCho="@row["MaDatCho"]">@row["MaDatCho"]</a> @row["MaVe"]</p>
+            }
+            @if (!row.IsNull("MaDatCho"))
+            {
+                <a href="/Admin/KhieuNai?id=@row["MaKhieuNai"]" class="d-inline-block small mb-2">Xem lịch sử hồ sơ</a>
+                @if (history != null && Equals(row["MaKhieuNai"], (object?)ViewBag.Id))
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm" aria-label="Lịch sử hồ sơ khiếu nại">
+                            <thead><tr><th>Loại</th><th>Mã</th><th>Trạng thái</th><th>Thời điểm</th><th>VNĐ</th></tr></thead>
+                            <tbody>
+                                @foreach (DataRow activity in history.Rows)
+                                {
+                                    <tr><td>@activity["Loai"]</td><td>@activity["Ma"]</td><td>@activity["TrangThai"]</td>
+                                        <td>@Convert.ToDateTime(activity["Ngay"]).ToString("dd/MM/yyyy HH:mm")</td>
+                                        <td>@Convert.ToDecimal(activity["SoTien"]).ToString("N0")</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            <p style="white-space:pre-wrap">@row["NoiDung"]</p>
+            @if (permitted && state == "Chờ tiếp nhận")
+            {
+                <form method="post" action="/Admin/KhieuNai/TiepNhan">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@row["MaKhieuNai"]" />
+                    <button type="submit" class="btn btn-sm btn-primary">Tiếp nhận</button>
+                </form>
+            }
+            @if (permitted && state == "Đang xử lý")
+            {
+                <form method="post" action="/Admin/KhieuNai/PhanHoi" class="border-top pt-3" data-sky-lock-submit="Đang gửi...">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@row["MaKhieuNai"]" />
+                    <label class="form-label">Kết quả
+                        <select class="form-select" name="ketQua" required>
+                            <option>Đã giải đáp</option><option>Cấp voucher</option><option>Từ chối bồi hoàn</option>
+                        </select>
+                    </label>
+                    <label class="form-label d-block">Phản hồi hoặc lý do từ chối
+                        <textarea name="phanHoi" maxlength="1500" rows="3" class="form-control" required></textarea>
+                    </label>
+                    <label class="form-label">Voucher bù đắp (VNĐ, tùy chọn, hiệu lực 30 ngày)
+                        <input type="number" min="0" max="10000000" step="1" name="giaTriVoucher" class="form-control" />
+                    </label>
+                    <div><button class="btn btn-sm btn-primary" type="submit">Gửi phản hồi</button></div>
+                </form>
+            }
+            @if (state == "Đã phản hồi")
+            {
+                <h3 class="h6">Phản hồi @row["KetQua"]</h3>
+                <p style="white-space:pre-wrap">@row["PhanHoi"]</p>
+                @if (row["MaKM"] != DBNull.Value) { <p class="mb-0">Voucher <strong>@row["MaKM"]</strong></p> }
+            }
+        </article>
+    }
+</div>

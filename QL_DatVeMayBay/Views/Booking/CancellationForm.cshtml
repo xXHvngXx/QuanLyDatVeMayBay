@@ -14,6 +14,7 @@
 
 <div class="container my-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print" style="max-width:920px;margin:0 auto;">
+        <a asp-action="CancellationForm" asp-route-maYeuCau="@maYC" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
         <a asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
             <i class="bi bi-arrow-left me-1"></i>Quay lại hồ sơ PNR
         </a>
@@ -75,10 +76,18 @@
                         <span>(Mã NV: @r["MaNVXuLy"])</span>
                     }
                 </div>
-                <div>Phương thức hoàn tiền: Hoàn tự động về tài khoản <strong>@r["PhuongThucHoan"]</strong> ban đầu của khách.</div>
-                <div class="text-success fw-semibold">
-                    Hệ thống đã tự động mở lại ghế trống <strong>@r["SoGhe"]</strong> trên chuyến bay <strong>@r["MaChuyenBay"]</strong>.
-                </div>
+                @if (r.IsNull("TrangThaiChi"))
+                {
+                    <div>Trạng thái chi hoàn: chưa ghi nhận khoản chi.</div>
+                }
+                else
+                {
+                    <div>Trạng thái chi hoàn: <strong>@r["TrangThaiChi"]</strong> · @r["PhuongThucHoan"]</div>
+                }
+                @if (r["TrangThaiYeuCau"].ToString() is "Đã hoàn tất" or "Chờ chi hoàn")
+                {
+                    <div class="text-success fw-semibold">Ghế @r["SoGhe"] trên chuyến @r["MaChuyenBay"] đã được giải phóng.</div>
+                }
             </div>
         </div>
     </div>

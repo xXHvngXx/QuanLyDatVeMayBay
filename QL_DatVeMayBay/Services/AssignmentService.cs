@@ -385,6 +385,7 @@ namespace QL_DatVeMayBay.Services
                 string link = item.Loai switch
                 {
                     "CHAT_HO_TRO" => "/Admin/HoTro",
+                    "KHIEU_NAI" => $"/Admin/KhieuNai?id={item.MaDT}",
                     "DUYET_CHUYEN_KHOAN" => "/Admin/ThuNgan",
                     "HOAN_TIEN" => "/Admin/ThuNgan",
                     "HUY_DOI_VE" => "/Admin/YeuCau",

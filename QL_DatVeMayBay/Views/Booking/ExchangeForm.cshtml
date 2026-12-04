@@ -1,3 +1,4 @@
+@using QL_DatVeMayBay.Security
 @using System.Data
 @{
     ViewData["Title"] = "Phiếu yêu cầu đổi vé & Dời lịch bay";
@@ -8,15 +9,22 @@
     decimal chenhLech = Convert.ToDecimal(r!["PhiChenhLech"]);
     decimal phiDichVuCoDinh = Convert.ToDecimal(r["TongThuThem"]);
     decimal tongThuThem = chenhLech + phiDichVuCoDinh;
+    bool completed = r["TrangThaiYeuCau"].ToString() == "Đã hoàn tất";
     string pnr = r["MaDatCho"].ToString()!;
     DateTime ngayXL = r["NgayXuLy"] != DBNull.Value ? Convert.ToDateTime(r["NgayXuLy"]) : Convert.ToDateTime(r["NgayYeuCau"]);
 }
 
 <div class="container my-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print" style="max-width:920px;margin:0 auto;">
+        <a asp-action="ExchangeForm" asp-route-maYeuCau="@maYC" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
         <a asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
             <i class="bi bi-arrow-left me-1"></i>Quay lại hồ sơ PNR
         </a>
+        @if (User.IsCustomer() && r["TrangThaiYeuCau"].ToString() == "Chờ thanh toán thêm" && r["MaGiaoDichThuThem"] != DBNull.Value)
+        {
+            <a asp-action="Payment" asp-route-maDatCho="@pnr" asp-route-maGD="@r["MaGiaoDichThuThem"]"
+               class="btn btn-primary btn-sm">Thanh toán phụ phí đổi vé</a>
+        }
         <a asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
             <i class="bi bi-file-earmark-text me-1"></i>Xem &amp; In Lịch trình bay mới
         </a>
@@ -39,7 +47,7 @@
             <div class="row g-3 mb-4">
                 <div class="col-md-6">
                     <div class="border p-3 h-100 bg-light small lh-lg">
-                        <div class="fw-bold mb-2" style="color:#173256;">THÔNG TIN VÉ CŨ (ĐÃ HỦY)</div>
+                        <div class="fw-bold mb-2" style="color:#173256;">VÉ CŨ @(completed ? "(ĐÃ ĐỔI)" : "(CÒN HIỆU LỰC)")</div>
                         <div>Mã vé: <strong>@r["MaVeCu"]</strong> (<span class="text-uppercase">@r["TenHanhKhach"]</span>)</div>
                         <div>Chuyến bay: <strong>@r["MaCBCu"]</strong> (@r["SanBayDiCu"]-@r["SanBayDenCu"])</div>
                         <div>Giờ bay: @Convert.ToDateTime(r["GioBayCu"]).ToString("HH:mm, 'Ngày' dd/MM/yyyy")</div>
@@ -48,8 +56,11 @@
                 </div>
                 <div class="col-md-6">
                     <div class="sky-green-panel h-100 small lh-lg">
-                        <div class="fw-bold text-success mb-2">THÔNG TIN CHUYẾN BAY MỚI (ĐÃ ĐỔI)</div>
-                        <div>Mã vé mới: <strong>@r["MaVeMoi"]</strong></div>
+                        <div class="fw-bold text-success mb-2">CHUYẾN BAY MỚI @(completed ? "(ĐÃ XUẤT VÉ)" : "(DỰ KIẾN)")</div>
+                        @if (completed && r["MaVeMoi"] != DBNull.Value)
+                        {
+                            <div>Mã vé mới: <strong>@r["MaVeMoi"]</strong></div>
+                        }
                         <div>Chuyến bay mới: <strong>@r["MaCBMoi"]</strong> (@r["SanBayDiMoi"]-@r["SanBayDenMoi"])</div>
                         @if (r["GioBayMoi"] != DBNull.Value)
                         {
@@ -80,11 +91,12 @@
                     {
                         <span>(@r["MaNVXuLy"])</span>
                     }
-                    &nbsp;|&nbsp; Trạng thái phụ phí: Đã ghi nhận xử lý.
+                    &nbsp;|&nbsp; Trạng thái yêu cầu: @r["TrangThaiYeuCau"]
                 </div>
-                <div class="text-success">
-                    * Vé điện tử mới đã được cập nhật và gửi thông báo tới Email <strong>@r["EmailKhach"]</strong> của quý khách.
-                </div>
+                @if (completed)
+                {
+                    <div class="text-success">Vé điện tử mới đã được cập nhật vào hồ sơ đặt chỗ.</div>
+                }
             </div>
         </div>
     </div>

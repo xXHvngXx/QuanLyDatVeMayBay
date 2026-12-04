@@ -18,6 +18,7 @@ namespace QL_DatVeMayBay.Controllers
         private readonly IAuditService _audit;
         private readonly IFlightOperationService _flightOps;
         private readonly IBookingService _bookingService;
+        private readonly string _connStr;
 
         public StaffWorkflowController(
             IRefundService refund,
@@ -27,7 +28,7 @@ namespace QL_DatVeMayBay.Controllers
             IPdfDocumentService pdf,
             IAuditService audit,
             IFlightOperationService flightOps,
-            IBookingService bookingService)
+            IBookingService bookingService, IConfiguration config)
         {
             _refund = refund;
             _wf = wf;
@@ -37,6 +38,7 @@ namespace QL_DatVeMayBay.Controllers
             _audit = audit;
             _flightOps = flightOps;
             _bookingService = bookingService;
+            _connStr = config.GetConnectionString("DefaultConnection")!;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -151,6 +153,7 @@ namespace QL_DatVeMayBay.Controllers
                 "HUY_DOI_VE" => $"/Admin/YeuCau/ChiTiet/{maDoiTuong}",
                 "HOAN_TIEN" or "DUYET_CHUYEN_KHOAN" => "/Admin/ThuNgan",
                 "CHAT_HO_TRO" => $"/Admin/HoTro?maPhong={maDoiTuong}",
+                "KHIEU_NAI" => $"/Admin/KhieuNai?id={maDoiTuong}",
                 "SU_CO_CHUYEN_BAY" => "/Admin/SuCo",
                 _ => "/Admin/ViecCuaToi"
             };
@@ -248,8 +251,15 @@ namespace QL_DatVeMayBay.Controllers
         public async Task<IActionResult> ApproveRequest(int maYeuCau, decimal? phiPhatDieuChinh, string? lyDoNgoaiLe, string? ghiChu)
         {
             if (!User.HasStaffRole(4, 5)) return Forbid();
-            var res = await _refund.StaffApproveOrEscalateAsync(maYeuCau, User.GetUserId()!, User.GetDisplayName(), User.IsTeamLead(), phiPhatDieuChinh, lyDoNgoaiLe, ghiChu, ClientIp());
-            TempData[res.Ok ? "Success" : "Error"] = res.Message;
+            try
+            {
+                var res = await _refund.StaffApproveOrEscalateAsync(maYeuCau, User.GetUserId()!, User.GetDisplayName(), User.IsTeamLead(), phiPhatDieuChinh, lyDoNgoaiLe, ghiChu, ClientIp());
+                TempData[res.Ok ? "Success" : "Error"] = res.Message;
+            }
+            catch (SqlException ex) when (ex.Number is 1205 or >= 51000)
+            {
+                TempData["Error"] = ex.Number == 1205 ? "Yêu cầu đang được xử lý đồng thời. Vui lòng thử lại." : ex.Message;
+            }
             return RedirectToAction("ChiTietYeuCau", new { id = maYeuCau });
         }
 
@@ -363,50 +373,96 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpGet("/Admin/ThuNgan")]
-        public IActionResult ThuNgan()
+        public IActionResult ThuNgan(string tab = "vietqr", string? q = null, string? trangThai = null,
+            DateTime? tuNgay = null, DateTime? denNgay = null, int trang = 1)
         {
-            ViewBag.TransferQueue = DatabaseHelper.ExecuteQuery(@"
-                SELECT TOP 50 g.*, pdc.NguoiLienHe, kh.TenKH, kh.SDT,
-                       ISNULL(nvL.TenNV, N'') AS TenNVDangXuLy,
-                       ISNULL(nvD.TenNV, N'') AS TenNVDuyet
-                FROM dbo.GiaoDichThanhToan g
-                JOIN dbo.PhieuDatCho pdc ON g.MaDatCho = pdc.MaDatCho
-                JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
-                LEFT JOIN dbo.NhanVien nvL ON g.MaNV_DangXuLy = nvL.MaNV
-                LEFT JOIN dbo.NhanVien nvD ON g.MaNV_Duyet = nvD.MaNV
-                WHERE g.AnhChuyenKhoanUrl IS NOT NULL OR g.TrangThai IN (N'Chờ duyệt', N'Chờ thanh toán')
-                ORDER BY CASE WHEN g.TrangThai = N'Chờ duyệt' THEN 0 ELSE 1 END, ISNULL(g.NgayGuiMinhChung, g.NgayTao) DESC;");
+            tab = tab is "hoantien" or "vat" ? tab : "vietqr";
+            trang = Math.Clamp(trang, 1, 10000);
 
-            ViewBag.RefundQueue = DatabaseHelper.ExecuteQuery(@"
-                SELECT TOP 50 ht.*, v.TenHanhKhach, kh.SDT, ISNULL(nvC.TenNV, N'Chưa chi') AS TenNVChi
-                FROM dbo.HoanTien ht
-                JOIN dbo.VeMayBay v ON ht.MaVe = v.MaVe
-                JOIN dbo.PhieuDatCho pdc ON ht.MaDatCho = pdc.MaDatCho
-                JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
-                LEFT JOIN dbo.NhanVien nvC ON ht.MaNVChi = nvC.MaNV
-                ORDER BY CASE WHEN ht.TrangThai = N'Chờ chi' THEN 0 ELSE 1 END, ht.NgayTao DESC;");
+            string sql = tab switch
+            {
+                "hoantien" => @"
+                    SELECT ht.*, v.TenHanhKhach, kh.SDT, ISNULL(nvC.TenNV, N'Chưa chi') AS TenNVChi
+                    FROM dbo.HoanTien ht
+                    JOIN dbo.VeMayBay v ON ht.MaVe = v.MaVe
+                    JOIN dbo.PhieuDatCho pdc ON ht.MaDatCho = pdc.MaDatCho
+                    JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
+                    LEFT JOIN dbo.NhanVien nvC ON ht.MaNVChi = nvC.MaNV
+                    WHERE (@Tim IS NULL OR ht.MaDatCho LIKE @Tim OR ht.MaVe LIKE @Tim OR CONVERT(varchar, ht.MaHoanTien) LIKE @Tim)
+                      AND (@TT IS NULL OR ht.TrangThai = @TT)
+                      AND (@Tu IS NULL OR ht.NgayTao >= @Tu) AND (@Den IS NULL OR ht.NgayTao < @Den)
+                    ORDER BY CASE WHEN ht.TrangThai = N'Chờ chi' THEN 0 ELSE 1 END, ht.NgayTao DESC, ht.MaHoanTien DESC",
+                "vat" => @"
+                    SELECT hd.*, kh.TenKH, ISNULL(nv.TenNV, N'—') AS TenNVXuatVAT
+                    FROM dbo.HoaDon hd
+                    JOIN dbo.PhieuDatCho pdc ON hd.MaDatCho = pdc.MaDatCho
+                    JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
+                    LEFT JOIN dbo.NhanVien nv ON hd.MaNV_XuatVAT = nv.MaNV
+                    WHERE (@Tim IS NULL OR hd.MaHD LIKE @Tim OR hd.MaDatCho LIKE @Tim OR hd.SoHoaDonVAT LIKE @Tim)
+                      AND (@TT IS NULL OR hd.TrangThaiVAT = @TT)
+                      AND (@Tu IS NULL OR hd.NgayThanhToan >= @Tu) AND (@Den IS NULL OR hd.NgayThanhToan < @Den)
+                    ORDER BY hd.NgayThanhToan DESC, hd.MaHD DESC",
+                _ => @"
+                    SELECT g.*, pdc.NguoiLienHe, kh.TenKH, kh.SDT,
+                           ISNULL(nvL.TenNV, N'') AS TenNVDangXuLy, ISNULL(nvD.TenNV, N'') AS TenNVDuyet
+                    FROM dbo.GiaoDichThanhToan g
+                    JOIN dbo.PhieuDatCho pdc ON g.MaDatCho = pdc.MaDatCho
+                    JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
+                    LEFT JOIN dbo.NhanVien nvL ON g.MaNV_DangXuLy = nvL.MaNV
+                    LEFT JOIN dbo.NhanVien nvD ON g.MaNV_Duyet = nvD.MaNV
+                    WHERE (@Tim IS NULL OR g.MaDatCho LIKE @Tim OR g.MaGiaoDich LIKE @Tim)
+                      AND (@TT IS NULL OR g.TrangThai = @TT)
+                      AND (@Tu IS NULL OR g.NgayTao >= @Tu) AND (@Den IS NULL OR g.NgayTao < @Den)
+                    ORDER BY CASE WHEN g.TrangThai = N'Chờ duyệt' THEN 0 ELSE 1 END,
+                             ISNULL(g.NgayGuiMinhChung, g.NgayTao) DESC, g.MaGiaoDich DESC"
+            };
 
+            const int pageSize = 20;
+            var rows = DatabaseHelper.ExecuteQuery(sql + " OFFSET @Skip ROWS FETCH NEXT 21 ROWS ONLY;",
+                CommandType.Text,
+                new SqlParameter("@Tim", string.IsNullOrWhiteSpace(q) ? DBNull.Value : $"%{q.Trim()}%"),
+                new SqlParameter("@TT", string.IsNullOrWhiteSpace(trangThai) ? DBNull.Value : trangThai),
+                new SqlParameter("@Tu", (object?)tuNgay?.Date ?? DBNull.Value),
+                new SqlParameter("@Den", (object?)(denNgay?.Date < DateTime.MaxValue.Date ? denNgay?.Date.AddDays(1) : null) ?? DBNull.Value),
+                new SqlParameter("@Skip", (trang - 1) * pageSize));
+
+            ViewBag.HasNext = rows.Rows.Count > pageSize;
+            if (rows.Rows.Count > pageSize) rows.Rows.RemoveAt(pageSize);
+            ViewBag.Tab = tab;
+            ViewBag.Q = q;
+            ViewBag.FilterState = trangThai;
+            ViewBag.FromDate = tuNgay?.ToString("yyyy-MM-dd");
+            ViewBag.ToDate = denNgay?.ToString("yyyy-MM-dd");
+            ViewBag.Page = trang;
+            if (tab == "hoantien") ViewBag.RefundQueue = rows;
+            else if (tab == "vat") ViewBag.Invoices = rows;
+            else ViewBag.TransferQueue = rows;
             return View();
         }
+
+        private IActionResult CashierQueueReturn(string? returnUrl, string tab) =>
+            !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)
+                ? Redirect(returnUrl)
+                : RedirectToAction("ThuNgan", new { tab });
 
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpPost("/Admin/ThuNgan/LockTransfer")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LockTransfer(string maGiaoDich)
+        public async Task<IActionResult> LockTransfer(string maGiaoDich, string? returnUrl)
         {
             var (ok, msg) = await _wf.LockPaymentReviewAsync(maGiaoDich, User.GetUserId()!, User.GetDisplayName());
             TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("ThuNgan");
+            return CashierQueueReturn(returnUrl, "vietqr");
         }
 
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpPost("/Admin/ThuNgan/DisburseRefund")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DisburseRefund(int maHoanTien, string phuongThuc, string maGiaoDichChi, string? ghiChu)
+        public async Task<IActionResult> DisburseRefund(int maHoanTien, string phuongThuc, string maGiaoDichChi, string? ghiChu, string? returnUrl)
         {
             var res = await _refund.CashierDisburseRefundAsync(maHoanTien, User.GetUserId()!, User.GetDisplayName(), phuongThuc, maGiaoDichChi, ghiChu, ClientIp());
             TempData[res.Ok ? "Success" : "Error"] = res.Message;
-            return RedirectToAction("ThuNgan");
+            return CashierQueueReturn(returnUrl, "hoantien");
         }
 
         // =========================================================================
@@ -423,7 +479,7 @@ namespace QL_DatVeMayBay.Controllers
                 ORDER BY NgayGioBay ASC;");
 
             ViewBag.CounterSales = DatabaseHelper.ExecuteQuery(@"
-                SELECT TOP 30 pdc.MaDatCho, pdc.NgayDat, pdc.NguoiLienHe, pdc.SDTLienHe, pdc.TongTienSauGiam, pdc.TrangThai,
+                SELECT TOP 30 pdc.MaDatCho, pdc.NgayDat, pdc.NguoiLienHe, pdc.SDTLienHe, pdc.TongTienSauGiam, pdc.TrangThai, pdc.MaNV_TaoDon,
                        ISNULL(nv.TenNV, N'Online') AS TenNVBan
                 FROM dbo.PhieuDatCho pdc
                 LEFT JOIN dbo.NhanVien nv ON pdc.MaNV_TaoDon = nv.MaNV
@@ -452,6 +508,18 @@ namespace QL_DatVeMayBay.Controllers
             TempData[ok ? "Success" : "Error"] = msg;
             if (ok && !string.IsNullOrEmpty(pnr)) TempData["LastCounterPnr"] = pnr;
             return RedirectToAction("BanVeQuay");
+        }
+
+        [Authorize(Policy = AuthPolicies.BanVe)]
+        [HttpPost("/Admin/BanVeQuay/Finish")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> FinishCounterBooking(string maDatCho, string? phuongThuc, bool? thuTien)
+        {
+            if (!thuTien.HasValue) return BadRequest();
+            var (ok, message) = await _wf.FinishCounterBookingAsync(maDatCho, phuongThuc, thuTien.Value,
+                User.GetUserId()!, User.GetDisplayName(), User.HasStaffRole(1), ClientIp());
+            TempData[ok ? "Success" : "Error"] = message;
+            return RedirectToAction(nameof(BanVeQuay));
         }
 
         [Authorize(Policy = AuthPolicies.BanVe)]
@@ -584,36 +652,26 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpGet("/Admin/HoaDonVAT")]
-        public IActionResult HoaDonVAT()
-        {
-            ViewBag.Invoices = DatabaseHelper.ExecuteQuery(@"
-                SELECT TOP 60 hd.*, kh.TenKH, ISNULL(nv.TenNV, N'—') AS TenNVXuatVAT
-                FROM dbo.HoaDon hd
-                JOIN dbo.PhieuDatCho pdc ON hd.MaDatCho = pdc.MaDatCho
-                JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
-                LEFT JOIN dbo.NhanVien nv ON hd.MaNV_XuatVAT = nv.MaNV
-                ORDER BY hd.NgayThanhToan DESC;");
-            return View();
-        }
+        public IActionResult HoaDonVAT() => RedirectToAction("ThuNgan", new { tab = "vat" });
 
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpPost("/Admin/HoaDonVAT/Issue")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> IssueVat(string maHD)
+        public async Task<IActionResult> IssueVat(string maHD, string? returnUrl)
         {
             var (ok, msg) = await _wf.ApproveVatInvoiceAsync(maHD, User.GetUserId()!, User.GetDisplayName(), ClientIp());
             TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("HoaDonVAT");
+            return CashierQueueReturn(returnUrl, "vat");
         }
 
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpPost("/Admin/HoaDonVAT/Adjust")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AdjustVat(string maHD, string lyDo)
+        public async Task<IActionResult> AdjustVat(string maHD, string lyDo, string? returnUrl)
         {
             var (ok, msg) = await _wf.AdjustOrCancelVatInvoiceAsync(maHD, lyDo, User.GetUserId()!, User.GetDisplayName(), ClientIp());
             TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("HoaDonVAT");
+            return CashierQueueReturn(returnUrl, "vat");
         }
 
         // =========================================================================
@@ -685,50 +743,88 @@ namespace QL_DatVeMayBay.Controllers
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpPost("/Admin/NhanSu/Save")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SaveStaff(string? maNV, string tenNV, string taiKhoan, string? email, string? sdt, string? chucVu, int roleID, bool laTruongNhom, string? caLamViec, string? matKhauMoi)
+        public async Task<IActionResult> SaveStaff(string? maNV, string? tenNV, string? taiKhoan, string? email,
+            string? sdt, string? chucVu, decimal luong, int roleID, bool laTruongNhom, string? caLamViec, string? matKhauMoi)
         {
-            string currentAdmin = User.GetUserId()!;
-            if (!string.IsNullOrWhiteSpace(maNV) && string.Equals(maNV, currentAdmin, StringComparison.OrdinalIgnoreCase) && roleID != 1)
+            string admin = User.GetUserId()!;
+            tenNV = tenNV?.Trim();
+            taiKhoan = taiKhoan?.Trim();
+            email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+            sdt = string.IsNullOrWhiteSpace(sdt) ? null : sdt.Trim();
+            bool create = string.IsNullOrWhiteSpace(maNV);
+            if (!ModelState.IsValid || string.IsNullOrEmpty(tenNV) || tenNV.Length > 60 ||
+                string.IsNullOrEmpty(taiKhoan) || taiKhoan.Length > 50 || email?.Length > 100 ||
+                (email != null && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) ||
+                (sdt != null && (sdt.Length is < 8 or > 15 || !sdt.All(char.IsAsciiDigit))) ||
+                chucVu?.Length > 50 || caLamViec?.Length > 30 || luong is < 0 or > 1_000_000_000 ||
+                (create && string.IsNullOrWhiteSpace(matKhauMoi)) || (matKhauMoi != null && matKhauMoi.Length is < 6 or > 100))
             {
-                TempData["Error"] = "Không thể tự hạ quyền Ban Giám Đốc của chính mình!";
-                return RedirectToAction("NhanSu");
+                TempData["Error"] = "Vui lòng kiểm tra hồ sơ, vai trò, lương và mật khẩu (6–100 ký tự nếu đặt mới).";
+                return RedirectToAction(nameof(NhanSu));
+            }
+            if (roleID != 1 && (string.Equals(maNV, admin, StringComparison.OrdinalIgnoreCase) || maNV == "NV001"))
+            {
+                TempData["Error"] = "Không thể hạ quyền của quản trị đang đăng nhập hoặc tài khoản gốc.";
+                return RedirectToAction(nameof(NhanSu));
             }
 
-            if (string.IsNullOrWhiteSpace(maNV))
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+            const string statement = """
+                IF NOT EXISTS (SELECT 1 FROM dbo.VaiTro WHERE RoleID=@Role)
+                    THROW 51150,N'Vai trò không tồn tại.',1;
+                IF EXISTS (SELECT 1 FROM dbo.NhanVien WHERE TaiKhoan=@TK AND (@Ma IS NULL OR MaNV<>@Ma))
+                    THROW 51151,N'Tài khoản đã được sử dụng.',1;
+                IF @Email IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.NhanVien WHERE Email=@Email AND (@Ma IS NULL OR MaNV<>@Ma))
+                    THROW 51152,N'Email đã được sử dụng.',1;
+                IF @SDT IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.NhanVien WHERE SDT=@SDT AND (@Ma IS NULL OR MaNV<>@Ma))
+                    THROW 51153,N'Số điện thoại đã được sử dụng.',1;
+
+                IF @Ma IS NULL
+                BEGIN
+                    DECLARE @Next int;
+                    SELECT @Next=ISNULL(MAX(TRY_CONVERT(int,SUBSTRING(MaNV,3,8))),0)+1 FROM dbo.NhanVien WITH (UPDLOCK,HOLDLOCK);
+                    SET @Ma = 'NV'+CASE WHEN @Next<1000 THEN RIGHT('000'+CONVERT(varchar(8),@Next),3) ELSE CONVERT(varchar(8),@Next) END;
+                    INSERT dbo.NhanVien (MaNV,TenNV,SDT,Email,ChucVu,Luong,TaiKhoan,MatKhau,RoleID,LaTruongNhom,CaLamViec)
+                    VALUES (@Ma,@Ten,@SDT,@Email,@CV,@Luong,@TK,@Pwd,@Role,@Lead,@Ca);
+                END
+                ELSE
+                BEGIN
+                    UPDATE dbo.NhanVien SET TenNV=@Ten, SDT=@SDT, Email=@Email, ChucVu=@CV, Luong=@Luong,
+                       TaiKhoan=@TK, RoleID=@Role, LaTruongNhom=@Lead, CaLamViec=@Ca, MatKhau=COALESCE(@Pwd,MatKhau)
+                    WHERE MaNV=@Ma;
+                    IF @@ROWCOUNT=0 THROW 51154,N'Không tìm thấy hồ sơ nhân sự.',1;
+                END;
+                SELECT @Ma;
+                """;
+            try
             {
-                int next = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(MaNV, 3, 10) AS int)), 0) + 1 FROM dbo.NhanVien;"));
-                string newCode = "NV" + next.ToString("D3");
-                string pwd = PasswordHasherService.HashPassword(string.IsNullOrWhiteSpace(matKhauMoi) ? "123456" : matKhauMoi);
-                DatabaseHelper.ExecuteNonQuery(@"
-                    INSERT INTO dbo.NhanVien (MaNV, TenNV, SDT, Email, ChucVu, Luong, TaiKhoan, MatKhau, RoleID, LaTruongNhom, CaLamViec, TrangThai)
-                    VALUES (@Ma, @Ten, @SDT, @Email, @CV, 12000000, @TK, @Pwd, @Role, @Lead, @Ca, 1);",
-                    CommandType.Text,
-                    new SqlParameter("@Ma", newCode), new SqlParameter("@Ten", tenNV.Trim()),
-                    new SqlParameter("@SDT", string.IsNullOrWhiteSpace(sdt) ? DBNull.Value : sdt.Trim()),
-                    new SqlParameter("@Email", string.IsNullOrWhiteSpace(email) ? DBNull.Value : email.Trim()),
-                    new SqlParameter("@CV", string.IsNullOrWhiteSpace(chucVu) ? DBNull.Value : chucVu.Trim()),
-                    new SqlParameter("@TK", taiKhoan.Trim()), new SqlParameter("@Pwd", pwd),
-                    new SqlParameter("@Role", roleID), new SqlParameter("@Lead", laTruongNhom),
-                    new SqlParameter("@Ca", string.IsNullOrWhiteSpace(caLamViec) ? DBNull.Value : caLamViec.Trim()));
-                await _audit.LogAsync("NV", currentAdmin, User.GetDisplayName(), "CREATE_STAFF", "NhanVien", newCode, null, new { tenNV, taiKhoan, roleID, laTruongNhom }, ClientIp());
-                TempData["Success"] = $"Đã tạo tài khoản nhân viên {newCode} ({taiKhoan})!";
+                using var cmd = new SqlCommand(statement, conn, tx);
+                cmd.Parameters.Add("@Ma", SqlDbType.VarChar, 10).Value = create ? DBNull.Value : maNV!;
+                cmd.Parameters.AddWithValue("@Ten", tenNV);
+                cmd.Parameters.AddWithValue("@TK", taiKhoan);
+                cmd.Parameters.AddWithValue("@Role", roleID);
+                cmd.Parameters.AddWithValue("@Lead", laTruongNhom);
+                cmd.Parameters.Add("@Luong", SqlDbType.Money).Value = luong;
+                cmd.Parameters.Add("@Email", SqlDbType.VarChar, 100).Value = (object?)email ?? DBNull.Value;
+                cmd.Parameters.Add("@SDT", SqlDbType.VarChar, 15).Value = (object?)sdt ?? DBNull.Value;
+                cmd.Parameters.Add("@CV", SqlDbType.NVarChar, 50).Value = string.IsNullOrWhiteSpace(chucVu) ? DBNull.Value : chucVu.Trim();
+                cmd.Parameters.Add("@Ca", SqlDbType.NVarChar, 30).Value = string.IsNullOrWhiteSpace(caLamViec) ? DBNull.Value : caLamViec.Trim();
+                cmd.Parameters.Add("@Pwd", SqlDbType.VarChar, 255).Value = string.IsNullOrWhiteSpace(matKhauMoi)
+                    ? DBNull.Value : PasswordHasherService.HashPassword(matKhauMoi);
+                string id = (string)(await cmd.ExecuteScalarAsync())!;
+                tx.Commit();
+                await _audit.LogAsync("NV", admin, User.GetDisplayName(), create ? "CREATE_STAFF" : "UPDATE_STAFF",
+                    "NhanVien", id, null, new { tenNV, taiKhoan, roleID, laTruongNhom, luong }, ClientIp());
+                TempData["Success"] = $"Đã lưu hồ sơ {id}.";
             }
-            else
+            catch (SqlException ex) when (ex.Number is 2601 or 2627 or 1205 or >= 51150 and <= 51154)
             {
-                DatabaseHelper.ExecuteNonQuery(@"
-                    UPDATE dbo.NhanVien
-                    SET TenNV=@Ten, RoleID=@Role, LaTruongNhom=@Lead, CaLamViec=@Ca,
-                        MatKhau = CASE WHEN @Pwd IS NOT NULL THEN @Pwd ELSE MatKhau END
-                    WHERE MaNV = @Ma;",
-                    CommandType.Text,
-                    new SqlParameter("@Ten", tenNV.Trim()), new SqlParameter("@Role", roleID), new SqlParameter("@Lead", laTruongNhom),
-                    new SqlParameter("@Ca", string.IsNullOrWhiteSpace(caLamViec) ? DBNull.Value : caLamViec.Trim()),
-                    new SqlParameter("@Pwd", string.IsNullOrWhiteSpace(matKhauMoi) ? DBNull.Value : PasswordHasherService.HashPassword(matKhauMoi)),
-                    new SqlParameter("@Ma", maNV));
-                await _audit.LogAsync("NV", currentAdmin, User.GetDisplayName(), "UPDATE_STAFF", "NhanVien", maNV, null, new { tenNV, roleID, laTruongNhom, caLamViec, ResetPwd = !string.IsNullOrWhiteSpace(matKhauMoi) }, ClientIp());
-                TempData["Success"] = $"Đã cập nhật nhân viên {maNV}!";
+                TempData["Error"] = ex.Number is 2601 or 2627 ? "Tài khoản, email hoặc số điện thoại vừa được sử dụng."
+                    : ex.Number == 1205 ? "Hồ sơ đang được cập nhật ở phiên khác. Vui lòng thử lại." : ex.Message;
             }
-            return RedirectToAction("NhanSu");
+            return RedirectToAction(nameof(NhanSu));
         }
 
         [Authorize(Policy = AuthPolicies.QuanTri)]

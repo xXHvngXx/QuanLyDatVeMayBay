@@ -1,3 +1,4 @@
+@using System.Globalization
 @using System.Text.RegularExpressions
 @{
     var leg = ViewData["Leg"] as Dictionary<string, object> ?? new();
@@ -5,6 +6,7 @@
     string callbackFn = ViewData["OnChangeFn"]?.ToString() ?? "onSeatPick";
     int maxSeats = Convert.ToInt32(ViewData["MaxSeats"] ?? 1);
     string maCB = leg["MaChuyenBay"].ToString()!;
+    string fareClass = leg.GetValueOrDefault("SelectedHangGhe")?.ToString() ?? "ECO";
     var seats = leg["Seats"] as List<Dictionary<string, object>> ?? new();
 
     int ParseRow(string soGhe)
@@ -174,14 +176,17 @@
                     string maGhe = g["MaGhe"].ToString()!;
                     string soGhe = g["SoGhe"].ToString()!;
                     string st = g["SeatState"].ToString()!;
-                    bool dis = st != "available";
                     string hangGhe = g["MaHangGhe"].ToString()!;
+                    bool allowed = fareClass == "ECO" || hangGhe == "BUS" || hangGhe == fareClass;
+                    bool dis = st != "available" || !allowed;
                     string viTri = col is "A" or "F" ? "Cạnh cửa sổ" : col is "C" or "D" ? "Cạnh lối đi" : "Ghế giữa";
                     string side = col is "A" or "B" or "C" ? "bên Trái" : "bên Phải";
                     decimal fee = Convert.ToDecimal(g["GiaChonGhe"]);
                     decimal giaHang = Convert.ToDecimal(g["GiaVeSauHang"]);
                     decimal bookedLegFare = leg.ContainsKey("GiaTheoHang") ? Convert.ToDecimal(leg["GiaTheoHang"]) : Convert.ToDecimal(leg["GiaVeCoBan"]);
                     decimal upgradeDiff = Math.Max(0m, giaHang - bookedLegFare);
+                    decimal childUpgrade = Math.Round(Math.Max(giaHang, bookedLegFare) * 0.90m, MidpointRounding.AwayFromZero)
+                        - Math.Round(bookedLegFare * 0.90m, MidpointRounding.AwayFromZero);
                     decimal totalAddCost = fee + upgradeDiff;
                     string costDesc = upgradeDiff > 0
                         ? $" +{(upgradeDiff + fee):N0}đ (Nâng Thương gia)"
@@ -193,9 +198,13 @@
                     <div>
                         <input type="checkbox" class="btn-check seat-chk-@inputName chk-@inputName"
                                name="@inputName" id="seat_@(maCB)_@maGhe" value="@maGhe"
-                               data-flight="@maCB" data-seatid="@maGhe" data-fee="@fee"
-                               data-upgrade="@upgradeDiff" data-addcost="@totalAddCost"
-                               data-price="@(giaHang + fee)" data-base="@leg["GiaVeCoBan"]"
+                               data-flight="@maCB" data-seatid="@maGhe" data-fee="@fee.ToString(CultureInfo.InvariantCulture)"
+                               data-upgrade="@upgradeDiff.ToString(CultureInfo.InvariantCulture)"
+                               data-child-upgrade="@childUpgrade.ToString(CultureInfo.InvariantCulture)"
+                               data-addcost="@totalAddCost.ToString(CultureInfo.InvariantCulture)"
+                               data-price="@((giaHang + fee).ToString(CultureInfo.InvariantCulture))"
+                               data-base="@Convert.ToDecimal(leg["GiaVeCoBan"]).ToString(CultureInfo.InvariantCulture)"
+                               data-allowed="@(allowed ? "1" : "0" )"
                                data-class="@hangGhe"
                                data-desc="@desc" data-code="@soGhe"
                                @(dis ? "disabled" : "")

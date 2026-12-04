@@ -2,18 +2,56 @@
 @{
     Layout = "_StaffLayout";
     ViewData["Title"] = "Bàn làm việc Thu ngân — Duyệt CK & Chi hoàn tiền";
+    string tab = ViewBag.Tab ?? "vietqr";
+    string queueUrl = Context.Request.Path + Context.Request.QueryString;
+    int trang = ViewBag.Page ?? 1;
+    bool hasNext = ViewBag.HasNext ?? false;
+    string[] statuses = tab switch {
+        "hoantien" => ["Chờ chi", "Đã chi"],
+        "vat" => ["Chưa xuất", "Đã xuất VAT", "Đã hủy/điều chỉnh"],
+        _ => ["Chờ duyệt", "Chờ thanh toán", "Thành công", "Thất bại", "Hết hạn", "Đã hủy"]
+    };
+    var tabs = new[] { ("vietqr", "Đối soát VietQR"), ("vat", "Hóa đơn VAT"), ("hoantien", "Hoàn tiền") };
     var transfers = ViewBag.TransferQueue as DataTable;
     var refunds = ViewBag.RefundQueue as DataTable;
 }
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h4 class="fw-bold mb-0"><i class="bi bi-cash-coin text-danger me-2"></i>Hàng đợi Thu ngân: Duyệt Chuyển khoản &amp; Chi Hoàn tiền</h4>
+    <h4 class="fw-bold mb-0"><i class="bi bi-cash-coin text-danger me-2"></i>Bàn làm việc Thu ngân</h4>
     <div class="d-flex gap-2">
         <a href="/Admin/KetCa" class="btn btn-outline-primary btn-sm fw-semibold">Mở / Kết ca Thu ngân</a>
-        <a href="/Admin/HoaDonVAT" class="btn btn-outline-success btn-sm fw-semibold">Xuất Hóa đơn VAT</a>
     </div>
 </div>
 
 
+<nav class="nav nav-pills gap-2 mb-3" aria-label="Nghiệp vụ thu ngân">
+    @foreach (var item in tabs)
+    {
+        <a class="nav-link @(tab == item.Item1 ? "active" : "")" href="/Admin/ThuNgan?tab=@item.Item1">@item.Item2</a>
+    }
+</nav>
+<form method="get" action="/Admin/ThuNgan" class="row g-2 align-items-end mb-3">
+    <input type="hidden" name="tab" value="@tab" />
+    <div class="col-md-3"><label for="cashierQ" class="form-label">Mã hồ sơ hoặc giao dịch</label><input id="cashierQ" name="q" value="@ViewBag.Q" class="form-control" /></div>
+    <div class="col-md-2">
+        <label for="cashierStatus" class="form-label">Trạng thái</label>
+        <select id="cashierStatus" name="trangThai" class="form-select">
+            <option value="">Tất cả</option>
+            @foreach (string state in statuses)
+            {
+                <option selected="@(state == (string?)ViewBag.FilterState)">@state</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2"><label for="cashierFrom" class="form-label">Từ ngày</label><input id="cashierFrom" name="tuNgay" type="date" value="@ViewBag.FromDate" class="form-control" /></div>
+    <div class="col-md-2"><label for="cashierTo" class="form-label">Đến ngày</label><input id="cashierTo" name="denNgay" type="date" value="@ViewBag.ToDate" class="form-control" /></div>
+    <div class="col-auto"><button type="submit" class="btn btn-primary">Lọc</button></div>
+</form>
+@if (tab == "vat")
+{
+    <partial name="_VatQueue" />
+}
+else if (tab == "hoantien")
+{
 <!-- 1. Hàng đợi Chi hoàn tiền -->
 <div class="card card-modern p-3 mb-4 table-responsive">
     <h6 class="fw-bold text-danger mb-2"><i class="bi bi-arrow-counterclockwise me-1"></i>1. Hàng đợi Chi hoàn tiền (Đã được CSKH / Trưởng nhóm phê duyệt)</h6>
@@ -39,6 +77,7 @@
                             {
                                 <form method="post" action="/Admin/ThuNgan/DisburseRefund" class="d-flex gap-1">
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="@queueUrl" />
                                     <input type="hidden" name="maHoanTien" value="@r["MaHoanTien"]" />
                                     <select name="phuongThuc" class="form-select form-select-sm" style="width:130px;">
                                         <option>Chuyển khoản ngân hàng</option>
@@ -65,6 +104,10 @@
     </table>
 </div>
 
+
+}
+else
+{
 <!-- 2. Hàng đợi Duyệt Chuyển khoản VietQR (Có khóa tạm chống duyệt trùng) -->
 <div class="card card-modern p-3 table-responsive">
     <h6 class="fw-bold text-primary mb-2"><i class="bi bi-qr-code me-1"></i>2. Hàng đợi Duyệt minh chứng Chuyển khoản (Khóa tạm chống duyệt trùng)</h6>
@@ -99,6 +142,7 @@
                                 }
                                 <form method="post" action="/Admin/ThuNgan/LockTransfer" class="mt-1">
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="@queueUrl" />
                                     <input type="hidden" name="maGiaoDich" value="@g["MaGiaoDich"]" />
                                     <button type="submit" class="btn btn-sm btn-outline-secondary">Nhận khóa tạm</button>
                                 </form>
@@ -106,12 +150,12 @@
                         </td>
                         <td>
                             <span class="badge @(tt=="Thành công"?"bg-success":tt=="Chờ duyệt"?"bg-warning text-dark":"bg-secondary") mb-1">@tt</span>
-                            @if (tt == "Chờ duyệt" || tt == "Chờ thanh toán")
+                            @if (tt == "Chờ duyệt")
                             {
                                 <form method="post" asp-controller="Admin" asp-action="ApprovePayment" class="d-flex gap-1 align-items-center">
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="@queueUrl" />
                                     <input type="hidden" name="maGiaoDich" value="@g["MaGiaoDich"]" />
-                                    <input type="hidden" name="returnUrl" value="/Admin/ThuNgan" />
                                     <button type="submit" name="chapNhan" value="true" class="btn btn-sm btn-success fw-bold">Duyệt</button>
                                     <select name="lyDoTuChoi" class="form-select form-select-sm" style="width:150px;">
                                         <option value="Ảnh biên lai mờ, không rõ mã giao dịch">Ảnh mờ / không rõ</option>
@@ -132,3 +176,18 @@
         </tbody>
     </table>
 </div>
+
+}
+<nav class="d-flex align-items-center justify-content-end gap-3 mt-3" aria-label="Phân trang">
+    @if (trang > 1)
+    {
+        <a asp-action="ThuNgan" asp-route-tab="@tab" asp-route-q="@ViewBag.Q" asp-route-trangThai="@ViewBag.FilterState"
+           asp-route-tuNgay="@ViewBag.FromDate" asp-route-denNgay="@ViewBag.ToDate" asp-route-trang="@(trang - 1)" class="btn btn-sm btn-outline-secondary">Trang trước</a>
+    }
+    <span>Trang @trang</span>
+    @if (hasNext)
+    {
+        <a asp-action="ThuNgan" asp-route-tab="@tab" asp-route-q="@ViewBag.Q" asp-route-trangThai="@ViewBag.FilterState"
+           asp-route-tuNgay="@ViewBag.FromDate" asp-route-denNgay="@ViewBag.ToDate" asp-route-trang="@(trang + 1)" class="btn btn-sm btn-outline-secondary">Trang sau</a>
+    }
+</nav>

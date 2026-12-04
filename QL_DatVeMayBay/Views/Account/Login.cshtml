@@ -1,4 +1,6 @@
-﻿@using QL_DatVeMayBay.Security
+﻿@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@using Microsoft.Extensions.Hosting
+@using QL_DatVeMayBay.Security
 @{
     ViewData["Title"] = "Đăng nhập hệ thống";
     var reason = ViewBag.LoginReason as LoginReasonInfo;
@@ -104,7 +106,7 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-semibold small" for="taiKhoanInput">Email / SĐT (hoặc Tài khoản Nhân viên)</label>
-                        <input id="taiKhoanInput" type="text" name="taiKhoan" class="form-control" placeholder="VD: duyenan@gmail.com hoặc admin" autocomplete="username" required />
+                        <input id="taiKhoanInput" type="text" name="taiKhoan" class="form-control" placeholder="Email, số điện thoại hoặc tài khoản nhân viên" autocomplete="username" required />
                     </div>
 
                     <div class="mb-3">
@@ -112,7 +114,7 @@
                             <label class="form-label fw-semibold small mb-1" for="matKhauInput">Mật khẩu</label>
                             <a asp-action="ForgotPassword" class="small text-danger text-decoration-none">Quên mật khẩu?</a>
                         </div>
-                        <input id="matKhauInput" type="password" name="matKhau" class="form-control" placeholder="Nhập mật khẩu (mẫu: 123456)" autocomplete="current-password" required />
+                        <input id="matKhauInput" type="password" name="matKhau" class="form-control" placeholder="Nhập mật khẩu" autocomplete="current-password" required />
                     </div>
 
                     <button type="submit" class="btn btn-vj-red w-100 py-2 rounded-pill mt-2 fw-bold">
@@ -125,13 +127,26 @@
                     </div>
                 </form>
 
-                <div class="mt-4 pt-3 border-top small text-muted">
-                    <div class="fw-semibold text-body mb-1">Tài khoản dùng thử nhanh (Mật khẩu chung: <code>123456</code>):</div>
-                    <div>• Hành khách: <code>duyenan@gmail.com</code> | <code>ngocnhu@gmail.com</code></div>
-                    <div>• Ban Giám Đốc: <code>admin</code> | Thu ngân: <code>thungan</code></div>
-                    <div>• Bán vé: <code>banve</code> | CSKH: <code>cskh</code> | <code>cskh02</code></div>
-                    <div>• Vận hành: <code>vanhanh</code> | Sân bay: <code>sanbay</code></div>
-                </div>
+                @if (HostEnvironment.IsDevelopment())
+                {
+                    <div class="mt-4 pt-3 border-top" id="demoAccounts">
+                        <div class="fw-semibold small mb-2">Điền nhanh tài khoản demo</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-user="duyenan@gmail.com" data-type="KH">Khách mẫu</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-user="admin" data-type="NV">Admin</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-user="thungan" data-type="NV">Thu ngân</button>
+                        </div>
+                    </div>
+                    <script>
+                        document.getElementById('demoAccounts').addEventListener('click', event => {
+                            const button = event.target.closest('button[data-user]');
+                            if (!button) return;
+                            document.getElementById('loginTypeSelect').value = button.dataset.type;
+                            document.getElementById('taiKhoanInput').value = button.dataset.user;
+                            document.getElementById('matKhauInput').value = '123456';
+                        });
+                    </script>
+                }
             </div>
         </div>
     </div>

@@ -102,6 +102,12 @@ namespace QL_DatVeMayBay.Services
     /// - Trẻ em (2 - &lt;12 tuổi): 90% giá vé hạng ghế + 50% thuế/phí sân bay (110.000đ nội địa / 275.000đ quốc tế).
     /// - Em bé (&lt;2 tuổi, không chiếm ghế): 10% giá cơ bản (tối thiểu 100.000đ/chặng) + 0đ thuế/phí.
     /// </summary>
+    public static class InvoiceTax
+    {
+        public static decimal? VatIncluded(decimal total, object rate) => rate == DBNull.Value ? null :
+            Math.Round(total * Convert.ToDecimal(rate) / (100m + Convert.ToDecimal(rate)), MidpointRounding.AwayFromZero);
+    }
+
     public static class FlightPricingHelper
     {
         public const decimal DomesticAdultTax = 220000m;
@@ -113,7 +119,7 @@ namespace QL_DatVeMayBay.Services
 
         public static decimal AdultTax(bool isIntl) => isIntl ? InternationalAdultTax : DomesticAdultTax;
         public static decimal ChildTax(bool isIntl) => Math.Round(AdultTax(isIntl) * 0.50m / 1000m, 0) * 1000m;
-        public static decimal ChildFare(decimal classFare) => Math.Round(classFare * 0.90m / 1000m, 0) * 1000m;
-        public static decimal InfantFare(decimal baseFare) => Math.Max(100000m, Math.Round(baseFare * 0.10m / 1000m, 0) * 1000m);
+        public static decimal ChildFare(decimal classFare) => Math.Round(classFare * 0.90m, MidpointRounding.AwayFromZero);
+        public static decimal InfantFare(decimal baseFare) => Math.Round(baseFare * 0.10m, MidpointRounding.AwayFromZero);
     }
 }

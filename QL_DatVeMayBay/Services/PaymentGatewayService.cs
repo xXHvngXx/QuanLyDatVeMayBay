@@ -16,6 +16,7 @@ namespace QL_DatVeMayBay.Services
 
     public interface IPaymentGateway
     {
+        string BuildQrUrl(decimal amount, string addInfo);
         string ComputeSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich);
         bool VerifySignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string signature);
         Task<PaymentInitiationResult> CreateOrGetTransactionAsync(
@@ -25,7 +26,7 @@ namespace QL_DatVeMayBay.Services
             string phuongThuc,
             decimal soTien,
             DateTime hanThanhToan,
-            string? maGiaoDichOverride = null);
+            string? maGiaoDichOverride = null, SqlTransaction? transaction = null);
     }
 
     public class SandboxPaymentGateway : IPaymentGateway
@@ -67,7 +68,8 @@ namespace QL_DatVeMayBay.Services
             string phuongThuc,
             decimal soTien,
             DateTime hanThanhToan,
-            string? maGiaoDichOverride = null)
+            string? maGiaoDichOverride = null,
+            SqlTransaction? transaction = null)
         {
             // Tái sử dụng giao dịch đang chờ nếu cùng đơn & cùng số tiền
             if (string.IsNullOrEmpty(maGiaoDichOverride))
@@ -78,7 +80,7 @@ namespace QL_DatVeMayBay.Services
                     WHERE MaDatCho = @Ma AND LoaiGiaoDich = @Loai
                       AND (TrangThai = N'Chờ duyệt' OR (TrangThai = N'Chờ thanh toán' AND HanThanhToan > GETDATE()))
                     ORDER BY CASE WHEN TrangThai = N'Chờ duyệt' THEN 0 ELSE 1 END, NgayTao DESC;";
-                using var checkCmd = new SqlCommand(checkSql, conn);
+                using var checkCmd = new SqlCommand(checkSql, conn, transaction);
                 checkCmd.Parameters.AddWithValue("@Ma", maDatCho);
                 checkCmd.Parameters.AddWithValue("@Loai", loaiGiaoDich);
                 using var rd = await checkCmd.ExecuteReaderAsync();
@@ -112,7 +114,7 @@ namespace QL_DatVeMayBay.Services
                 VALUES
                 (@MaGD, @MaDC, @Loai, @PT, @Tien, @ND, @QR, N'Chờ thanh toán', @Sig, GETDATE(), @Han);";
 
-            using var cmd = new SqlCommand(insertSql, conn);
+            using var cmd = new SqlCommand(insertSql, conn, transaction);
             cmd.Parameters.AddWithValue("@MaGD", maGD);
             cmd.Parameters.AddWithValue("@MaDC", maDatCho);
             cmd.Parameters.AddWithValue("@Loai", loaiGiaoDich);

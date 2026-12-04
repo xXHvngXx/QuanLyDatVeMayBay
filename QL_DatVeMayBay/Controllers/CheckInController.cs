@@ -45,12 +45,12 @@ namespace QL_DatVeMayBay.Controllers
                 }
 
                 string query = isOwnerOrStaff
-                    ? @"SELECT * FROM vw_ChiTietVeVaHanhKhach
-                        WHERE MaDatCho = @PNR
+                    ? @"SELECT v.*, cb.TrangThai AS TinhTrangChuyen, cb.CongRaTau FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                        WHERE v.MaDatCho = @PNR
                           AND (@TenHK IS NULL OR UPPER(TenHanhKhach) LIKE N'%' + UPPER(@TenHK) + N'%')
                         ORDER BY HuongBay ASC, ThuTuChang ASC;"
-                    : @"SELECT * FROM vw_ChiTietVeVaHanhKhach
-                        WHERE MaDatCho = @PNR
+                    : @"SELECT v.*, cb.TrangThai AS TinhTrangChuyen, cb.CongRaTau FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                        WHERE v.MaDatCho = @PNR
                           AND UPPER(LTRIM(RTRIM(TenHanhKhach))) = UPPER(LTRIM(RTRIM(@TenHK)))
                           AND UPPER(LTRIM(RTRIM(SoGiayTo))) = UPPER(LTRIM(RTRIM(@SoGT)))
                         ORDER BY HuongBay ASC, ThuTuChang ASC;";
@@ -64,7 +64,18 @@ namespace QL_DatVeMayBay.Controllers
                 );
 
                 if (dt.Rows.Count > 0)
+                {
                     ViewBag.DanhSachVe = dt;
+                    var codes = new Dictionary<string, string>();
+                    foreach (DataRow ticket in dt.Rows)
+                    {
+                        if (ticket["TrangThaiVe"].ToString() != "Đã Check-in") continue;
+                        var doc = BuildBoardingModel(ticket);
+                        string code = await _pdfService.RegisterVerificationAsync(doc);
+                        codes[doc.MaThamChieu] = Convert.ToBase64String(_pdfService.GenerateQrPng($"{doc.BaseVerifyUrl}/Verify/{code}", 3));
+                    }
+                    ViewBag.BoardingQr = codes;
+                }
                 else
                     ViewBag.Error = "Không tìm thấy vé phù hợp với mã PNR và thông tin hành khách đã xác thực!";
             }
@@ -73,15 +84,17 @@ namespace QL_DatVeMayBay.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ConfirmCheckIn(string maVe, string maDatCho, string? tenHanhKhach, string? soGiayTo)
+        public async Task<IActionResult> ConfirmCheckIn(string maVe, string maDatCho, string? tenHanhKhach, string? soGiayTo, bool xacNhanAnToan)
         {
             try
             {
                 string pnr = maDatCho.Trim().ToUpperInvariant();
+                if (!xacNhanAnToan)
+                    throw new InvalidOperationException("Vui lòng xác nhận quy định an toàn hành lý.");
                 bool isOwnerOrStaff = await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp());
 
                 DataTable dt = DatabaseHelper.ExecuteQuery(
-                    "SELECT v.*, pdc.MaKH FROM vw_ChiTietVeVaHanhKhach v JOIN PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho WHERE v.MaVe = @MaVe AND v.MaDatCho = @PNR",
+                    "SELECT v.*, pdc.MaKH, cb.TrangThai AS TinhTrangChuyen FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay WHERE v.MaVe = @MaVe AND v.MaDatCho = @PNR",
                     CommandType.Text,
                     new SqlParameter("@MaVe", maVe),
                     new SqlParameter("@PNR", pnr));
@@ -101,6 +114,8 @@ namespace QL_DatVeMayBay.Controllers
                 }
 
                 string trangThai = row["TrangThaiVe"].ToString()!;
+                if (row["TinhTrangChuyen"].ToString() is "Đã hủy" or "Đã cất cánh" or "Đã hạ cánh" or "Đã đóng cửa" or "Đóng check-in")
+                    throw new InvalidOperationException("Chuyến bay đã đóng làm thủ tục trực tuyến.");
                 if (trangThai != "Đã xuất vé")
                     throw new Exception($"Vé đang ở trạng thái '{trangThai}', không thể thực hiện Check-in!");
 
@@ -111,10 +126,15 @@ namespace QL_DatVeMayBay.Controllers
                 if (gioConLai > 24.0)
                     throw new Exception($"Check-in trực tuyến chỉ mở trong vòng 24 giờ đến 1 giờ trước giờ bay (hiện còn {gioConLai:0.0} giờ). Vui lòng quay lại sau!");
 
-                DatabaseHelper.ExecuteNonQuery(
-                    "UPDATE VeMayBay SET TrangThai = N'Đã Check-in' WHERE MaVe = @MaVe AND TrangThai = N'Đã xuất vé'",
-                    CommandType.Text,
-                    new SqlParameter("@MaVe", maVe));
+                int updated = DatabaseHelper.ExecuteNonQuery(@"
+                    UPDATE v SET TrangThai = N'Đã Check-in', KenhCheckIn = N'ONLINE'
+                    FROM dbo.VeMayBay v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                    WHERE v.MaVe = @MaVe AND v.TrangThai = N'Đã xuất vé'
+                      AND cb.NgayGioBay BETWEEN DATEADD(MINUTE, 60, GETDATE()) AND DATEADD(HOUR, 24, GETDATE())
+                      AND cb.TrangThai NOT IN (N'Đã hủy', N'Đã cất cánh', N'Đã hạ cánh', N'Đã đóng cửa', N'Đóng check-in');",
+                    CommandType.Text, new SqlParameter("@MaVe", maVe));
+                if (updated != 1)
+                    throw new InvalidOperationException("Trạng thái vé hoặc chuyến bay vừa thay đổi. Vui lòng tra cứu lại.");
 
                 string actorType = User.GetUserType() ?? "KH";
                 string actorId = User.GetUserId() ?? row["MaKH"].ToString()!;
@@ -148,7 +168,7 @@ namespace QL_DatVeMayBay.Controllers
                 return Forbid();
 
             DataTable dt = DatabaseHelper.ExecuteQuery(
-                "SELECT * FROM vw_ChiTietVeVaHanhKhach WHERE MaVe = @MaVe;",
+                "SELECT v.*, cb.TrangThai AS TinhTrangChuyen, cb.CongRaTau FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay WHERE MaVe = @MaVe;",
                 CommandType.Text,
                 new SqlParameter("@MaVe", maVe.Trim()));
 
@@ -160,10 +180,17 @@ namespace QL_DatVeMayBay.Controllers
                 return RedirectToAction("Index", new { maDatCho = v["MaDatCho"] });
             }
 
+            var (bytes, _) = await _pdfService.GenerateAsync(BuildBoardingModel(v));
+            return File(bytes, "application/pdf", $"BoardingPass_{maVe}.pdf");
+        }
+
+        private PdfDocumentModel BuildBoardingModel(DataRow v)
+        {
+            string maVe = v["MaVe"].ToString()!;
             DateTime gioBay = Convert.ToDateTime(v["NgayGioBay"]);
             string issuer = User.IsStaff() ? $"{User.GetDisplayName()} ({User.GetUserId()})" : "Online Check-in (Khách tự làm thủ tục)";
 
-            var pdfModel = new PdfDocumentModel
+            return new PdfDocumentModel
             {
                 LoaiChungTu = "BOARDING_PASS",
                 MaThamChieu = maVe,
@@ -182,18 +209,16 @@ namespace QL_DatVeMayBay.Controllers
                     ("Chuyến bay / Hãng", $"{v["MaChuyenBay"]} — {v["HangBay"]}"),
                     ("Hành trình", $"{v["ThanhPhoDi"]} ({v["MaSanBayDi"]}) → {v["ThanhPhoDen"]} ({v["MaSanBayDen"]})"),
                     ("Giờ khởi hành", gioBay.ToString("HH:mm dd/MM/yyyy")),
-                    ("Giờ lên tàu (Boarding)", gioBay.AddMinutes(-35).ToString("HH:mm dd/MM/yyyy")),
+                    ("Giờ lên tàu (Boarding)", gioBay.AddMinutes(-30).ToString("HH:mm dd/MM/yyyy")),
+                    ("Cửa lên máy bay", v["CongRaTau"] == DBNull.Value ? "Chưa công bố" : v["CongRaTau"].ToString()!),
                     ("Số ghế / Hạng", $"{v["SoGhe"]} ({v["TenHangGhe"]})")
                 },
                 GhiChuChanTrang = new()
                 {
-                    "Vui lòng có mặt tại cửa khởi hành tối thiểu 35 phút trước giờ bay.",
+                    "Vui lòng có mặt tại cửa khởi hành tối thiểu 30 phút trước giờ bay.",
                     "Cửa khởi hành đóng trước giờ bay 15 phút. Hành khách mang theo bản gốc CCCD/Hộ chiếu khớp thông tin trên thẻ."
                 }
             };
-
-            var (bytes, _) = await _pdfService.GenerateAsync(pdfModel);
-            return File(bytes, "application/pdf", $"BoardingPass_{maVe}.pdf");
         }
     }
 }

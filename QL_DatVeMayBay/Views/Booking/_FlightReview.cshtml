@@ -1,0 +1,28 @@
+@model QL_DatVeMayBay.Models.FlightReviewOption
+@{
+    bool fromMyBookings = ViewContext.RouteData.Values["action"]?.ToString() == "MyBookings";
+}
+<form method="post" asp-controller="Booking" asp-action="SubmitReview" class="card card-body mt-3">
+    <h6 class="fw-bold">Đánh giá chuyến @Model.FlightCode (@Model.Origin → @Model.Destination)</h6>
+    <input type="hidden" name="maDatCho" value="@Model.BookingCode" />
+    <input type="hidden" name="maChuyenBay" value="@Model.FlightCode" />
+    <input type="hidden" name="fromMyBookings" value="@(fromMyBookings ? "true" : "false")" />
+    <div class="row g-2">
+        <div class="col-md-2">
+            <label class="form-label" for="stars_@Model.FlightCode">Điểm đánh giá</label>
+            <select id="stars_@Model.FlightCode" name="soSao" class="form-select" required>
+                @for (int score = 5; score >= 1; score--)
+                {
+                    <option value="@score">@score sao</option>
+                }
+            </select>
+        </div>
+        <div class="col-md">
+            <label class="form-label" for="comment_@Model.FlightCode">Nhận xét</label>
+            <input id="comment_@Model.FlightCode" name="binhLuan" maxlength="500" class="form-control" />
+        </div>
+        <div class="col-md-auto align-self-end">
+            <button type="submit" class="btn btn-outline-primary">Gửi đánh giá</button>
+        </div>
+    </div>
+</form>

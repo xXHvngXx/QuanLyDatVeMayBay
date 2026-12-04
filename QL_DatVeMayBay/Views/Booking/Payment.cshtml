@@ -1,4 +1,6 @@
-﻿@using System.Data
+﻿@using QL_DatVeMayBay.Security
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@using System.Data
 @using QL_DatVeMayBay.Services
 @{
     ViewData["Title"] = "Thanh toán Chuyển khoản Ngân hàng (VietQR)";
@@ -12,6 +14,9 @@
     string? rejectReason = ViewBag.RejectReason as string;
     decimal tongTien = ViewBag.TongThanhToan;
     bool isPendingApproval = txnStatus == "Chờ duyệt";
+    bool canChangePayment = User.IsCustomer() && txn?.LoaiGiaoDich == "VE_MAY_BAY" &&
+        txnStatus == "Chờ thanh toán" && remainingSec > 0;
+    bool demoEnabled = HostEnvironment.IsDevelopment();
 }
 
 <div class="container py-4" style="max-width: 820px;">
@@ -41,7 +46,7 @@
         <div class="card-header text-white p-4 d-flex justify-content-between align-items-center flex-wrap gap-2"
              style="background: linear-gradient(135deg, #0f172a, #1e293b);">
             <div>
-                <span class="badge bg-info text-dark mb-1">@(txn!.LoaiGiaoDich == "DICH_VU" ? "THANH TOÁN DỊCH VỤ BỔ SUNG" : "THANH TOÁN VÉ MÁY BAY")</span>
+                <span class="badge bg-info text-dark mb-1">@(txn!.LoaiGiaoDich switch { "DICH_VU" => "THANH TOÁN DỊCH VỤ BỔ SUNG", "DOI_VE" => "THANH TOÁN PHỤ PHÍ ĐỔI VÉ", _ => "THANH TOÁN VÉ MÁY BAY" })</span>
                 <h5 class="mb-0 fw-bold">MÃ ĐẶT CHỖ (PNR): <span class="text-warning">@don!["MaDatCho"]</span></h5>
                 <small class="opacity-75">Mã GD: <code>@txn.MaGiaoDich</code> • Hành trình: @don["LoaiHanhTrinh"]</small>
             </div>
@@ -81,13 +86,43 @@
                 <span class="fs-3 fw-bold text-danger">@tongTien.ToString("N0") VNĐ</span>
             </div>
 
+            @if (canChangePayment)
+            {
+                <div class="border rounded-4 p-3 mb-3">
+                    <label for="paymentVoucher" class="form-label fw-semibold">Voucher</label>
+                    <form method="post" asp-controller="Payment" asp-action="ChangeVoucher" class="d-flex gap-2">
+                        <input type="hidden" name="maDatCho" value="@txn!.MaDatCho" />
+                        <input type="hidden" name="maGiaoDich" value="@txn.MaGiaoDich" />
+                        <input id="paymentVoucher" name="maKM" maxlength="20" class="form-control"
+                               value="@(don!.GetValueOrDefault("MaKM"))" placeholder="Nhập mã. Xóa mã để gỡ voucher." />
+                        <button class="btn btn-outline-primary" type="submit">Lưu voucher</button>
+                    </form>
+                </div>
+                @if (demoEnabled)
+                {
+                    <form method="post" asp-controller="Payment" asp-action="Callback" class="border rounded-4 p-3 mb-3">
+                        <input type="hidden" name="maDatCho" value="@txn!.MaDatCho" />
+                        <input type="hidden" name="maGiaoDich" value="@txn.MaGiaoDich" />
+                        <input type="hidden" name="signature" value="@txn.Signature" />
+                        <label for="demoMethod" class="form-label fw-semibold">Thanh toán mô phỏng</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <select id="demoMethod" name="phuongThuc" class="form-select w-auto">
+                                <option value="VNPAY">VNPay</option><option value="MOMO">MoMo</option>
+                            </select>
+                            <button type="submit" name="ketQua" value="SUCCESS" class="btn btn-dark">Mô phỏng thành công</button>
+                            <button type="submit" name="ketQua" value="FAILED" class="btn btn-outline-danger">Mô phỏng thất bại</button>
+                        </div>
+                    </form>
+                }
+            }
+
             <!-- PHƯƠNG THỨC DUY NHẤT: CHUYỂN KHOẢN NGÂN HÀNG (VIETQR) -->
             <div class="border rounded-4 p-4 mb-4 bg-light">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
                     <div class="fw-bold text-primary fs-6">
                         <i class="bi bi-bank2 me-2"></i>Chuyển khoản ngân hàng (Quét mã VietQR 24/7)
                     </div>
-                    <span class="badge bg-success-subtle text-success border border-success">Mặc định duy nhất</span>
+                    <span class="badge bg-success-subtle text-success border border-success">Đối soát thủ công</span>
                 </div>
 
                 <div class="row g-3 align-items-center">
@@ -153,27 +188,6 @@
                         <a asp-controller="Booking" asp-action="Lookup" asp-route-maDatCho="@txn.MaDatCho" class="btn btn-outline-dark btn-sm rounded-pill px-3 fw-semibold">
                             <i class="bi bi-search me-1"></i>Xem trạng thái hồ sơ PNR
                         </a>
-                        <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" data-bs-toggle="collapse" data-bs-target="#reuploadProofBox">
-                            Gửi lại ảnh xác nhận khác
-                        </button>
-                    </div>
-
-                    <div class="collapse mt-3" id="reuploadProofBox">
-                        <form method="post" asp-controller="Payment" asp-action="UploadProof" enctype="multipart/form-data" class="card card-body border-primary">
-                            <input type="hidden" name="maGiaoDich" value="@txn.MaGiaoDich" />
-                            <input type="hidden" name="maDatCho" value="@txn.MaDatCho" />
-                            <input type="hidden" name="loaiGiaoDich" value="@txn.LoaiGiaoDich" />
-                            <input type="hidden" name="soTien" value="@((long)Math.Round(txn.SoTien, 0))" />
-                            <input type="hidden" name="signature" value="@txn.Signature" />
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold">Chọn ảnh xác nhận chuyển khoản mới (JPG/PNG/WEBP ≤ 5MB) *</label>
-                                <input type="file" name="proofImage" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.webp" required />
-                            </div>
-                            <div class="mb-2">
-                                <input type="text" name="ghiChu" class="form-control form-control-sm" placeholder="Ghi chú thêm (VD: Chuyển lại từ STK...)" />
-                            </div>
-                            <button type="submit" class="btn btn-primary btn-sm fw-bold">Cập nhật ảnh xác nhận</button>
-                        </form>
                     </div>
                 </div>
             }
@@ -276,18 +290,19 @@
         }
     }
 
-    const payConn = new signalR.HubConnectionBuilder().withUrl("/seatHub").withAutomaticReconnect().build();
-    payConn.on("PaymentStatusUpdated", function (d) {
-        const stEl = document.getElementById('dbTxnStatus');
-        if (stEl) stEl.textContent = d.status;
-        if (d.status === "Thành công") {
-            window.location.href = "/Booking/Lookup?maDatCho=@txn.MaDatCho";
-        } else if (d.status === "Từ chối" || d.status === "Hết hạn giữ chỗ") {
-            alert(d.message);
-            window.location.href = d.status === "Từ chối"
-                ? "/Booking/Payment?maDatCho=@txn.MaDatCho&maGD=@txn.MaGiaoDich"
-                : "/Home/Index";
-        }
-    });
-    payConn.start().then(() => payConn.invoke("JoinBookingPaymentRoom", "@txn.MaDatCho"));
+    if (window.signalR) {
+        const payConn = new signalR.HubConnectionBuilder().withUrl("/seatHub").withAutomaticReconnect().build();
+        payConn.on("PaymentStatusUpdated", function (d) {
+            if (d.maGiaoDich && d.maGiaoDich !== '@txn.MaGiaoDich') return;
+            if (!d.maGiaoDich && d.status === "Hết hạn giữ chỗ" && '@txn.LoaiGiaoDich' !== 'VE_MAY_BAY') return;
+            if (d.status === "Thành công") {
+                window.location.href = "/Booking/Lookup?maDatCho=@txn.MaDatCho";
+            } else if (d.status === "Từ chối" || d.status === "Hết hạn giữ chỗ") {
+                window.location.reload();
+            }
+        });
+        const joinPayment = () => payConn.invoke("JoinBookingPaymentRoom", "@txn.MaDatCho");
+        payConn.onreconnected(joinPayment);
+        payConn.start().then(joinPayment).catch(() => {});
+    }
 </script>

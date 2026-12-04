@@ -14,6 +14,10 @@
         <div class="col-md-2"><label class="form-label">Họ tên *</label><input name="tenNV" class="form-control form-control-sm" required /></div>
         <div class="col-md-2"><label class="form-label">Tài khoản *</label><input name="taiKhoan" class="form-control form-control-sm" required /></div>
         <div class="col-md-2"><label class="form-label">Email</label><input name="email" class="form-control form-control-sm" /></div>
+        <div class="col-md-2"><label class="form-label">Điện thoại</label><input name="sdt" maxlength="15" class="form-control form-control-sm" /></div>
+        <div class="col-md-2"><label class="form-label">Chức vụ</label><input name="chucVu" maxlength="50" class="form-control form-control-sm" /></div>
+        <div class="col-md-2"><label class="form-label">Lương (VNĐ)</label><input name="luong" type="number" min="0" max="1000000000" value="0" class="form-control form-control-sm" required /></div>
+        <div class="col-md-2"><label class="form-label">Mật khẩu mới</label><input name="matKhauMoi" type="password" minlength="6" maxlength="100" autocomplete="new-password" class="form-control form-control-sm" required /></div>
         <div class="col-md-2"><label class="form-label">Vai trò</label>
             <select name="roleID" class="form-select form-select-sm">@if (roles != null) { foreach (DataRow rl in roles.Rows) { <option value="@rl["RoleID"]">@rl["RoleID"] - @rl["TenRole"]</option> } }</select>
         </div>
@@ -42,8 +46,24 @@
                             <form method="post" action="/Admin/NhanSu/Save" class="d-flex gap-1 align-items-center flex-wrap">
                                 @Html.AntiForgeryToken()
                                 <input type="hidden" name="maNV" value="@r["MaNV"]" />
-                                <input type="hidden" name="tenNV" value="@r["TenNV"]" />
-                                <input type="hidden" name="taiKhoan" value="@r["TaiKhoan"]" />
+                                <label class="small">Họ tên
+                                    <input name="tenNV" maxlength="60" value="@r["TenNV"]" class="form-control form-control-sm" required />
+                                </label>
+                                <label class="small">Tài khoản
+                                    <input name="taiKhoan" maxlength="50" value="@r["TaiKhoan"]" class="form-control form-control-sm" required />
+                                </label>
+                                <label class="small">Email
+                                    <input name="email" type="email" maxlength="100" value="@r["Email"]" class="form-control form-control-sm" />
+                                </label>
+                                <label class="small">Điện thoại
+                                    <input name="sdt" maxlength="15" value="@r["SDT"]" class="form-control form-control-sm" />
+                                </label>
+                                <label class="small">Chức vụ
+                                    <input name="chucVu" maxlength="50" value="@r["ChucVu"]" class="form-control form-control-sm" />
+                                </label>
+                                <label class="small">Lương (VNĐ)
+                                    <input name="luong" type="number" min="0" max="1000000000" value="@Convert.ToInt64(r["Luong"])" class="form-control form-control-sm" required />
+                                </label>
                                 <select name="roleID" class="form-select form-select-sm" style="width:170px;">
                                     @if (roles != null) { foreach (DataRow rl in roles.Rows) { <option value="@rl["RoleID"]" selected="@(Convert.ToInt32(r["RoleID"]) == Convert.ToInt32(rl["RoleID"]))">@rl["TenRole"]</option> } }
                                 </select>
@@ -56,6 +76,7 @@
                         <td><span class="badge @(active?"bg-success":"bg-danger")">@(active?"Hoạt động":"Đã khóa")</span></td>
                         <td>
                             <form method="post" asp-controller="Admin" asp-action="ToggleStaff">
+                                <input type="hidden" name="returnToStaff" value="true" />
                                 @Html.AntiForgeryToken()
                                 <input type="hidden" name="maNV" value="@r["MaNV"]" />
                                 <button type="submit" class="btn btn-sm @(active?"btn-outline-danger":"btn-outline-success")">@(active?"Khóa":"Mở khóa")</button>

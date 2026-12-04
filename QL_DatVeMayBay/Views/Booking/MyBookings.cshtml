@@ -1,5 +1,6 @@
 ﻿@{
     ViewData["Title"] = "Chuyến Bay Của Tôi";
+    var reviews = ViewBag.ReviewOptions as List<QL_DatVeMayBay.Models.FlightReviewOption> ?? [];
     var bookings = ViewBag.Bookings as List<Dictionary<string, object>> ?? new();
     var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
 }
@@ -89,6 +90,11 @@
                 </div>
             </div>
         </div>
+
+        @foreach (var review in reviews.Where(r => r.BookingCode == pnr))
+        {
+            <partial name="_FlightReview" model="review" />
+        }
 
         @if (daTT)
         {

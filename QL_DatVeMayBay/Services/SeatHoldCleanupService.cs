@@ -42,12 +42,12 @@ namespace QL_DatVeMayBay.Services
             }
         }
 
-        private async Task ReleaseExpiredBookingsAsync(CancellationToken ct)
+        public async Task<int> ReleaseExpiredBookingsAsync(CancellationToken ct)
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync(ct);
 
-            var released = new List<(string MaCB, int MaGhe, string MaDatCho)>();
+            var released = new List<(string MaCB, int MaGhe, string MaDatCho, string? MaGiaoDich)>();
 
             // SP thực hiện atomic UPDATE trong transaction và trả về đúng tập ghế vừa được nhả
             using (var spCmd = new SqlCommand("sp_TuDongHuyDonGiuChoHetHan_Cursor", conn))
@@ -56,13 +56,14 @@ namespace QL_DatVeMayBay.Services
                 using var reader = await spCmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    released.Add((reader.GetString(0), reader.GetInt32(1), reader.GetString(2)));
+                    released.Add((reader.GetString(0), reader.GetInt32(1), reader.GetString(2),
+                        reader.FieldCount > 3 && !reader.IsDBNull(3) ? reader.GetString(3) : null));
                 }
             }
 
-            if (released.Count == 0) return;
+            if (released.Count == 0) return 0;
 
-            _logger.LogInformation("Đã giải phóng {Count} ghế từ các đơn hết hạn 15 phút: {PNRs}",
+            _logger.LogInformation("Đã giải phóng {Count} ghế từ các giao dịch hết hạn: {PNRs}",
                 released.Count,
                 string.Join(", ", released.Select(x => x.MaDatCho).Distinct()));
 
@@ -75,20 +76,22 @@ namespace QL_DatVeMayBay.Services
                         seatIds = group.Select(x => x.MaGhe).ToList(),
                         isOccupied = false,
                         seatState = "available",
-                        message = "Một số ghế hết hạn giữ chỗ 15 phút đã trống trở lại!"
+                        message = "Một số ghế quá hạn giữ chỗ đã trống trở lại."
                     }, ct);
             }
 
-            foreach (var pnr in released.Select(x => x.MaDatCho).Distinct())
+            foreach (var payment in released.Select(x => (x.MaDatCho, x.MaGiaoDich)).Distinct())
             {
-                await _hubContext.Clients.Group($"PAYMENT_{pnr}")
+                await _hubContext.Clients.Group($"PAYMENT_{payment.MaDatCho}")
                     .SendAsync("PaymentStatusUpdated", new
                     {
-                        maDatCho = pnr,
+                        maDatCho = payment.MaDatCho,
+                        maGiaoDich = payment.MaGiaoDich,
                         status = "Hết hạn giữ chỗ",
-                        message = "Phiên giữ chỗ 15 phút đã hết hạn."
+                        message = "Giao dịch này đã hết hạn giữ chỗ."
                     }, ct);
             }
+            return released.Count;
         }
     }
 }

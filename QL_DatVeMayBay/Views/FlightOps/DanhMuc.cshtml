@@ -1,3 +1,5 @@
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
+@using Microsoft.AspNetCore.Authorization
 @using System.Data
 @{
     Layout = "_StaffLayout";
@@ -110,6 +112,26 @@
     }
     else if (tab == "goigia")
     {
+        @if ((await Authorization.AuthorizeAsync(User, QL_DatVeMayBay.Security.AuthPolicies.QuanTri)).Succeeded)
+        {
+            <section class="card card-modern p-3 mb-3">
+                <h6 class="fw-bold">Hệ số giá theo hạng ghế</h6>
+                <div class="d-flex flex-wrap gap-3">
+                    @foreach (DataRow hang in ((DataTable)ViewBag.HangGhes).Rows)
+                    {
+                        <form method="post" action="/Admin/DanhMuc/SaveHeSoHangGhe" class="d-flex align-items-end gap-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="maHangGhe" value="@hang["MaHangGhe"]" />
+                            <label class="form-label mb-0">@hang["TenHangGhe"]
+                                <input class="form-control form-control-sm" type="number" name="heSo" min="1" max="10" step="0.01"
+                                       value="@Convert.ToDecimal(hang["HeSoGia"]).ToString(System.Globalization.CultureInfo.InvariantCulture)" required />
+                            </label>
+                            <button class="btn btn-outline-primary btn-sm" type="submit">Lưu</button>
+                        </form>
+                    }
+                </div>
+            </section>
+        }
         <div class="card card-modern p-3 table-responsive">
             <h6 class="fw-bold mb-2">Bảng So sánh Gói giá (Fare Family)</h6>
             <table class="table table-sm align-middle small">
@@ -143,7 +165,7 @@
                 @Html.AntiForgeryToken()
                 <div class="col-md-2"><label class="form-label">Mã DV</label><input name="maDV" class="form-control form-control-sm text-uppercase" required /></div>
                 <div class="col-md-3"><label class="form-label">Tên dịch vụ</label><input name="tenDV" class="form-control form-control-sm" required /></div>
-                <div class="col-md-2"><label class="form-label">Loại</label><select name="loaiDV" class="form-select form-select-sm"><option>Hành lý</option><option>Suất ăn</option><option>Chọn ghế</option><option>Phòng chờ</option><option>Ưu tiên</option></select></div>
+                <div class="col-md-2"><label class="form-label">Loại</label><select name="loaiDV" class="form-select form-select-sm"><option>Hành lý</option><option>Suất ăn</option><option>Chọn ghế</option><option>Phòng chờ</option><option>Ưu tiên</option><option>Bảo hiểm</option></select></div>
                 <div class="col-md-2"><label class="form-label">Đơn giá</label><input type="number" name="donGia" class="form-control form-control-sm" value="150000" required /></div>
                 <div class="col-md-1"><label class="form-label">Trước (h)</label><input type="number" name="gioiHanGio" class="form-control form-control-sm" value="3" /></div>
                 <div class="col-md-2 d-grid"><button class="btn btn-danger btn-sm fw-bold">Lưu DV</button></div>

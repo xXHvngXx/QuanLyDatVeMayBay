@@ -3,40 +3,59 @@
     Layout = "_StaffLayout";
     ViewData["Title"] = "Quản trị Khuyến mãi & Hiệu quả Voucher";
     var promos = ViewBag.Promos as DataTable;
+    var edit = ViewBag.Edit as DataRow;
+    string Field(string key, string fallback = "") => edit == null || edit.IsNull(key) ? fallback :
+        Convert.ToString(edit[key], System.Globalization.CultureInfo.InvariantCulture) ?? fallback;
+    string Day(string key, DateTime fallback) => (edit == null ? fallback : Convert.ToDateTime(edit[key])).ToString("yyyy-MM-dd");
+    string query = ViewBag.Query ?? "";
 }
 <div class="container-fluid my-4 px-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h4 class="fw-bold mb-0"><i class="bi bi-tags-fill text-danger me-2"></i>Quản trị Chương trình Khuyến mãi &amp; Báo cáo Hiệu quả</h4>
-        <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-outline-secondary btn-sm">← Dashboard</a>
+        <a asp-controller="Admin" asp-action="Dashboard" asp-route-tab="promos" class="btn btn-outline-secondary btn-sm">← Dashboard</a>
     </div>
 
 
     <div class="card card-modern p-3 mb-4">
-        <h6 class="fw-bold text-danger mb-3">Tạo / Cập nhật Voucher</h6>
+        <h6 class="fw-bold text-danger mb-3">@(edit == null ? "Tạo voucher" : $"Sửa voucher {edit["MaKM"]}")</h6>
         <form method="post" action="/Admin/KhuyenMai/Save" class="row g-2 small">
             @Html.AntiForgeryToken()
-            <div class="col-md-2"><label class="form-label">Mã KM *</label><input name="maKM" class="form-control form-control-sm text-uppercase" required placeholder="HE2027" /></div>
-            <div class="col-md-3"><label class="form-label">Tên chương trình *</label><input name="tenKM" class="form-control form-control-sm" required /></div>
+            <input type="hidden" name="q" value="@query" />
+            <div class="col-md-2"><label class="form-label">Mã KM *</label><input name="maKM" value="@Field("MaKM")" readonly="@(edit != null)" maxlength="20" class="form-control form-control-sm text-uppercase" required placeholder="HE2027" /></div>
+            <div class="col-md-3"><label class="form-label">Tên chương trình *</label><input name="tenKM" value="@Field("TenKM")" maxlength="120" class="form-control form-control-sm" required /></div>
             <div class="col-md-2"><label class="form-label">Loại KM</label>
-                <select name="loaiKM" class="form-select form-select-sm"><option value="PHAN_TRAM">Giảm %</option><option value="SO_TIEN_CO_DINH">Số tiền cố định</option><option value="FLASH_SALE">Flash Sale</option></select>
+                <select name="loaiKM" class="form-select form-select-sm">
+                    @foreach (var type in new[] { "PHAN_TRAM", "SO_TIEN_CO_DINH", "FLASH_SALE", "MIEN_PHI_DICH_VU" })
+                    { <option selected="@(Field("LoaiKM") == type)">@type</option> }
+                </select>
             </div>
-            <div class="col-md-1"><label class="form-label">% giảm</label><input type="number" name="phanTramGiam" value="10" class="form-control form-control-sm" /></div>
-            <div class="col-md-2"><label class="form-label">Tiền cố định (đ)</label><input type="number" name="giaTriGiam" value="0" class="form-control form-control-sm" /></div>
-            <div class="col-md-2"><label class="form-label">Giảm tối đa (đ)</label><input type="number" name="giamToiDa" value="500000" class="form-control form-control-sm" required /></div>
-            <div class="col-md-2"><label class="form-label">Đơn tối thiểu (đ)</label><input type="number" name="donHangToiThieu" value="1000000" class="form-control form-control-sm" required /></div>
-            <div class="col-md-1"><label class="form-label">Số lượt</label><input type="number" name="soLuong" value="200" class="form-control form-control-sm" required /></div>
-            <div class="col-md-1"><label class="form-label">Lượt/KH</label><input type="number" name="gioiHanMoiKhach" value="1" class="form-control form-control-sm" /></div>
-            <div class="col-md-2"><label class="form-label">Ngày bắt đầu *</label><input type="date" name="ngayBatDau" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required /></div>
-            <div class="col-md-2"><label class="form-label">Ngày kết thúc *</label><input type="date" name="ngayKetThuc" value="@DateTime.Today.AddMonths(3).ToString("yyyy-MM-dd")" class="form-control form-control-sm" required /></div>
+            <div class="col-md-1"><label class="form-label">% giảm</label><input type="number" name="phanTramGiam" value="@Field("PhanTramGiam", "10")" min="0" class="form-control form-control-sm" /></div>
+            <div class="col-md-2"><label class="form-label">Tiền cố định (đ)</label><input type="number" name="giaTriGiam" value="@Field("GiaTriGiam", "0")" min="0" class="form-control form-control-sm" /></div>
+            <div class="col-md-2"><label class="form-label">Giảm tối đa (đ)</label><input type="number" name="giamToiDa" value="@Field("GiamToiDa", "500000")" min="0" class="form-control form-control-sm" required /></div>
+            <div class="col-md-2"><label class="form-label">Đơn tối thiểu (đ)</label><input type="number" name="donHangToiThieu" value="@Field("DonHangToiThieu", "1000000")" min="0" class="form-control form-control-sm" required /></div>
+            <div class="col-md-1"><label class="form-label">Số lượt</label><input type="number" name="soLuong" value="@Field("SoLuong", "200")" min="0" class="form-control form-control-sm" required /></div>
+            <div class="col-md-1"><label class="form-label">Lượt/KH</label><input type="number" name="gioiHanMoiKhach" value="@Field("GioiHanMoiKhach", "1")" min="0" class="form-control form-control-sm" /></div>
+            <div class="col-md-2"><label class="form-label">Ngày bắt đầu *</label><input type="date" name="ngayBatDau" value="@Day("NgayBatDau", DateTime.Today)" class="form-control form-control-sm" required /></div>
+            <div class="col-md-2"><label class="form-label">Ngày kết thúc *</label><input type="date" name="ngayKetThuc" value="@Day("NgayKetThuc", DateTime.Today.AddMonths(3))" class="form-control form-control-sm" required /></div>
             <div class="col-md-2"><label class="form-label">Đối tượng</label>
-                <select name="doiTuong" class="form-select form-select-sm"><option>Tất cả</option><option>Thành viên mới</option><option>Sinh viên</option><option>Doanh nghiệp</option><option>Hạng Vàng trở lên</option></select>
+                <select name="doiTuong" class="form-select form-select-sm">
+                    @foreach (var audience in new[] { "Tất cả", "Thành viên mới", "Sinh viên", "Doanh nghiệp", "Hạng Vàng trở lên" })
+                    { <option selected="@(Field("DoiTuong") == audience)">@audience</option> }
+                </select>
             </div>
-            <div class="col-md-2"><label class="form-label">Tuyến áp dụng</label><input name="apDungChoTuyen" class="form-control form-control-sm" placeholder="VD: SGN-HAN,HAN-SGN" /></div>
-            <div class="col-md-10"><input name="moTa" class="form-control form-control-sm" placeholder="Mô tả điều kiện hiển thị cho khách..." /></div>
+            <div class="col-md-2"><label class="form-label">Tuyến áp dụng</label><input name="apDungChoTuyen" value="@Field("ApDungChoTuyen")" class="form-control form-control-sm" placeholder="VD: SGN-HAN,HAN-SGN" /></div>
+            <div class="col-md-2"><label class="form-label">Hãng áp dụng</label>
+                <input name="apDungChoHang" value="@Field("ApDungChoHang")" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-8"><input name="moTa" value="@Field("MoTa")" class="form-control form-control-sm" placeholder="Mô tả điều kiện hiển thị cho khách..." /></div>
             <div class="col-md-2 d-grid"><button type="submit" class="btn btn-danger btn-sm fw-bold">Lưu Voucher</button></div>
         </form>
     </div>
 
+    <form method="get" class="d-flex gap-2 mb-3">
+        <input name="q" value="@query" aria-label="Tìm ưu đãi" class="form-control w-auto" placeholder="Mã hoặc tên ưu đãi" />
+        <button type="submit" class="btn btn-outline-primary">Lọc</button>
+    </form>
     <div class="card card-modern p-3 table-responsive">
         <table class="table table-sm table-hover align-middle small">
             <thead class="table-light">
@@ -60,10 +79,17 @@
                             <td class="text-danger fw-semibold">@Convert.ToDecimal(p["TongTienDaGiam"]).ToString("N0")đ</td>
                             <td class="text-success fw-bold">@Convert.ToDecimal(p["DoanhThuPhatSinh"]).ToString("N0")đ</td>
                             <td>
-                                <form method="post" action="/Admin/KhuyenMai/Toggle">
+                                <a asp-action="AdminIndex" asp-route-sua="@p["MaKM"]" asp-route-q="@query" class="btn btn-sm btn-outline-primary">Sửa</a>
+                                <form method="post" action="/Admin/KhuyenMai/Toggle" class="d-inline">
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="q" value="@query" />
                                     <input type="hidden" name="maKM" value="@p["MaKM"]" />
                                     <button type="submit" class="btn btn-sm @(active ? "btn-success" : "btn-outline-secondary")">@(active ? "Đang bật" : "Tạm dừng")</button>
+                                </form>
+                                <form method="post" action="/Admin/KhuyenMai/Delete" class="d-inline" onsubmit="return confirm('Xóa mã ưu đãi chưa sử dụng?')">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="maKM" value="@p["MaKM"]" /><input type="hidden" name="q" value="@query" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Xóa</button>
                                 </form>
                             </td>
                         </tr>

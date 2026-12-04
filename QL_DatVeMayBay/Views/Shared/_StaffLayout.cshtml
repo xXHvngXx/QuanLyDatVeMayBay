@@ -48,6 +48,11 @@
                             <i class="bi bi-chat-dots me-2"></i>Hộp thư Chat khách hàng
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link text-white @(path.StartsWith("/admin/khieunai") ? "active bg-danger" : "")" href="/Admin/KhieuNai">
+                            <i class="bi bi-inbox me-2"></i>Khiếu nại khách hàng
+                        </a>
+                    </li>
                 }
 
                 @if (User.HasStaffRole(2))
@@ -69,7 +74,7 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/revenuereport")?"active bg-danger":"")" asp-controller="Admin" asp-action="RevenueReport">
+                        <a class="nav-link text-white @(path.StartsWith("/admin/revenuereport")?"active bg-danger":"")" href="/Admin/RevenueReport">
                             <i class="bi bi-graph-up-arrow me-2"></i>Báo cáo doanh thu
                         </a>
                     </li>

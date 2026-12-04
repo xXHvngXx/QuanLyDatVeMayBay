@@ -1,3 +1,4 @@
+@using QL_DatVeMayBay.Security
 @using System.Data
 @{
     Layout = "_StaffLayout";
@@ -113,8 +114,27 @@
                                 <td>@r["TenNVBan"]</td>
                                 <td>@Convert.ToDecimal(r["TongTienSauGiam"]).ToString("N0")đ</td>
                                 <td class="text-nowrap">
+                                    @if (r["TrangThai"].ToString() == "Đã thanh toán")
+                                    {
                                     <a href="/Admin/BanVeQuay/ReceiptPdf?maDatCho=@r["MaDatCho"]" class="btn btn-sm btn-outline-success py-0">Phiếu thu</a>
                                     <a asp-controller="Booking" asp-action="ExportETicketPdf" asp-route-maDatCho="@r["MaDatCho"]" class="btn btn-sm btn-outline-danger py-0">E-Ticket</a>
+                                    }
+                                    else if (r["TrangThai"].ToString() == "Chờ thanh toán" &&
+                                        (User.HasStaffRole(1) || Equals(r["MaNV_TaoDon"], User.GetUserId())))
+                                    {
+                                        <form method="post" action="/Admin/BanVeQuay/Finish" class="d-flex flex-wrap gap-1">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maDatCho" value="@r["MaDatCho"]" />
+                                            <label class="visually-hidden" for="method_@r["MaDatCho"]">Phương thức thu</label>
+                                            <select name="phuongThuc" id="method_@r["MaDatCho"]" class="form-select form-select-sm w-auto">
+                                                <option value="Tiền mặt">Tiền mặt</option><option value="Thẻ ATM nội địa">POS</option>
+                                                <option value="VietQR">VietQR</option>
+                                            </select>
+                                            <button type="submit" name="thuTien" value="true" class="btn btn-sm btn-success">Thu tiền</button>
+                                            <button type="submit" name="thuTien" value="false" class="btn btn-sm btn-outline-danger">Hủy giữ chỗ</button>
+                                        </form>
+                                    }
+                                    else { <span class="text-muted">@r["TrangThai"]</span> }
                                 </td>
                             </tr>
                         }

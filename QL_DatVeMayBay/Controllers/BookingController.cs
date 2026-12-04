@@ -20,6 +20,7 @@ namespace QL_DatVeMayBay.Controllers
         private readonly IPdfDocumentService _pdfService;
         private readonly ITimelineService _timelineService;
         private readonly IAuditService _audit;
+        private readonly IPromotionLoyaltyService _promotions;
 
         public BookingController(
             IConfiguration config,
@@ -31,7 +32,7 @@ namespace QL_DatVeMayBay.Controllers
             IRefundService refundService,
             IPdfDocumentService pdfService,
             ITimelineService timelineService,
-            IAuditService audit)
+            IAuditService audit, IPromotionLoyaltyService promotions)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _bookingService = bookingService;
@@ -43,6 +44,7 @@ namespace QL_DatVeMayBay.Controllers
             _pdfService = pdfService;
             _timelineService = timelineService;
             _audit = audit;
+            _promotions = promotions;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -183,13 +185,18 @@ namespace QL_DatVeMayBay.Controllers
 
             var draft = System.Text.Json.JsonSerializer.Deserialize<BookingDraftModel>(json)!;
             var loaded = await _bookingService.LoadItineraryLegsAsync(draft.MaChuyenBayDi, draft.HangGheDi, draft.MaChuyenBayDi2, draft.MaChuyenBayVe, draft.HangGheVe, draft.MaChuyenBayVe2);
+            if (loaded.Legs.Count == 0)
+            {
+                TempData["Error"] = "Không còn tìm thấy hành trình đã chọn.";
+                return RedirectToAction("Index", "Home");
+            }
             foreach (var leg in loaded.Legs)
             {
                 leg["Seats"] = await _seatService.GetSeatsForFlightAsync(leg["MaChuyenBay"].ToString()!);
             }
 
             var allServices = await _bookingService.GetAddonServicesAsync();
-            var baggageAndTransit = allServices.Where(s => s["LoaiDV"].ToString() is "Hành lý" or "Ưu tiên" or "Phòng chờ").ToList();
+            var baggageAndTransit = allServices.Where(s => s["LoaiDV"].ToString() is "Hành lý" or "Ưu tiên" or "Phòng chờ" or "Bảo hiểm").ToList();
             var meals = allServices.Where(s => s["LoaiDV"].ToString() == "Suất ăn").ToList();
 
             ViewBag.Draft = draft;
@@ -204,6 +211,21 @@ namespace QL_DatVeMayBay.Controllers
         }
 
         [Authorize(Policy = AuthPolicies.KhachHang)]
+        [HttpGet]
+        public async Task<IActionResult> PreviewVoucher(string? maKM, long tienVe)
+        {
+            if (string.IsNullOrWhiteSpace(maKM) || maKM.Length > 20 || tienVe < 0)
+                return BadRequest();
+            Response.Headers.CacheControl = "no-store";
+
+            var choices = await _promotions.EvaluateVouchersForOrderAsync(User.GetUserId(), tienVe, null, null);
+            var voucher = choices.FirstOrDefault(v => string.Equals(v.MaKM, maKM.Trim(), StringComparison.OrdinalIgnoreCase));
+            return voucher == null
+                ? Json(new { eligible = false, message = "Mã voucher không hợp lệ hoặc đã hết hạn." })
+                : Json(new { eligible = voucher.HopLe, message = voucher.LyDo, discount = voucher.UocTinhGiam });
+        }
+
+        [Authorize(Policy = AuthPolicies.KhachHang)]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ConfirmServicesAndHold(
@@ -211,7 +233,8 @@ namespace QL_DatVeMayBay.Controllers
             List<int>? gheDi2Ids,
             List<int>? gheVeIds,
             List<int>? gheVe2Ids,
-            List<string>? selectedServiceIds)
+            List<string>? selectedServiceIds,
+            string? confirmedTotal, string? appliedVoucher, List<string>? selectedTicketServices)
         {
             string? json = HttpContext.Session.GetString("BookingDraft");
             if (string.IsNullOrWhiteSpace(json))
@@ -222,6 +245,16 @@ namespace QL_DatVeMayBay.Controllers
 
             var draft = System.Text.Json.JsonSerializer.Deserialize<BookingDraftModel>(json)!;
             int seatedCount = draft.NguoiLon + draft.TreEm;
+            var selectedDi = new HashSet<int>(gheDiIds ?? []);
+            var selectedDi2 = new HashSet<int>(gheDi2Ids ?? []);
+            var selectedVe = new HashSet<int>(gheVeIds ?? []);
+            var selectedVe2 = new HashSet<int>(gheVe2Ids ?? []);
+            if (!decimal.TryParse(confirmedTotal, System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out decimal expectedAmount))
+            {
+                TempData["Error"] = "Vui lòng kiểm tra và xác nhận lại tổng tiền.";
+                return RedirectToAction("SelectServices");
+            }
 
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
@@ -243,12 +276,34 @@ namespace QL_DatVeMayBay.Controllers
                 return RedirectToAction("SelectServices");
             }
 
+            var ticketServices = new List<TicketServiceSelection>();
+            foreach (string token in selectedTicketServices ?? [])
+            {
+                var parts = token.Split(':', 3);
+                if (parts.Length != 3 || !int.TryParse(parts[0], out int index) ||
+                    parts[1].Length is < 1 or > 20 || parts[2].Length is < 1 or > 15 || ticketServices.Count >= 300)
+                {
+                    TempData["Error"] = "Danh sách dịch vụ đã chọn không hợp lệ.";
+                    return RedirectToAction(nameof(SelectServices));
+                }
+                ticketServices.Add(new TicketServiceSelection(index, parts[1], parts[2]));
+            }
+
+            draft.MaKM = string.IsNullOrWhiteSpace(appliedVoucher) ? null : appliedVoucher.Trim().ToUpperInvariant();
+            if (draft.MaKM?.Length > 20)
+            {
+                TempData["Error"] = "Mã voucher không hợp lệ.";
+                return RedirectToAction("SelectServices");
+            }
+            HttpContext.Session.SetString("BookingDraft", System.Text.Json.JsonSerializer.Serialize(draft));
             var res = await _bookingService.ExecuteUnifiedHoldAsync(
                 User.GetUserId()!,
                 draft.MaChuyenBayDi, draft.MaChuyenBayDi2, draft.MaChuyenBayVe, draft.MaChuyenBayVe2,
                 gheDiIds, gheDi2Ids, gheVeIds, gheVe2Ids,
                 draft.Passengers, draft.NguoiLienHe, draft.SdtLienHe, draft.EmailLienHe,
-                selectedServiceIds, draft.MaKM);
+                selectedServiceIds, appliedVoucher, hangDi: draft.HangGheDi, hangVe: draft.HangGheVe,
+                confirmedTotal: expectedAmount, selectedSeatsDi: selectedDi, selectedSeatsDi2: selectedDi2,
+                selectedSeatsVe: selectedVe, selectedSeatsVe2: selectedVe2, ticketServices: ticketServices);
 
             if (!res.Success)
             {
@@ -474,6 +529,11 @@ namespace QL_DatVeMayBay.Controllers
                 ? Math.Max(600, (int)(txn.HanThanhToan - DateTime.Now).TotalSeconds)
                 : Math.Max(0, (int)(txn.HanThanhToan - DateTime.Now).TotalSeconds);
 
+            if (curTxnStatus is not ("Chờ thanh toán" or "Chờ duyệt") || (!curTxnStatus.Equals("Chờ duyệt") && remainingSec == 0))
+            {
+                TempData["Info"] = curTxnStatus == "Chờ thanh toán" ? "Giao dịch đã hết thời gian thanh toán." : $"Giao dịch hiện {curTxnStatus.ToLowerInvariant()}.";
+                return RedirectToAction(nameof(Lookup), new { maDatCho = pnr });
+            }
             ViewBag.DonDi = don;
             ViewBag.Txn = txn;
             ViewBag.RemainingSeconds = remainingSec;
@@ -508,6 +568,7 @@ namespace QL_DatVeMayBay.Controllers
             }
 
             ViewBag.Bookings = list;
+            ViewBag.ReviewOptions = await LoadReviewOptionsAsync(conn, maKH, null);
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();
             return View();
         }
@@ -558,7 +619,8 @@ namespace QL_DatVeMayBay.Controllers
             }
 
             string maGD = $"ADDON_{maDatCho}_{DateTime.Now:yyyyMMddHHmmss}_{Random.Shared.Next(100, 999)}";
-            decimal totalAddon = await _bookingService.InsertAddonServicesAsync(conn, maDatCho, serviceIds, "Chờ thanh toán", maGD);
+            using var addonTransaction = conn.BeginTransaction();
+            decimal totalAddon = await _bookingService.InsertAddonServicesAsync(conn, maDatCho, serviceIds, "Chờ thanh toán", maGD, addonTransaction);
             if (totalAddon <= 0)
             {
                 TempData["Error"] = "Không tính được chi phí dịch vụ hợp lệ.";
@@ -569,7 +631,8 @@ namespace QL_DatVeMayBay.Controllers
             if (earliestFlight.HasValue && hanAddon > earliestFlight.Value.AddHours(-1))
                 hanAddon = earliestFlight.Value.AddHours(-1);
 
-            await _paymentGateway.CreateOrGetTransactionAsync(conn, maDatCho, "DICH_VU", "VietQR", totalAddon, hanAddon, maGD);
+            await _paymentGateway.CreateOrGetTransactionAsync(conn, maDatCho, "DICH_VU", "VietQR", totalAddon, hanAddon, maGD, addonTransaction);
+            addonTransaction.Commit();
             TempData["Info"] = $"Đã tạo giao dịch thanh toán dịch vụ bổ sung {totalAddon:N0} VNĐ. Vui lòng quét VietQR để hoàn tất!";
             return RedirectToAction("Payment", new { maDatCho, maGD });
         }
@@ -591,13 +654,14 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize]
         [HttpGet]
-        public async Task<IActionResult> Invoice(string maDatCho)
+        public async Task<IActionResult> Invoice(string maDatCho, bool pdf = false)
         {
             if (string.IsNullOrWhiteSpace(maDatCho)) return NotFound();
             if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp())) return Forbid();
 
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
+            if (pdf) return await LoadInvoiceViewDataAsync(conn, maDatCho, pdf: true);
             bool alreadyIssued = false;
             string savedLoai = "Cá nhân";
             string? savedTen = null, savedMst = null, savedDiaChi = null, savedEmail = null;
@@ -614,7 +678,7 @@ namespace QL_DatVeMayBay.Controllers
                 if (!rd.IsDBNull(5)) savedEmail = rd.GetString(5);
             }
 
-            if (alreadyIssued) return LoadInvoiceViewData(conn, maDatCho);
+            if (alreadyIssued) return await LoadInvoiceViewDataAsync(conn, maDatCho);
             return await BuildInvoiceViewAsync(maDatCho, savedLoai, savedTen, savedMst, savedDiaChi, savedEmail);
         }
 
@@ -702,7 +766,7 @@ namespace QL_DatVeMayBay.Controllers
 
         [Authorize]
         [HttpGet]
-        public async Task<IActionResult> ItineraryForm(string maDatCho)
+        public async Task<IActionResult> ItineraryForm(string maDatCho, bool pdf = false)
         {
             if (string.IsNullOrWhiteSpace(maDatCho)) return NotFound();
             if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp())) return Forbid();
@@ -740,19 +804,35 @@ namespace QL_DatVeMayBay.Controllers
 
             var dtDV = new DataTable();
             using (var daDV = new SqlDataAdapter(@"
-                SELECT dv.TenDV, dv.LoaiDV, ct.SoLuong, ct.ThanhTien, ct.TrangThaiThanhToan
-                FROM ChiTietDichVuDatVe ct JOIN DichVuBoSung dv ON ct.MaDV = dv.MaDV WHERE ct.MaDatCho = @Ma;", conn))
+                SELECT dv.TenDV, dv.LoaiDV, ct.SoLuong, ct.ThanhTien, ct.TrangThaiThanhToan, v.TenHanhKhach, v.MaChuyenBay
+                FROM ChiTietDichVuDatVe ct JOIN DichVuBoSung dv ON ct.MaDV = dv.MaDV
+                LEFT JOIN dbo.VeMayBay v ON v.MaVe = ct.MaVe WHERE ct.MaDatCho = @Ma;", conn))
             {
                 daDV.SelectCommand.Parameters.AddWithValue("@Ma", pnr);
                 daDV.Fill(dtDV);
             }
             ViewBag.DanhSachDichVu = dtDV;
+            if (pdf)
+            {
+                var row = dtDon.Rows[0];
+                var model = Document("PNR_ITINERARY", pnr, "BM1 · Phiếu xác nhận đặt chỗ và lịch trình bay");
+                model.NguoiNhan = row["NguoiLienHe"].ToString();
+                model.ThongTinChung = [("Mã đặt chỗ", pnr), ("Trạng thái", Text(row, "TrangThaiDonHang")),
+                    ("Vé sau giảm", Money(row, "TongTienSauGiam"))];
+                model.TableHeaders = ["Mã vé", "Hành khách", "Chuyến / tuyến", "Giờ bay", "Ghế", "Trạng thái"];
+                model.TableRows = dtVe.AsEnumerable().Select(v => new List<string> {
+                    Text(v,"MaVe"), Text(v,"TenHanhKhach"), $"{v["MaChuyenBay"]} · {v["MaSanBayDi"]} → {v["MaSanBayDen"]}",
+                    Date(v,"NgayGioBay"), Text(v,"SoGhe"), Text(v,"TrangThaiVe") }).ToList();
+                foreach (DataRow d in dtDV.Rows)
+                    model.GhiChuChanTrang.Add($"{d["TenDV"]} · {(d.IsNull("TenHanhKhach") ? "Cả đơn" : d["TenHanhKhach"])} · {d["MaChuyenBay"]} · {Money(d,"ThanhTien")} · {d["TrangThaiThanhToan"]}");
+                return await DownloadDocumentAsync(model, "BM1");
+            }
             return View("ItineraryForm");
         }
 
         [Authorize]
         [HttpGet]
-        public async Task<IActionResult> CancellationForm(string? maVe, int? maYeuCau)
+        public async Task<IActionResult> CancellationForm(string? maVe, int? maYeuCau, bool pdf = false)
         {
             if (string.IsNullOrWhiteSpace(maVe) && !maYeuCau.HasValue) return NotFound();
             if (!string.IsNullOrWhiteSpace(maVe) && !await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp())) return Forbid();
@@ -765,16 +845,17 @@ namespace QL_DatVeMayBay.Controllers
                        yc.MaYeuCau, yc.MaVe, yc.LoaiYeuCau, yc.NgayYeuCau, yc.LyDo,
                        yc.PhanTramHoan, yc.SoTienGoc, yc.PhiPhat, yc.SoTienHoan,
                        yc.TrangThai AS TrangThaiYeuCau, yc.NgayXuLy, yc.GhiChu,
-                       yc.MaNVXuLy, ISNULL(nv.TenNV + N' (' + yc.MaNVXuLy + N')', N'Đang chờ CSKH tiếp nhận') AS TenNVXuLy,
+                       yc.MaGiaoDichThuThem, yc.MaNVXuLy, ISNULL(nv.TenNV + N' (' + yc.MaNVXuLy + N')', N'Đang chờ CSKH tiếp nhận') AS TenNVXuLy,
                        v.MaDatCho, v.TenHanhKhach, v.SoGiayTo, v.LoaiGiayTo,
                        v.MaChuyenBay, v.NgayGioBay, v.MaSanBayDi, v.MaSanBayDen, v.ThanhPhoDi, v.ThanhPhoDen,
                        ISNULL(v.SoGhe, '---') AS SoGhe, v.TenHangGhe,
-                       DATEDIFF(HOUR, yc.NgayYeuCau, v.NgayGioBay) AS GioTruocBay,
-                       ISNULL(hd.PhuongThuc, N'VietQR / Thanh toán trực tuyến') AS PhuongThucHoan
+                       DATEDIFF(SECOND, yc.NgayYeuCau, v.NgayGioBay) / 3600.0 AS GioTruocBay,
+                       ISNULL(h.PhuongThucHoan, N'Chưa ghi nhận') AS PhuongThucHoan, h.TrangThai AS TrangThaiChi, h.NgayChi
                 FROM YeuCauHuyDoiVe yc
                 JOIN vw_ChiTietVeVaHanhKhach v ON yc.MaVe = v.MaVe
                 LEFT JOIN NhanVien nv ON yc.MaNVXuLy = nv.MaNV
-                LEFT JOIN HoaDon hd ON v.MaDatCho = hd.MaDatCho
+                 OUTER APPLY (SELECT TOP (1) ht.PhuongThucHoan, ht.TrangThai, ht.NgayChi FROM dbo.HoanTien ht
+                     WHERE ht.MaYeuCau=yc.MaYeuCau ORDER BY ht.MaHoanTien DESC) h
                 WHERE yc.LoaiYeuCau = N'Hủy vé'
                   AND ((@MaYC IS NOT NULL AND yc.MaYeuCau = @MaYC)
                        OR (@MaVe IS NOT NULL AND yc.MaVe = @MaVe))
@@ -793,14 +874,27 @@ namespace QL_DatVeMayBay.Controllers
                 return RedirectToAction("Lookup");
             }
 
-            ViewBag.PhieuHuy = dt.Rows[0];
+            var refund = dt.Rows[0];
+            if (pdf)
+            {
+                var model = Document("PHIEU_HUY_VE", Text(refund,"MaYeuCau"), "BM4 · Phiếu yêu cầu hủy vé và hoàn tiền");
+                model.NguoiNhan = Text(refund,"TenHanhKhach");
+                model.ThongTinChung = [("Mã đặt chỗ / vé", $"{refund["MaDatCho"]} / {refund["MaVe"]}"),
+                    ("Chuyến và giờ bay", $"{refund["MaChuyenBay"]} · {Date(refund,"NgayGioBay")}"),
+                    ("Trạng thái yêu cầu", Text(refund,"TrangThaiYeuCau")), ("Giá gốc", Money(refund,"SoTienGoc")),
+                    ("Phí hủy", Money(refund,"PhiPhat")), ("Tỷ lệ hoàn", $"{refund["PhanTramHoan"]}%"),
+                    ("Số tiền hoàn", Money(refund,"SoTienHoan")), ("Trạng thái chi", Text(refund,"TrangThaiChi")),
+                    ("Ngày chi", Date(refund,"NgayChi")), ("Nhân viên", Text(refund,"TenNVXuLy")), ("Lý do", Text(refund,"LyDo"))];
+                return await DownloadDocumentAsync(model, "BM4");
+            }
+            ViewBag.PhieuHuy = refund;
             ViewBag.Timeline = await _timelineService.GetAsync("HUY_DOI_VE", dt.Rows[0]["MaYeuCau"].ToString()!, chiCongKhai: !User.IsStaff());
             return View("CancellationForm");
         }
 
         [Authorize]
         [HttpGet]
-        public async Task<IActionResult> ExchangeForm(string? maVeCu, int? maYeuCau)
+        public async Task<IActionResult> ExchangeForm(string? maVeCu, int? maYeuCau, bool pdf = false)
         {
             if (string.IsNullOrWhiteSpace(maVeCu) && !maYeuCau.HasValue) return NotFound();
             if (!string.IsNullOrWhiteSpace(maVeCu) && !await _bookingService.CanAccessTicketAsync(User, maVeCu, ClientIp())) return Forbid();
@@ -811,8 +905,8 @@ namespace QL_DatVeMayBay.Controllers
             const string sql = @"
                 SELECT TOP 1
                        yc.MaYeuCau, yc.MaVe AS MaVeCu, yc.LoaiYeuCau, yc.NgayYeuCau, yc.NgayXuLy, yc.LyDo,
-                       yc.SoTienGoc AS GiaVeCu, yc.PhiPhat AS TongThuThem, yc.PhiChenhLech, yc.TrangThai AS TrangThaiYeuCau,
-                       yc.MaNVXuLy, ISNULL(nv.TenNV + N' (' + yc.MaNVXuLy + N')', N'Đang chờ CSKH tiếp nhận') AS TenNVXuLy,
+                       COALESCE(NULLIF(yc.SoTienGoc, 0), vOld.GiaVe) AS GiaVeCu, yc.PhiPhat AS TongThuThem, yc.PhiChenhLech, yc.TrangThai AS TrangThaiYeuCau,
+                       yc.MaGiaoDichThuThem, yc.MaNVXuLy, ISNULL(nv.TenNV + N' (' + yc.MaNVXuLy + N')', N'Đang chờ CSKH tiếp nhận') AS TenNVXuLy,
                        vOld.MaDatCho, vOld.TenHanhKhach, vOld.MaChuyenBay AS MaCBCu, vOld.NgayGioBay AS GioBayCu,
                        vOld.MaSanBayDi AS SanBayDiCu, vOld.MaSanBayDen AS SanBayDenCu,
                        ISNULL(vOld.SoGhe, '---') AS SoGheCu,
@@ -820,8 +914,8 @@ namespace QL_DatVeMayBay.Controllers
                        cbNew.NgayGioBay AS GioBayMoi,
                        tbNew.MaSanBayDi AS SanBayDiMoi, tbNew.MaSanBayDen AS SanBayDenMoi,
                        ISNULL(gNew.SoGhe, '---') AS SoGheMoi,
-                       ISNULL(vNew.MaVe, yc.MaVe + '-RE') AS MaVeMoi,
-                       ISNULL(vNew.GiaVe, yc.SoTienGoc + yc.PhiChenhLech) AS GiaVeMoi,
+                       COALESCE(yc.MaVeMoi, vNew.MaVe) AS MaVeMoi,
+                       COALESCE(vNew.GiaVe, yc.GiaVeMoi, COALESCE(NULLIF(yc.SoTienGoc, 0), vOld.GiaVe) + yc.PhiChenhLech) AS GiaVeMoi,
                        kh.Email AS EmailKhach
                 FROM YeuCauHuyDoiVe yc
                 JOIN vw_ChiTietVeVaHanhKhach vOld ON yc.MaVe = vOld.MaVe
@@ -834,7 +928,9 @@ namespace QL_DatVeMayBay.Controllers
                 OUTER APPLY (
                     SELECT TOP 1 vn.MaVe, vn.GiaVe
                     FROM VeMayBay vn
-                    WHERE vn.MaDatCho = vOld.MaDatCho AND vn.MaChuyenBay = yc.MaChuyenBayMoi AND vn.MaGhe = yc.MaGheMoi AND vn.MaVe <> yc.MaVe
+                    WHERE yc.TrangThai = N'Đã hoàn tất' AND (
+                        vn.MaVe = yc.MaVeMoi OR (yc.MaVeMoi IS NULL AND vn.MaDatCho = vOld.MaDatCho
+                        AND vn.MaChuyenBay = yc.MaChuyenBayMoi AND vn.MaGhe = yc.MaGheMoi AND vn.MaVe <> yc.MaVe))
                     ORDER BY vn.MaVe DESC
                 ) vNew
                 WHERE yc.LoaiYeuCau = N'Đổi vé'
@@ -855,7 +951,25 @@ namespace QL_DatVeMayBay.Controllers
                 return RedirectToAction("Lookup");
             }
 
-            ViewBag.PhieuDoi = dt.Rows[0];
+            var change = dt.Rows[0];
+            if (pdf)
+            {
+                bool issued = Text(change,"TrangThaiYeuCau") == "Đã hoàn tất";
+                var model = Document("PHIEU_DOI_VE", Text(change,"MaYeuCau"), "BM5 · Phiếu yêu cầu đổi vé");
+                model.NguoiNhan = Text(change,"TenHanhKhach");
+                model.ThongTinChung = [("Mã đặt chỗ", Text(change,"MaDatCho")), ("Trạng thái", Text(change,"TrangThaiYeuCau")),
+                    ("Chênh lệch giá", Money(change,"PhiChenhLech")), ("Phí đổi", Money(change,"TongThuThem")),
+                    ("Tổng thu thêm", $"{Convert.ToDecimal(change["PhiChenhLech"]) + Convert.ToDecimal(change["TongThuThem"]):N0} VNĐ"),
+                    ("Mã vé cũ", Text(change,"MaVeCu")), ("Mã vé mới", Text(change,"MaVeMoi"))];
+                model.TableHeaders = ["Vé", "Mã vé", "Chuyến", "Giờ bay", "Ghế", "Giá"];
+                model.TableRows = [
+                    ["Cũ",Text(change,"MaVeCu"),Text(change,"MaCBCu"),Date(change,"GioBayCu"),Text(change,"SoGheCu"),Money(change,"GiaVeCu")],
+                    [issued ? "Mới" : "Dự kiến",Text(change,"MaVeMoi"),Text(change,"MaCBMoi"),Date(change,"GioBayMoi"),
+                        Text(change,"SoGheMoi"),Money(change,"GiaVeMoi")]
+                ];
+                return await DownloadDocumentAsync(model, "BM5");
+            }
+            ViewBag.PhieuDoi = change;
             ViewBag.Timeline = await _timelineService.GetAsync("HUY_DOI_VE", dt.Rows[0]["MaYeuCau"].ToString()!, chiCongKhai: !User.IsStaff());
             return View("ExchangeForm");
         }
@@ -931,7 +1045,7 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.CanMutate = isOwnerOrStaff;
 
             var dtVe = new DataTable();
-            using (var daVe = new SqlDataAdapter("SELECT * FROM vw_ChiTietVeVaHanhKhach WHERE MaDatCho = @Ma ORDER BY HuongBay, ThuTuChang", conn))
+            using (var daVe = new SqlDataAdapter("SELECT v.*, cb.MaTuyenBay AS TuyenCuaVe, cb.TrangThai AS TinhTrangChuyen FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay WHERE v.MaDatCho = @Ma ORDER BY v.HuongBay, v.ThuTuChang", conn))
             {
                 daVe.SelectCommand.Parameters.AddWithValue("@Ma", pnr);
                 daVe.Fill(dtVe);
@@ -949,13 +1063,43 @@ namespace QL_DatVeMayBay.Controllers
                 if (dtRef.Rows.Count > 0) refundMap[maVe] = dtRef.Rows[0];
             }
             ViewBag.RefundPreview = refundMap;
+            if (isOwnerOrStaff)
+            {
+                var requests = new DataTable();
+                using var adapter = new SqlDataAdapter("""
+                    SELECT y.MaYeuCau, y.MaVe, y.TrangThai, y.MaGiaoDichThuThem
+                    FROM dbo.YeuCauHuyDoiVe y JOIN dbo.VeMayBay v ON v.MaVe = y.MaVe
+                    WHERE v.MaDatCho = @PNR AND y.LoaiYeuCau = N'Đổi vé'
+                      AND y.TrangThai NOT IN (N'Đã hoàn tất',N'Bị từ chối',N'Khách đã hủy yêu cầu')
+                    ORDER BY y.MaYeuCau DESC;
+                    """, conn);
+                adapter.SelectCommand.Parameters.AddWithValue("@PNR", pnr);
+                adapter.Fill(requests);
+                ViewBag.PendingExchanges = requests;
+            }
 
             var dtCB = new DataTable();
-            using (var daCB = new SqlDataAdapter("SELECT TOP 80 * FROM vw_DanhSachChuyenBayChiTiet WHERE TrangThaiChuyenBay = N'Đang mở bán' AND SoGheTrong > 0 AND NgayGioBay > DATEADD(MINUTE, 60, GETDATE()) ORDER BY NgayGioBay ASC", conn))
+            using (var daCB = new SqlDataAdapter(@"
+                WITH Available AS (
+                    SELECT cb.MaChuyenBay, cb.MaTuyenBay, cb.MaSanBayDi, cb.MaSanBayDen, cb.NgayGioBay,
+                           ROW_NUMBER() OVER (PARTITION BY cb.MaTuyenBay ORDER BY cb.NgayGioBay) AS Position
+                    FROM dbo.vw_DanhSachChuyenBayChiTiet cb
+                    WHERE cb.TrangThaiChuyenBay = N'Đang mở bán' AND cb.SoGheTrong > 0
+                      AND cb.NgayGioBay > DATEADD(MINUTE, 60, GETDATE())
+                      AND EXISTS (
+                        SELECT 1 FROM dbo.VeMayBay v JOIN dbo.ChuyenBay oldFlight ON oldFlight.MaChuyenBay = v.MaChuyenBay
+                        WHERE v.MaDatCho = @Ma AND v.TrangThai = N'Đã xuất vé' AND oldFlight.MaTuyenBay = cb.MaTuyenBay
+                          AND oldFlight.NgayGioBay >= DATEADD(HOUR, 24, GETDATE())
+                      )
+                )
+                SELECT * FROM Available WHERE Position <= 80 ORDER BY NgayGioBay;", conn))
             {
+                daCB.SelectCommand.Parameters.AddWithValue("@Ma", pnr);
                 daCB.Fill(dtCB);
             }
             ViewBag.ChuyenBayKhac = dtCB;
+            if (User.IsCustomer() && isOwnerOrStaff)
+                ViewBag.ReviewOptions = await LoadReviewOptionsAsync(conn, User.GetUserId()!, pnr);
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();
 
             return View();
@@ -1011,21 +1155,70 @@ namespace QL_DatVeMayBay.Controllers
         [Authorize(Policy = AuthPolicies.KhachHang)]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SubmitReview(string maDatCho, string maChuyenBay, int soSao, string binhLuan)
+        public async Task<IActionResult> SubmitReview(string maDatCho, string maChuyenBay, int soSao, string? binhLuan, bool fromMyBookings = false)
         {
             if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp())) return Forbid();
 
-            string maKH = User.GetUserId()!;
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            using var cmd = new SqlCommand("INSERT INTO DanhGiaChuyenBay (MaKH, MaChuyenBay, SoSao, NoiDung) VALUES (@MaKH, @MaCB, @Sao, @ND)", conn);
-            cmd.Parameters.AddWithValue("@MaKH", maKH);
-            cmd.Parameters.AddWithValue("@MaCB", maChuyenBay);
-            cmd.Parameters.AddWithValue("@Sao", Math.Clamp(soSao, 1, 5));
-            cmd.Parameters.AddWithValue("@ND", binhLuan ?? "");
-            await cmd.ExecuteNonQueryAsync();
-            TempData["Success"] = "Cảm ơn bạn đã gửi đánh giá chuyến bay!";
-            return RedirectToAction("Lookup", new { maDatCho });
+            string? content = binhLuan?.Trim();
+            if (soSao is < 1 or > 5 || content?.Length > 500)
+            {
+                TempData["Error"] = "Chọn từ 1 đến 5 sao và nhập tối đa 500 ký tự.";
+            }
+            else
+            {
+                using var conn = new SqlConnection(_connStr);
+                await conn.OpenAsync();
+                using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+                using var cmd = new SqlCommand(@"
+                    INSERT INTO dbo.DanhGiaChuyenBay (MaKH, MaChuyenBay, MaVe, SoSao, NoiDung)
+                    SELECT TOP (1) @MaKH, cb.MaChuyenBay, v.MaVe, @Sao, @ND
+                    FROM dbo.PhieuDatCho p
+                    JOIN dbo.VeMayBay v ON v.MaDatCho = p.MaDatCho
+                    JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                    WHERE p.MaKH = @MaKH AND p.MaDatCho = @PNR AND cb.MaChuyenBay = @MaCB
+                      AND v.TrangThai IN (N'Đã xuất vé', N'Đã Check-in')
+                      AND cb.TrangThai = N'Đã hạ cánh'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM dbo.DanhGiaChuyenBay WITH (UPDLOCK, HOLDLOCK)
+                        WHERE MaKH = @MaKH AND MaChuyenBay = @MaCB
+                      )
+                    ORDER BY v.MaVe;", conn, tx);
+                cmd.Parameters.AddWithValue("@MaKH", User.GetUserId()!);
+                cmd.Parameters.AddWithValue("@PNR", maDatCho);
+                cmd.Parameters.AddWithValue("@MaCB", maChuyenBay);
+                cmd.Parameters.AddWithValue("@Sao", soSao);
+                cmd.Parameters.AddWithValue("@ND", (object?)content ?? DBNull.Value);
+                int inserted = await cmd.ExecuteNonQueryAsync();
+                tx.Commit();
+
+                if (inserted == 1)
+                    TempData["Success"] = "Cảm ơn bạn đã gửi đánh giá chuyến bay!";
+                else
+                    TempData["Error"] = "Vé chưa đủ điều kiện đánh giá hoặc bạn đã đánh giá chuyến này.";
+            }
+            return fromMyBookings ? RedirectToAction("MyBookings") : RedirectToAction("Lookup", new { maDatCho });
+        }
+
+        private static async Task<List<FlightReviewOption>> LoadReviewOptionsAsync(SqlConnection conn, string maKH, string? pnr)
+        {
+            using var cmd = new SqlCommand(@"
+                SELECT cb.MaChuyenBay, MIN(p.MaDatCho), tb.MaSanBayDi, tb.MaSanBayDen
+                FROM dbo.PhieuDatCho p
+                JOIN dbo.VeMayBay v ON v.MaDatCho = p.MaDatCho
+                JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                JOIN dbo.TuyenBay tb ON tb.MaTuyenBay = cb.MaTuyenBay
+                WHERE p.MaKH = @KH AND (@PNR IS NULL OR p.MaDatCho = @PNR)
+                  AND v.TrangThai IN (N'Đã xuất vé', N'Đã Check-in') AND cb.TrangThai = N'Đã hạ cánh'
+                  AND NOT EXISTS (SELECT 1 FROM dbo.DanhGiaChuyenBay d WHERE d.MaKH = @KH AND d.MaChuyenBay = cb.MaChuyenBay)
+                GROUP BY cb.MaChuyenBay, tb.MaSanBayDi, tb.MaSanBayDen;", conn);
+            cmd.Parameters.AddWithValue("@KH", maKH);
+            cmd.Parameters.AddWithValue("@PNR", (object?)pnr ?? DBNull.Value);
+
+            var options = new List<FlightReviewOption>();
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                options.Add(new FlightReviewOption(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+            return options;
         }
 
         private async Task<IActionResult> BuildInvoiceViewAsync(
@@ -1050,7 +1243,7 @@ namespace QL_DatVeMayBay.Controllers
                 await _audit.LogAsync(User.GetUserType() ?? "KH", User.GetUserId(), User.GetDisplayName(),
                     "REQUEST_VAT_INVOICE", "HoaDon", maDatCho, null, new { loaiHoaDonVAT, maSoThueVAT }, ClientIp());
 
-                return LoadInvoiceViewData(conn, maDatCho);
+                return await LoadInvoiceViewDataAsync(conn, maDatCho);
             }
             catch (SqlException ex)
             {
@@ -1059,7 +1252,7 @@ namespace QL_DatVeMayBay.Controllers
             }
         }
 
-        private IActionResult LoadInvoiceViewData(SqlConnection conn, string maDatCho)
+        private async Task<IActionResult> LoadInvoiceViewDataAsync(SqlConnection conn, string maDatCho, bool pdf = false)
         {
             const string sqlHD = @"
                 SELECT hd.*, ISNULL(hd.MaGiaoDichNganHang, 'TXN_ONLINE') AS MaGiaoDich,
@@ -1082,7 +1275,7 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.HoaDon = dtHD.Rows[0];
 
             var dtVe = new DataTable();
-            using (var daVe = new SqlDataAdapter("SELECT * FROM vw_ChiTietVeVaHanhKhach WHERE MaDatCho = @Ma ORDER BY HuongBay, ThuTuChang", conn))
+            using (var daVe = new SqlDataAdapter("SELECT v.* FROM vw_ChiTietVeVaHanhKhach v WHERE v.MaDatCho = @Ma                 AND NOT EXISTS (SELECT 1 FROM dbo.YeuCauHuyDoiVe y WHERE y.MaVeMoi = v.MaVe)                 ORDER BY v.HuongBay,v.ThuTuChang", conn))
             {
                 daVe.SelectCommand.Parameters.AddWithValue("@Ma", maDatCho);
                 daVe.Fill(dtVe);
@@ -1101,7 +1294,45 @@ namespace QL_DatVeMayBay.Controllers
             }
             ViewBag.DanhSachDichVu = dtDV;
 
+            if (pdf)
+            {
+                var hd = dtHD.Rows[0];
+                var model = Document("HOA_DON_VAT", Text(hd,"MaHD"), "BM3 · Hóa đơn GTGT điện tử mô phỏng");
+                model.NguoiNhan = hd.IsNull("TenCongTyVAT") ? Text(hd,"TenKH") : Text(hd,"TenCongTyVAT");
+                model.TongTien = Convert.ToDecimal(hd["TongTien"]);
+                decimal? tax = InvoiceTax.VatIncluded(model.TongTien.Value, hd["ThueSuatGTGT"]);
+                model.ThongTinChung = [("Ký hiệu", "SKY/26E"), ("Mã hóa đơn", Text(hd,"MaHD")), ("PNR", maDatCho),
+                    ("Ngày thanh toán", Date(hd,"NgayThanhToan")), ("Phương thức", Text(hd,"PhuongThuc")),
+                    ("Trạng thái", Text(hd,"TrangThai")), ("Tiền vé sau giảm", Money(hd,"TienVe")),
+                    ("Dịch vụ đã thanh toán", Money(hd,"TienDichVu")), ("Tổng thanh toán", Money(hd,"TongTien"))];
+                if (!hd.IsNull("MaSoThueVAT")) model.ThongTinChung.Add(("Mã số thuế", Text(hd,"MaSoThueVAT")));
+                if (tax.HasValue)
+                {
+                    model.ThongTinChung.Add(("Trước GTGT", $"{model.TongTien.Value - tax.Value:N0} VNĐ"));
+                    model.ThongTinChung.Add(($"GTGT mô phỏng {hd["ThueSuatGTGT"]:0.##}%", $"{tax.Value:N0} VNĐ"));
+                }
+                else
+                    model.GhiChuChanTrang.Add("Hóa đơn cũ chưa ghi thuế suất GTGT mô phỏng.");
+                model.GhiChuChanTrang.Add("Chứng từ mô phỏng phục vụ đồ án.");
+                return await DownloadDocumentAsync(model, "BM3");
+            }
             return View("Invoice");
         }
+        private PdfDocumentModel Document(string type, string reference, string title) => new()
+        {
+            LoaiChungTu = type, MaThamChieu = reference, TieuDe = title,
+            BaseVerifyUrl = $"{Request.Scheme}://{Request.Host}", NguoiLap = "SkyVN Air"
+        };
+
+        private async Task<IActionResult> DownloadDocumentAsync(PdfDocumentModel model, string form)
+        {
+            var (bytes, _) = await _pdfService.GenerateAsync(model);
+            return File(bytes, "application/pdf", $"{form}_{model.MaThamChieu}.pdf");
+        }
+
+        private static string Text(DataRow r, string column) => r.IsNull(column) ? "—" : r[column].ToString()!;
+        private static string Date(DataRow r, string column) => r.IsNull(column) ? "—" : Convert.ToDateTime(r[column]).ToString("dd/MM/yyyy HH:mm");
+        private static string Money(DataRow r, string column) => r.IsNull(column) ? "—" : $"{Convert.ToDecimal(r[column]):N0} VNĐ";
+
     }
 }

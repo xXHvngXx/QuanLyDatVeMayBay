@@ -15,6 +15,8 @@ namespace QL_DatVeMayBay.Services
         DateTime MinFlightDate,
         DateTime MaxFlightDate);
 
+    public record TicketServiceSelection(int PassengerIndex, string FlightCode, string ServiceCode);
+
     public record UnifiedHoldResult(bool Success, string? MaDatCho, string? MaGiaoDich, string? ErrorMessage);
 
     public interface IBookingService
@@ -45,9 +47,16 @@ namespace QL_DatVeMayBay.Services
             string emailLienHe,
             List<string>? selectedServiceIds,
             string? maKM,
-            string? maGoiGia = null);
+            string? maGoiGia = null,
+            string? hangDi = null,
+            string? hangVe = null,
+            decimal? confirmedTotal = null,
+            IReadOnlySet<int>? selectedSeatsDi = null,
+            IReadOnlySet<int>? selectedSeatsDi2 = null,
+            IReadOnlySet<int>? selectedSeatsVe = null,
+            IReadOnlySet<int>? selectedSeatsVe2 = null, IReadOnlyCollection<TicketServiceSelection>? ticketServices = null);
         Task<Dictionary<string, object>?> GetBookingHeaderDictAsync(string maDatCho);
-        Task<decimal> InsertAddonServicesAsync(SqlConnection conn, string maDatCho, List<string> serviceIds, string trangThai, string? maGD);
+        Task<decimal> InsertAddonServicesAsync(SqlConnection conn, string maDatCho, List<string> serviceIds, string trangThai, string? maGD, SqlTransaction? transaction = null);
     }
 
     public class BookingService : IBookingService
@@ -229,8 +238,9 @@ namespace QL_DatVeMayBay.Services
                 if (dep > maxD) maxD = dep;
 
                 string hang = string.IsNullOrWhiteSpace(df.Hang) ? "ECO" : df.Hang.Trim().ToUpperInvariant();
-                decimal giaHang = Convert.ToDecimal(detail["GiaVeCoBan"]) * (hang == "FIR" ? 3.5m : hang == "BUS" ? 2.0m : 1.0m);
-                giaHang = Math.Round(giaHang / 1000m, 0) * 1000m;
+                if (hang is not ("ECO" or "BUS" or "FIR"))
+                    hang = "ECO";
+                decimal giaHang = await _pricing.GetClassFareAsync(Convert.ToDecimal(detail["GiaVeCoBan"]), hang);
 
                 detail["HuongBay"] = df.Huong;
                 detail["ThuTuChang"] = df.ThuTu;
@@ -304,18 +314,25 @@ namespace QL_DatVeMayBay.Services
             string emailLienHe,
             List<string>? selectedServiceIds,
             string? maKM,
-            string? maGoiGia = null)
+            string? maGoiGia = null,
+            string? hangDi = null,
+            string? hangVe = null,
+            decimal? confirmedTotal = null,
+            IReadOnlySet<int>? selectedSeatsDi = null,
+            IReadOnlySet<int>? selectedSeatsDi2 = null,
+            IReadOnlySet<int>? selectedSeatsVe = null,
+            IReadOnlySet<int>? selectedSeatsVe2 = null, IReadOnlyCollection<TicketServiceSelection>? ticketServices = null)
         {
-            var legInputs = new List<(string HuongBay, int ThuTu, string MaCB, List<int> SeatIds)>
+            var legInputs = new List<(string HuongBay, int ThuTu, string MaCB, List<int> SeatIds, string? Fare, IReadOnlySet<int>? SelectedSeats)>
             {
-                ("DI", 1, maChuyenBayDi.Trim().ToUpperInvariant(), gheDiIds)
+                ("DI", 1, maChuyenBayDi.Trim().ToUpperInvariant(), gheDiIds, hangDi, selectedSeatsDi)
             };
             if (!string.IsNullOrWhiteSpace(maChuyenBayDi2))
-                legInputs.Add(("DI", 2, maChuyenBayDi2.Trim().ToUpperInvariant(), gheDi2Ids!));
+                legInputs.Add(("DI", 2, maChuyenBayDi2.Trim().ToUpperInvariant(), gheDi2Ids!, hangDi, selectedSeatsDi2));
             if (!string.IsNullOrWhiteSpace(maChuyenBayVe))
-                legInputs.Add(("VE", 1, maChuyenBayVe.Trim().ToUpperInvariant(), gheVeIds!));
+                legInputs.Add(("VE", 1, maChuyenBayVe.Trim().ToUpperInvariant(), gheVeIds!, hangVe, selectedSeatsVe));
             if (!string.IsNullOrWhiteSpace(maChuyenBayVe2))
-                legInputs.Add(("VE", 2, maChuyenBayVe2.Trim().ToUpperInvariant(), gheVe2Ids!));
+                legInputs.Add(("VE", 2, maChuyenBayVe2.Trim().ToUpperInvariant(), gheVe2Ids!, hangVe, selectedSeatsVe2));
 
             var legDetails = new Dictionary<string, Dictionary<string, object>>();
             DateTime minFlightDate = DateTime.MaxValue;
@@ -353,6 +370,7 @@ namespace QL_DatVeMayBay.Services
                 decimal adultTax = await _pricing.GetTaxFeeAsync(legIntl, "Người lớn");
                 decimal childTax = await _pricing.GetTaxFeeAsync(legIntl, "Trẻ em");
 
+                var seatsForLeg = leg.SeatIds;
                 int seatCursor = 0;
                 int infantCursor = 0;
                 foreach (var pax in passengers)
@@ -364,20 +382,31 @@ namespace QL_DatVeMayBay.Services
 
                     if (pax.LoaiHanhKhach != "Em bé")
                     {
-                        seatId = leg.SeatIds[seatCursor++];
+                        seatId = seatsForLeg[seatCursor++];
                         const string qSeat = @"
                             SELECT g.MaHangGhe, dbo.fn_TinhGiaVeThucTe(cb.GiaVeCoBan, g.MaHangGhe) AS GiaSauHang, g.GiaChonGhe
-                            FROM GheNgoi g CROSS JOIN ChuyenBay cb
-                            WHERE g.MaGhe = @Ghe AND cb.MaChuyenBay = @CB;";
+                            FROM dbo.GheNgoi g
+                            JOIN dbo.ChuyenBay cb ON cb.MaMayBay = g.MaMayBay
+                            WHERE g.MaGhe = @Ghe AND cb.MaChuyenBay = @CB AND g.TrangThai = 1;";
                         using var cmdSeat = new SqlCommand(qSeat, conn);
                         cmdSeat.Parameters.AddWithValue("@Ghe", seatId.Value);
                         cmdSeat.Parameters.AddWithValue("@CB", leg.MaCB);
                         using var rdSeat = await cmdSeat.ExecuteReaderAsync();
                         if (!await rdSeat.ReadAsync())
                             return new UnifiedHoldResult(false, null, null, "Ghế đã chọn không hợp lệ cho tàu bay này.");
-                        maHangGhe = rdSeat.GetString(0);
+                        string seatClass = rdSeat.GetString(0);
+                        maHangGhe = seatClass;
                         giaSauHang = rdSeat.GetDecimal(1);
-                        giaChonGhe = rdSeat.GetDecimal(2);
+                        giaChonGhe = leg.SelectedSeats == null || leg.SelectedSeats.Contains(seatId.Value) ? rdSeat.GetDecimal(2) : 0m;
+                        await rdSeat.CloseAsync();
+
+                        if (leg.Fare is "BUS" or "FIR")
+                        {
+                            if (seatClass is not ("BUS" or "FIR"))
+                                return new UnifiedHoldResult(false, null, null, "Ghế đã chọn không thuộc khoang của hạng vé đang đặt.");
+                            maHangGhe = leg.Fare;
+                            giaSauHang = await _pricing.GetClassFareAsync(giaCoBanChuyen, maHangGhe);
+                        }
                     }
 
                     decimal giaCoBanFinal = pax.LoaiHanhKhach switch
@@ -392,7 +421,7 @@ namespace QL_DatVeMayBay.Services
                         "Trẻ em" => childTax,
                         _ => adultTax
                     };
-                    decimal tongVe = giaCoBanFinal + thuePhiFinal + (pax.LoaiHanhKhach == "Em bé" ? 0m : giaChonGhe);
+                    decimal tongVe = giaCoBanFinal + thuePhiFinal + giaChonGhe;
 
                     string companion = pax.LoaiHanhKhach == "Em bé"
                         ? (!string.IsNullOrWhiteSpace(pax.NguoiLonDiCung) ? pax.NguoiLonDiCung.Trim() : adultNames[infantCursor++ % adultNames.Count])
@@ -419,7 +448,7 @@ namespace QL_DatVeMayBay.Services
                 }
             }
 
-            string pnr = "PNR" + DateTime.Now.ToString("yyMMdd") + Random.Shared.Next(1000, 9999);
+            string pnr = "PNR" + DateTime.Now.ToString("yyMMdd") + Random.Shared.Next(100000, 1000000);
             if (pnr.Length > 15) pnr = pnr[..15];
             string loaiHanhTrinh = !string.IsNullOrWhiteSpace(maChuyenBayVe) ? "KHU_HOI" : "MOT_CHIEU";
 
@@ -427,8 +456,8 @@ namespace QL_DatVeMayBay.Services
             {
                 DateTime hanTT = DateTime.Now.AddMinutes(15);
                 decimal tongThanhToanVe = 0m;
-
-                using (var cmd = new SqlCommand("sp_DatVeMayBay_Batch", conn))
+                using var tx = conn.BeginTransaction();
+                using (var cmd = new SqlCommand("sp_DatVeMayBay_Batch", conn, tx))
                 {
                     cmd.CommandType = CommandType.StoredProcedure;
                     cmd.Parameters.AddWithValue("@MaDatCho", pnr);
@@ -453,17 +482,54 @@ namespace QL_DatVeMayBay.Services
 
                 decimal tienDichVu = 0m;
                 if (selectedServiceIds != null && selectedServiceIds.Count > 0)
-                    tienDichVu = await InsertAddonServicesAsync(conn, pnr, selectedServiceIds, "Chờ thanh toán", null);
+                    tienDichVu = await InsertAddonServicesAsync(conn, pnr, selectedServiceIds, "Chờ thanh toán", null, tx);
+                if (ticketServices != null)
+                {
+                    var flightCodes = legInputs.Select(leg => leg.MaCB).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var selection in ticketServices.Distinct())
+                    {
+                        if (selection.PassengerIndex < 0 || selection.PassengerIndex >= passengers.Count ||
+                            !flightCodes.Contains(selection.FlightCode))
+                            return new UnifiedHoldResult(false, null, null, "Dịch vụ không khớp hành khách hoặc chặng bay.");
+                        using var addon = new SqlCommand("""
+                            INSERT dbo.ChiTietDichVuDatVe (MaDatCho, MaVe, MaDV, SoLuong, DonGia, ThanhTien)
+                            OUTPUT INSERTED.ThanhTien
+                            SELECT TOP (1) v.MaDatCho, v.MaVe, d.MaDV, 1, d.DonGia, d.DonGia
+                            FROM dbo.VeMayBay v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                            JOIN dbo.DichVuBoSung d WITH (HOLDLOCK) ON d.MaDV = @DV
+                            WHERE v.MaDatCho = @PNR AND v.MaChuyenBay = @CB AND v.SoGiayTo = @Document
+                              AND v.LoaiHanhKhach = @PassengerType AND d.TrangThai = 1
+                              AND d.LoaiDV <> N'Chọn ghế'
+                              AND cb.NgayGioBay >= DATEADD(HOUR,d.GioiHanGioTruocBay,GETDATE());
+                            """, conn, tx);
+                        addon.Parameters.AddWithValue("@PNR", pnr);
+                        addon.Parameters.AddWithValue("@CB", selection.FlightCode);
+                        addon.Parameters.AddWithValue("@Document", passengers[selection.PassengerIndex].SoGiayTo.Trim().ToUpperInvariant());
+                        addon.Parameters.AddWithValue("@PassengerType", passengers[selection.PassengerIndex].LoaiHanhKhach);
+                        addon.Parameters.AddWithValue("@DV", selection.ServiceCode);
+                        if (await addon.ExecuteScalarAsync() is not decimal amount)
+                            return new UnifiedHoldResult(false, null, null, "Dịch vụ đã chọn không còn khả dụng trên chặng bay.");
+                        tienDichVu += amount;
+                    }
+                }
 
-                var txn = await _paymentGateway.CreateOrGetTransactionAsync(conn, pnr, "VE_MAY_BAY", "VietQR", tongThanhToanVe + tienDichVu, hanTT);
+                if (confirmedTotal.HasValue && confirmedTotal.Value != tongThanhToanVe + tienDichVu)
+                {
+                    tx.Rollback();
+                    return new UnifiedHoldResult(false, null, null, "Giá vé hoặc dịch vụ đã thay đổi. Vui lòng kiểm tra lại số tiền trước khi xác nhận.");
+                }
+
+                var txn = await _paymentGateway.CreateOrGetTransactionAsync(conn, pnr, "VE_MAY_BAY", "VietQR", tongThanhToanVe + tienDichVu, hanTT, transaction: tx);
 
                 if (tienDichVu > 0)
                 {
-                    using var cmdLink = new SqlCommand("UPDATE ChiTietDichVuDatVe SET MaGiaoDich = @GD WHERE MaDatCho = @Ma AND TrangThaiThanhToan = N'Chờ thanh toán';", conn);
+                    using var cmdLink = new SqlCommand("UPDATE ChiTietDichVuDatVe SET MaGiaoDich = @GD WHERE MaDatCho = @Ma AND TrangThaiThanhToan = N'Chờ thanh toán';", conn, tx);
                     cmdLink.Parameters.AddWithValue("@GD", txn.MaGiaoDich);
                     cmdLink.Parameters.AddWithValue("@Ma", pnr);
                     await cmdLink.ExecuteNonQueryAsync();
                 }
+
+                tx.Commit();
 
                 foreach (var leg in legInputs)
                 {
@@ -498,7 +564,7 @@ namespace QL_DatVeMayBay.Services
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            using var cmd = new SqlCommand("SELECT * FROM dbo.vw_LichSuDatVeKhachHang WHERE MaDatCho = @Ma;", conn);
+            using var cmd = new SqlCommand("SELECT v.*, p.MaKM FROM dbo.vw_LichSuDatVeKhachHang v                     JOIN dbo.PhieuDatCho p ON p.MaDatCho=v.MaDatCho WHERE v.MaDatCho=@Ma;", conn);
             cmd.Parameters.AddWithValue("@Ma", maDatCho.Trim().ToUpperInvariant());
             using var rd = await cmd.ExecuteReaderAsync();
             if (!await rd.ReadAsync()) return null;
@@ -507,7 +573,7 @@ namespace QL_DatVeMayBay.Services
             return r;
         }
 
-        public async Task<decimal> InsertAddonServicesAsync(SqlConnection conn, string maDatCho, List<string> serviceIds, string trangThai, string? maGD)
+        public async Task<decimal> InsertAddonServicesAsync(SqlConnection conn, string maDatCho, List<string> serviceIds, string trangThai, string? maGD, SqlTransaction? transaction = null)
         {
             decimal total = 0m;
             foreach (var maDV in serviceIds.Distinct())
@@ -517,7 +583,7 @@ namespace QL_DatVeMayBay.Services
                     OUTPUT INSERTED.ThanhTien
                     SELECT @MaDatCho, MaDV, 1, DonGia, DonGia, @TT, @GD, CASE WHEN @TT = N'Đã thanh toán' THEN GETDATE() ELSE NULL END
                     FROM DichVuBoSung WHERE MaDV = @MaDV AND TrangThai = 1;";
-                using var cmd = new SqlCommand(sql, conn);
+                using var cmd = new SqlCommand(sql, conn, transaction);
                 cmd.Parameters.AddWithValue("@MaDatCho", maDatCho);
                 cmd.Parameters.AddWithValue("@MaDV", maDV);
                 cmd.Parameters.AddWithValue("@TT", trangThai);

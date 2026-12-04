@@ -6,10 +6,12 @@
     var ves = ViewBag.DanhSachVe as DataTable;
     var refundMap = ViewBag.RefundPreview as Dictionary<string, DataRow>;
     var cbKhac = ViewBag.ChuyenBayKhac as DataTable;
+    var pendingExchanges = ViewBag.PendingExchanges as DataTable;
+    var reviews = ViewBag.ReviewOptions as List<QL_DatVeMayBay.Models.FlightReviewOption> ?? [];
     var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
-    bool isAuth = User?.Identity?.IsAuthenticated == true;
-    bool isKH = User.IsCustomer();
-    bool isNV = User.IsStaff();
+    bool isAuth = ViewBag.CanMutate == true;
+    bool isKH = isAuth && User.IsCustomer();
+    bool isNV = isAuth && User.IsStaff();
     string currentUrl = Context.Request.Path + Context.Request.QueryString;
 }
 
@@ -332,7 +334,15 @@
                     string maCB = v["MaChuyenBay"].ToString()!;
                     DateTime gioBay = Convert.ToDateTime(v["NgayGioBay"]);
                     double hoursToFlight = (gioBay - DateTime.Now).TotalHours;
-                    bool canCheckInWindow = hoursToFlight <= 24 && hoursToFlight >= 1;
+                    string flightStatus = v["TinhTrangChuyen"].ToString()!;
+                    bool departed = hoursToFlight <= 0 || flightStatus is "Đã cất cánh" or "Đã hạ cánh";
+                    bool operational = !departed && flightStatus != "Đã hủy";
+                    bool canCheckInWindow = operational && flightStatus is not ("Đã đóng cửa" or "Đóng check-in")
+                        && hoursToFlight <= 24 && hoursToFlight >= 1;
+                    var exchangeFlights = cbKhac?.AsEnumerable()
+                        .Where(row => Equals(row["MaTuyenBay"], v["TuyenCuaVe"]) && row["MaChuyenBay"].ToString() != maCB)
+                        .ToList() ?? [];
+                    bool canExchange = hoursToFlight >= 24 && exchangeFlights.Count > 0 && v["LoaiHanhKhach"].ToString() != "Em bé";
                     DataRow? refInfo = (refundMap != null && refundMap.ContainsKey(maVe)) ? refundMap[maVe] : null;
                     string accGroupId = $"ticketActions_{safeId}";
 
@@ -345,6 +355,7 @@
                                         @(v["HuongBay"].ToString() == "VE" ? $"Lượt về • Chặng {v["ThuTuChang"]}" : $"Lượt đi • Chặng {v["ThuTuChang"]}")
                                     </span>
                                     <span class="badge @(trangThaiVe == "Đã hủy" ? "bg-danger" : trangThaiVe == "Đã Check-in" ? "bg-success" : "bg-primary")">@trangThaiVe</span>
+                                    @if (departed) { <span class="badge bg-secondary">Đã khởi hành</span> }
                                 </div>
                                 <h6 class="fw-bold mt-2 mb-1">@v["TenHanhKhach"] <span class="fw-normal text-muted small">(@v["LoaiHanhKhach"])</span></h6>
                                 <div class="small text-muted">
@@ -359,7 +370,7 @@
                             </div>
 
                             <div class="col-lg-6 text-lg-end">
-                                @if (trangThaiVe == "Đã xuất vé" || trangThaiVe == "Đã đặt chỗ")
+                                @if (operational && trangThaiVe == "Đã xuất vé")
                                 {
                                     @if (refInfo != null)
                                     {
@@ -394,15 +405,18 @@
                                             {
                                                 <button type="button" class="btn btn-sm btn-outline-warning text-dark rounded-pill px-3 fw-semibold"
                                                         data-bs-toggle="collapse" data-bs-target="#seatSwap_@safeId"
-                                                        onclick="loadAvailableSeatOptions('@maCB', 'swapSelect_@safeId')">
+                                                        onclick="loadAvailableSeatOptions('@maCB', 'swapSelect_@safeId', '@v["MaHangGhe"]')">
                                                     <i class="bi bi-grid-3x3-gap me-1"></i>Đổi ghế
                                                 </button>
                                             }
-                                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
-                                                    data-bs-toggle="collapse" data-bs-target="#change_@safeId"
-                                                    onclick="loadSeatsForFlight('flightSelect_@safeId', 'seatSelect_@safeId', 'hangInput_@safeId')">
-                                                <i class="bi bi-arrow-left-right me-1"></i>Đổi chuyến
-                                            </button>
+                                            @if (canExchange)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
+                                                        data-bs-toggle="collapse" data-bs-target="#change_@safeId"
+                                                        onclick="loadSeatsForFlight('flightSelect_@safeId', 'seatSelect_@safeId', 'hangInput_@safeId')">
+                                                    <i class="bi bi-arrow-left-right me-1"></i>Đổi chuyến
+                                                </button>
+                                            }
                                             <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
                                                     data-bs-toggle="collapse" data-bs-target="#cancel_@safeId">
                                                 <i class="bi bi-x-circle me-1"></i>Hủy vé
@@ -496,6 +510,8 @@
                                             </div>
 
                                             <!-- 4. Đổi chuyến bay -->
+                                            @if (canExchange)
+                                            {
                                             <div class="collapse" id="change_@safeId" data-bs-parent="#@accGroupId">
                                                 <form method="post" asp-action="RescheduleTicket" class="card card-body border-primary rounded-4" data-sky-lock-submit="Đang gửi yêu cầu đổi...">
                                                     @Html.AntiForgeryToken()
@@ -510,12 +526,9 @@
                                                         <div class="col-md-5">
                                                             <select name="maChuyenBayMoi" id="flightSelect_@safeId" class="form-select form-select-sm"
                                                                     onchange="loadSeatsForFlight('flightSelect_@safeId', 'seatSelect_@safeId', 'hangInput_@safeId')" required>
-                                                                @if (cbKhac != null)
+                                                                @foreach (DataRow c in exchangeFlights)
                                                                 {
-                                                                    foreach (DataRow c in cbKhac.Rows)
-                                                                    {
-                                                                        <option value="@c["MaChuyenBay"]">@c["MaChuyenBay"]: @c["MaSanBayDi"]→@c["MaSanBayDen"] (@Convert.ToDateTime(c["NgayGioBay"]).ToString("dd/MM HH:mm"))</option>
-                                                                    }
+                                                                    <option value="@c["MaChuyenBay"]">@c["MaChuyenBay"]: @c["MaSanBayDi"]→@c["MaSanBayDen"] (@Convert.ToDateTime(c["NgayGioBay"]).ToString("dd/MM HH:mm"))</option>
                                                                 }
                                                             </select>
                                                         </div>
@@ -528,6 +541,7 @@
                                                     </div>
                                                 </form>
                                             </div>
+                                            }
                                         </div>
                                     }
                                 }
@@ -555,6 +569,29 @@
                 }
             }
         </div>
+
+            @if (pendingExchanges is { Rows.Count: > 0 })
+            {
+                <section class="card card-modern p-3 mb-3">
+                    <h5 class="h6">Yêu cầu đổi chuyến đang xử lý</h5>
+                    @foreach (DataRow item in pendingExchanges.Rows)
+                    {
+                        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                            <span class="me-auto">@item["MaVe"] · @item["TrangThai"]</span>
+                            <a asp-action="ExchangeForm" asp-route-maYeuCau="@item["MaYeuCau"]" class="btn btn-sm btn-outline-primary">Xem BM5</a>
+                            @if (isKH && item["MaGiaoDichThuThem"] != DBNull.Value)
+                            {
+                                <a asp-action="Payment" asp-route-maDatCho="@pnr" asp-route-maGD="@item["MaGiaoDichThuThem"]"
+                                   class="btn btn-sm btn-primary">Thanh toán phụ phí</a>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+        @foreach (var review in reviews)
+        {
+            <partial name="_FlightReview" model="review" />
+        }
 
         @if (isKH)
         {
@@ -649,7 +686,7 @@
         if (box) box.style.display = v === 'Doanh nghiệp' ? 'block' : 'none';
     }
 
-    async function loadAvailableSeatOptions(maCB, selectId) {
+    async function loadAvailableSeatOptions(maCB, selectId, ticketClass) {
         const sel = document.getElementById(selectId);
         if (!sel) return;
         sel.innerHTML = '<option value="">Đang tải danh sách ghế trống...</option>';
@@ -659,7 +696,13 @@
             return;
         }
         sel.innerHTML = '';
-        res.data.forEach(s => {
+        const candidates = res.data.filter(seat => seat.maHangGhe === ticketClass ||
+            (['BUS', 'FIR'].includes(ticketClass) && ['BUS', 'FIR'].includes(seat.maHangGhe)));
+        if (!candidates.length) {
+            sel.innerHTML = '<option value="">Khi có ghế trống cùng khoang, hệ thống sẽ hiển thị tại đây</option>';
+            return;
+        }
+        candidates.forEach(s => {
             const opt = document.createElement('option');
             opt.value = s.maGhe;
             opt.textContent = `${s.soGhe} (${s.tenHangGhe})`;

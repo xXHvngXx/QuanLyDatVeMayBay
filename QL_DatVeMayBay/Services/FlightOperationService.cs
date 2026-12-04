@@ -9,9 +9,14 @@ namespace QL_DatVeMayBay.Services
     public interface IFlightOperationService
     {
         Task<FlightValidationResult> ValidateFlightScheduleAsync(string? excludeMaCB, string maTuyenBay, string maMayBay, DateTime gioDi, DateTime gioDen, decimal giaCoBan);
-        Task<(bool Ok, string Message)> CreateFlightAsync(string maCB, string maTuyenBay, string maMayBay, DateTime gioDi, DateTime gioDen, decimal giaCoBan, string nhaGaDi, string nhaGaDen, string? quayCheckIn, string? congRaTau, string actorId, string actorName, string? ip);
+        Task<(bool Ok, string Message)> CreateFlightAsync(string maCB, string maTuyenBay, string maMayBay, DateTime gioDi, DateTime gioDen, decimal giaCoBan, string nhaGaDi, string nhaGaDen, string? quayCheckIn, string? congRaTau, string actorId, string actorName, string? ip,
+            IReadOnlyList<(string Airport, int Minutes)>? stops = null);
+        Task<(bool Ok, string Message)> EditFlightAsync(string maCB, string maTuyenBay, string maMayBay, DateTime gioDi,
+            DateTime gioDen, decimal giaCoBan, IReadOnlyList<(string Airport, int Minutes)> stops, string actorId, string actorName, string? ip);
+        Task<(bool Ok, string Message)> DeleteUnusedFlightAsync(string maCB, string actorId, string actorName, string? ip);
         Task<(bool Ok, string Message)> CloneFlightWeeklyAsync(string sourceMaCB, int soTuan, string actorId, string actorName, string? ip);
-        Task<(bool Ok, string Message)> UpdateOperationalStatusAsync(string maCB, string trangThaiMoi, string? lyDo, string? congRaTau, string? quayCheckIn, string? bangChuyen, string actorId, string actorName, string? ip);
+        Task<(bool Ok, string Message)> UpdateOperationalStatusAsync(string maCB, string trangThaiMoi, string? lyDo, string? congRaTau, string? quayCheckIn, string? bangChuyen, string actorId, string actorName, string? ip, decimal? giaMoi = null);
+        Task<(bool Ok, string Message)> SaveStopsAsync(string maCB, IReadOnlyList<(string Airport, int Minutes)> stops, string actorId, string actorName, string? ip);
         Task<IncidentCreateResult> CreateFlightIncidentAsync(string maCB, string loaiSuCo, DateTime? gioBayMoi, string lyDo, string actorId, string actorName, string? ip);
         Task<(bool Ok, string Message)> GenerateSeatMapAsync(string maMayBay, int soHang, string cauHinh, int soHangThuongGia, int hangThoatHiem, string actorId, string actorName, string? ip);
         Task<(bool Ok, string Message)> CustomerChooseIncidentOptionAsync(int maAnhHuong, string phuongAn, string maKH, string tenKH, string? ip);
@@ -45,20 +50,25 @@ namespace QL_DatVeMayBay.Services
         public async Task<FlightValidationResult> ValidateFlightScheduleAsync(
             string? excludeMaCB, string maTuyenBay, string maMayBay, DateTime gioDi, DateTime gioDen, decimal giaCoBan)
         {
-            if (gioDen <= gioDi)
-                return new FlightValidationResult(false, "Giờ hạ cánh dự kiến phải sau giờ khởi hành.");
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            return await ValidateScheduleAsync(conn, null, excludeMaCB, maTuyenBay, maMayBay, gioDi, gioDen, giaCoBan);
+        }
+
+        private async Task<FlightValidationResult> ValidateScheduleAsync(SqlConnection conn, SqlTransaction? tx,
+            string? excludeMaCB, string maTuyenBay, string maMayBay, DateTime gioDi, DateTime gioDen, decimal giaCoBan)
+        {
+            if (gioDi <= DateTime.Now || gioDen <= gioDi)
+                return new FlightValidationResult(false, "Giờ khởi hành phải ở tương lai và giờ hạ cánh phải sau giờ khởi hành.");
 
             int turnaroundMins = await _pricing.GetSystemConfigIntAsync("QuayDauTauPhut", 45);
             decimal minDom = await _pricing.GetSystemConfigDecimalAsync("GiaMinNoiDia", FlightPricingHelper.DomesticMinBaseFare);
             decimal minIntl = await _pricing.GetSystemConfigDecimalAsync("GiaMinQuocTe", FlightPricingHelper.InternationalMinBaseFare);
             decimal maxFare = await _pricing.GetSystemConfigDecimalAsync("GiaMaxCoBan", FlightPricingHelper.MaxBaseFare);
 
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-
             // 1. Kiểm tra trạng thái tàu bay (không dùng tàu Bảo trì)
             string? mbStatus = null;
-            using (var cmdMb = new SqlCommand("SELECT TrangThai FROM dbo.MayBay WHERE MaMayBay = @MB;", conn))
+            using (var cmdMb = new SqlCommand("SELECT TrangThai FROM dbo.MayBay WHERE MaMayBay = @MB;", conn, tx))
             {
                 cmdMb.Parameters.AddWithValue("@MB", maMayBay);
                 mbStatus = (await cmdMb.ExecuteScalarAsync())?.ToString();
@@ -74,7 +84,7 @@ namespace QL_DatVeMayBay.Services
                 FROM dbo.TuyenBay tb
                 JOIN dbo.SanBay sb1 ON tb.MaSanBayDi = sb1.MaSanBay
                 JOIN dbo.SanBay sb2 ON tb.MaSanBayDen = sb2.MaSanBay
-                WHERE tb.MaTuyenBay = @TB;", conn))
+                WHERE tb.MaTuyenBay = @TB;", conn, tx))
             {
                 cmdTb.Parameters.AddWithValue("@TB", maTuyenBay);
                 using var rd = await cmdTb.ExecuteReaderAsync();
@@ -95,7 +105,7 @@ namespace QL_DatVeMayBay.Services
                   AND TrangThai <> N'Đã hủy'
                   AND (@Excl IS NULL OR MaChuyenBay <> @Excl)
                   AND DATEADD(MINUTE, -@Turn, NgayGioBay) < @GioDen
-                  AND DATEADD(MINUTE, @Turn, NgayGioDenDK) > @GioDi;", conn))
+                  AND DATEADD(MINUTE, @Turn, NgayGioDenDK) > @GioDi;", conn, tx))
             {
                 cmdConflict.Parameters.AddWithValue("@MB", maMayBay);
                 cmdConflict.Parameters.AddWithValue("@Excl", (object?)excludeMaCB ?? DBNull.Value);
@@ -120,7 +130,7 @@ namespace QL_DatVeMayBay.Services
                   AND (@Excl IS NULL OR cb.MaChuyenBay <> @Excl)
                   AND cb.NgayGioDenDK <= @GioDi
                   AND cb.NgayGioDenDK >= DATEADD(HOUR, -12, @GioDi)
-                ORDER BY cb.NgayGioDenDK DESC;", conn))
+                ORDER BY cb.NgayGioDenDK DESC;", conn, tx))
             {
                 cmdPrev.Parameters.AddWithValue("@MB", maMayBay);
                 cmdPrev.Parameters.AddWithValue("@Excl", (object?)excludeMaCB ?? DBNull.Value);
@@ -142,24 +152,25 @@ namespace QL_DatVeMayBay.Services
 
         public async Task<(bool Ok, string Message)> CreateFlightAsync(
             string maCB, string maTuyenBay, string maMayBay, DateTime gioDi, DateTime gioDen, decimal giaCoBan,
-            string nhaGaDi, string nhaGaDen, string? quayCheckIn, string? congRaTau, string actorId, string actorName, string? ip)
+            string nhaGaDi, string nhaGaDen, string? quayCheckIn, string? congRaTau, string actorId, string actorName, string? ip, IReadOnlyList<(string Airport, int Minutes)>? stops = null)
         {
             string code = maCB.Trim().ToUpperInvariant();
-            var check = await ValidateFlightScheduleAsync(null, maTuyenBay, maMayBay, gioDi, gioDen, giaCoBan);
-            if (!check.Ok) return (false, check.Error!);
-
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            int tongGhe = Convert.ToInt32(await new SqlCommand("SELECT TongSoGhe FROM dbo.MayBay WHERE MaMayBay = @MB", conn) { Parameters = { new SqlParameter("@MB", maMayBay) } }.ExecuteScalarAsync());
-            int thoiGian = (int)(gioDen - gioDi).TotalMinutes;
-
+            using var tx = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
             try
             {
+                var check = await ValidateScheduleAsync(conn, tx, null, maTuyenBay, maMayBay, gioDi, gioDen, giaCoBan);
+                if (!check.Ok) return (false, check.Error!);
+                int tongGhe = await ActiveSeatCountAsync(conn, tx, maMayBay);
+                if (tongGhe == 0) return (false, "Tàu bay chưa có sơ đồ ghế hoạt động.");
+                int thoiGian = (int)(gioDen - gioDi).TotalMinutes;
+
                 using var cmd = new SqlCommand(@"
                     INSERT INTO dbo.ChuyenBay
                     (MaChuyenBay, MaTuyenBay, MaMayBay, NgayGioBay, NgayGioDenDK, ThoiGianBay, GiaVeCoBan, SoGheTrong, TrangThai, NhaGaDi, NhaGaDen, QuayCheckIn, CongRaTau)
                     VALUES
-                    (@Ma, @TB, @MB, @Di, @Den, @TG, @Gia, @Ghe, N'Đang mở bán', @GaDi, @GaDen, @Quay, @Cong);", conn);
+                    (@Ma, @TB, @MB, @Di, @Den, @TG, @Gia, @Ghe, N'Đang mở bán', @GaDi, @GaDen, @Quay, @Cong);", conn, tx);
                 cmd.Parameters.AddWithValue("@Ma", code);
                 cmd.Parameters.AddWithValue("@TB", maTuyenBay);
                 cmd.Parameters.AddWithValue("@MB", maMayBay);
@@ -173,6 +184,9 @@ namespace QL_DatVeMayBay.Services
                 cmd.Parameters.AddWithValue("@Quay", string.IsNullOrWhiteSpace(quayCheckIn) ? "C01–C06" : quayCheckIn.Trim());
                 cmd.Parameters.AddWithValue("@Cong", string.IsNullOrWhiteSpace(congRaTau) ? "G12" : congRaTau.Trim());
                 await cmd.ExecuteNonQueryAsync();
+                var stopError = await ReplaceStopsAsync(conn, tx, code, stops ?? []);
+                if (stopError != null) return (false, stopError);
+                tx.Commit();
 
                 await _audit.LogAsync("NV", actorId, actorName, "CREATE_FLIGHT", "ChuyenBay", code, null,
                     new { maTuyenBay, maMayBay, gioDi, gioDen, giaCoBan, nhaGaDi, congRaTau }, ip);
@@ -182,6 +196,141 @@ namespace QL_DatVeMayBay.Services
             {
                 return (false, "Không thể tạo chuyến bay: " + ex.Message);
             }
+        }
+
+        public async Task<(bool Ok, string Message)> SaveStopsAsync(string maCB,
+            IReadOnlyList<(string Airport, int Minutes)> stops, string actorId, string actorName, string? ip)
+        {
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
+            var error = await ReplaceStopsAsync(conn, tx, maCB, stops);
+            if (error != null) return (false, error);
+            tx.Commit();
+            await _audit.LogAsync("NV", actorId, actorName, "SAVE_FLIGHT_STOPS", "ChuyenBay", maCB,
+                null, stops.Select(s => new { s.Airport, s.Minutes }), ip);
+            return (true, $"Đã lưu điểm dừng của chuyến {maCB}.");
+        }
+
+        private static async Task<string?> ReplaceStopsAsync(SqlConnection conn, SqlTransaction tx, string maCB,
+            IReadOnlyList<(string Airport, int Minutes)> stops)
+        {
+            if (stops.Any(s => s.Minutes is < 45 or > 120 || s.Airport.Length != 3)
+                || stops.Select(s => s.Airport).Distinct(StringComparer.OrdinalIgnoreCase).Count() != stops.Count)
+                return "Mỗi điểm dừng phải dùng mã IATA khác nhau và dừng 45–120 phút.";
+
+            string departure, arrival;
+            int duration;
+            using (var q = new SqlCommand("""
+                SELECT t.MaSanBayDi, t.MaSanBayDen, DATEDIFF(MINUTE,c.NgayGioBay,c.NgayGioDenDK)
+                FROM dbo.ChuyenBay c WITH (UPDLOCK,HOLDLOCK) JOIN dbo.TuyenBay t ON t.MaTuyenBay=c.MaTuyenBay
+                WHERE c.MaChuyenBay=@Ma AND c.NgayGioBay>GETDATE() AND c.TrangThai=N'Đang mở bán'
+                  AND NOT EXISTS (SELECT 1 FROM dbo.VeMayBay v WHERE v.MaChuyenBay=c.MaChuyenBay);
+                """, conn, tx))
+            {
+                q.Parameters.AddWithValue("@Ma", maCB);
+                using var r = await q.ExecuteReaderAsync();
+                if (!await r.ReadAsync()) return "Chỉ chỉnh điểm dừng cho chuyến đang mở bán và chưa phát sinh vé.";
+                departure = r.GetString(0);
+                arrival = r.GetString(1);
+                duration = r.GetInt32(2);
+            }
+            if (stops.Any(s => s.Airport == departure || s.Airport == arrival) || stops.Sum(s => s.Minutes) >= duration)
+                return "Điểm dừng phải khác hai đầu tuyến và tổng thời gian dừng phải nhỏ hơn thời lượng chuyến bay.";
+
+            using (var clear = new SqlCommand("DELETE FROM dbo.ChiTietChuyenBay WHERE MaChuyenBay = @Ma;", conn, tx))
+            {
+                clear.Parameters.AddWithValue("@Ma", maCB);
+                await clear.ExecuteNonQueryAsync();
+            }
+            for (int index = 0; index < stops.Count; index++)
+            {
+                using var add = new SqlCommand("""
+                    INSERT INTO dbo.ChiTietChuyenBay (MaChuyenBay, MaSanBayTG, ThoiGianDung, ThuTuDung)
+                    SELECT @Ma, MaSanBay, @Phut, @ThuTu FROM dbo.SanBay
+                    WHERE MaSanBay = @SanBay AND TrangThai = 1;
+                    """, conn, tx);
+                add.Parameters.AddWithValue("@Ma", maCB);
+                add.Parameters.AddWithValue("@SanBay", stops[index].Airport);
+                add.Parameters.AddWithValue("@Phut", stops[index].Minutes);
+                add.Parameters.AddWithValue("@ThuTu", index + 1);
+                if (await add.ExecuteNonQueryAsync() != 1)
+                    return $"Không tìm thấy sân bay hoạt động {stops[index].Airport}.";
+            }
+
+            return null;
+        }
+
+        private static async Task<int> ActiveSeatCountAsync(SqlConnection conn, SqlTransaction tx, string aircraft)
+        {
+            using var count = new SqlCommand("SELECT COUNT(*) FROM dbo.GheNgoi WHERE MaMayBay=@MB AND TrangThai=1;", conn, tx);
+            count.Parameters.AddWithValue("@MB", aircraft);
+            return (int)(await count.ExecuteScalarAsync())!;
+        }
+
+        public async Task<(bool Ok, string Message)> EditFlightAsync(string maCB, string maTuyenBay, string maMayBay,
+            DateTime gioDi, DateTime gioDen, decimal giaCoBan, IReadOnlyList<(string Airport, int Minutes)> stops,
+            string actorId, string actorName, string? ip)
+        {
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
+            try
+            {
+                var check = await ValidateScheduleAsync(conn, tx, maCB, maTuyenBay, maMayBay, gioDi, gioDen, giaCoBan);
+                if (!check.Ok) return (false, check.Error!);
+                int totalSeats = await ActiveSeatCountAsync(conn, tx, maMayBay);
+                if (totalSeats == 0) return (false, "Tàu bay chưa có ghế hoạt động.");
+                using var update = new SqlCommand("""
+                    UPDATE c SET MaTuyenBay=@Tuyen,MaMayBay=@MB,NgayGioBay=@Di,NgayGioDenDK=@Den,
+                        GiaVeCoBan=@Gia,ThoiGianBay=DATEDIFF(MINUTE,@Di,@Den),SoGheTrong=@SoGhe
+                    FROM dbo.ChuyenBay c WITH (UPDLOCK,HOLDLOCK)
+                    WHERE c.MaChuyenBay=@Ma AND c.TrangThai=N'Đang mở bán' AND c.NgayGioBay>GETDATE()
+                      AND NOT EXISTS (SELECT 1 FROM dbo.VeMayBay v WHERE v.MaChuyenBay=c.MaChuyenBay)
+                      AND NOT EXISTS (SELECT 1 FROM dbo.YeuCauHuyDoiVe y WHERE y.MaChuyenBayMoi=c.MaChuyenBay);
+                    """, conn, tx);
+                update.Parameters.AddWithValue("@Ma", maCB);
+                update.Parameters.AddWithValue("@Tuyen", maTuyenBay);
+                update.Parameters.AddWithValue("@MB", maMayBay);
+                update.Parameters.AddWithValue("@Di", gioDi);
+                update.Parameters.AddWithValue("@Den", gioDen);
+                update.Parameters.AddWithValue("@Gia", giaCoBan);
+                update.Parameters.AddWithValue("@SoGhe", totalSeats);
+                if (await update.ExecuteNonQueryAsync() != 1)
+                    return (false, "Lịch đã có vé hoặc yêu cầu đổi chuyến. Hãy dùng quy trình xử lý sự cố.");
+                var error = await ReplaceStopsAsync(conn, tx, maCB, stops);
+                if (error != null) return (false, error);
+                tx.Commit();
+            }
+            catch (SqlException ex)
+            {
+                return (false, "Không thể cập nhật lịch bay: " + ex.Message);
+            }
+            await _audit.LogAsync("NV", actorId, actorName, "EDIT_FLIGHT", "ChuyenBay", maCB, null,
+                new { maTuyenBay, maMayBay, gioDi, gioDen, giaCoBan, stops }, ip);
+            return (true, $"Đã cập nhật lịch {maCB}.");
+        }
+
+        public async Task<(bool Ok, string Message)> DeleteUnusedFlightAsync(string maCB, string actorId, string actorName, string? ip)
+        {
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            try
+            {
+                using var delete = new SqlCommand("""
+                    DELETE FROM dbo.ChuyenBay WHERE MaChuyenBay=@Ma AND NgayGioBay>GETDATE() AND TrangThai=N'Đang mở bán'
+                      AND NOT EXISTS (SELECT 1 FROM dbo.VeMayBay WHERE MaChuyenBay=@Ma);
+                    """, conn);
+                delete.Parameters.AddWithValue("@Ma", maCB);
+                if (await delete.ExecuteNonQueryAsync() != 1)
+                    return (false, "Chỉ xóa được lịch tương lai đang mở bán và chưa phát sinh vé.");
+            }
+            catch (SqlException ex) when (ex.Number == 547)
+            {
+                return (false, "Lịch đã được tham chiếu trong hồ sơ nghiệp vụ. Hãy dùng quy trình xử lý sự cố.");
+            }
+            await _audit.LogAsync("NV", actorId, actorName, "DELETE_UNUSED_FLIGHT", "ChuyenBay", maCB, null, null, ip);
+            return (true, $"Đã xóa lịch {maCB}.");
         }
 
         public async Task<(bool Ok, string Message)> CloneFlightWeeklyAsync(string sourceMaCB, int soTuan, string actorId, string actorName, string? ip)
@@ -223,10 +372,31 @@ namespace QL_DatVeMayBay.Services
 
         public async Task<(bool Ok, string Message)> UpdateOperationalStatusAsync(
             string maCB, string trangThaiMoi, string? lyDo, string? congRaTau, string? quayCheckIn, string? bangChuyen,
-            string actorId, string actorName, string? ip)
+            string actorId, string actorName, string? ip, decimal? giaMoi = null)
         {
+            if (trangThaiMoi is not ("Đang mở bán" or "Mở check-in" or "Đóng check-in" or "Đang lên tàu"
+                or "Đã đóng cửa" or "Đã cất cánh" or "Đã hạ cánh" or "Đã hủy" or "Hoãn chuyến"
+                or "Hết vé" or "Đổi giờ"))
+                return (false, "Trạng thái chuyến bay không hợp lệ.");
+
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
+
+            if (giaMoi.HasValue)
+            {
+                using var route = new SqlCommand("""
+                    SELECT CASE WHEN d.QuocGia <> N'Việt Nam' OR a.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END
+                    FROM dbo.ChuyenBay c JOIN dbo.TuyenBay t ON t.MaTuyenBay = c.MaTuyenBay
+                    JOIN dbo.SanBay d ON d.MaSanBay = t.MaSanBayDi
+                    JOIN dbo.SanBay a ON a.MaSanBay = t.MaSanBayDen
+                    WHERE c.MaChuyenBay = @Ma;
+                    """, conn);
+                route.Parameters.AddWithValue("@Ma", maCB);
+                bool international = Convert.ToInt32(await route.ExecuteScalarAsync()) == 1;
+                decimal min = international ? FlightPricingHelper.InternationalMinBaseFare : FlightPricingHelper.DomesticMinBaseFare;
+                if (giaMoi < min || giaMoi > FlightPricingHelper.MaxBaseFare)
+                    return (false, $"Giá cơ bản phải từ {min:N0}đ đến {FlightPricingHelper.MaxBaseFare:N0}đ.");
+            }
 
             string? oldStatus = null;
             using (var q = new SqlCommand("SELECT TrangThai FROM dbo.ChuyenBay WHERE MaChuyenBay = @Ma;", conn))
@@ -235,10 +405,21 @@ namespace QL_DatVeMayBay.Services
                 oldStatus = (await q.ExecuteScalarAsync())?.ToString();
             }
             if (oldStatus == null) return (false, "Không tìm thấy chuyến bay.");
+            if (trangThaiMoi is "Đã hủy" or "Đổi giờ" or "Hoãn chuyến")
+            {
+                using var affected = new SqlCommand("""
+                    SELECT COUNT(*) FROM dbo.VeMayBay WHERE MaChuyenBay=@Ma
+                        AND TrangThai IN (N'Đã đặt chỗ',N'Đã xuất vé',N'Đã Check-in');
+                    """, conn);
+                affected.Parameters.AddWithValue("@Ma", maCB);
+                if (Convert.ToInt32(await affected.ExecuteScalarAsync()) > 0)
+                    return (false, "Chuyến đã phát sinh vé. Vào mục Sự cố chuyến bay để đổi giờ, hoãn hoặc hủy.");
+            }
 
             using (var up = new SqlCommand(@"
                 UPDATE dbo.ChuyenBay
                 SET TrangThai = @TT,
+                    GiaVeCoBan = COALESCE(@GiaMoi, GiaVeCoBan),
                     CongRaTau = COALESCE(NULLIF(@Cong, N''), CongRaTau),
                     QuayCheckIn = COALESCE(NULLIF(@Quay, N''), QuayCheckIn),
                     BangChuyenHanhLy = COALESCE(NULLIF(@BC, N''), BangChuyenHanhLy),
@@ -247,6 +428,7 @@ namespace QL_DatVeMayBay.Services
                 WHERE MaChuyenBay = @Ma;", conn))
             {
                 up.Parameters.AddWithValue("@TT", trangThaiMoi);
+                up.Parameters.Add("@GiaMoi", SqlDbType.Money).Value = (object?)giaMoi ?? DBNull.Value;
                 up.Parameters.AddWithValue("@Cong", (object?)congRaTau ?? DBNull.Value);
                 up.Parameters.AddWithValue("@Quay", (object?)quayCheckIn ?? DBNull.Value);
                 up.Parameters.AddWithValue("@BC", (object?)bangChuyen ?? DBNull.Value);

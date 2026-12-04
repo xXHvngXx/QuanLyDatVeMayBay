@@ -61,8 +61,12 @@
             string safeId = maVe.Replace("-", "_");
             string trangThai = v["TrangThaiVe"].ToString()!;
             DateTime gioBay = Convert.ToDateTime(v["NgayGioBay"]);
-            DateTime boardingTime = gioBay.AddMinutes(-40);
-            int gateNum = 10 + (Math.Abs(v["MaChuyenBay"].ToString()!.GetHashCode()) % 12);
+            DateTime boardingTime = gioBay.AddMinutes(-30);
+            string gateNum = v["CongRaTau"] == DBNull.Value ? "Chưa công bố" : v["CongRaTau"].ToString()!;
+            string flightState = v["TinhTrangChuyen"].ToString()!;
+            double hours = (gioBay - DateTime.Now).TotalHours;
+            bool canCheckIn = hours >= 1 && hours <= 24
+                && flightState is not ("Đã hủy" or "Đã cất cánh" or "Đã hạ cánh" or "Đã đóng cửa" or "Đóng check-in");
 
             if (trangThai == "Đã Check-in")
             {
@@ -177,7 +181,10 @@
                                 </div>
                                 <div class="small fw-bold font-monospace text-break">* @maVe *</div>
                                 <div class="mt-2">
-                                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=74x74&data=BP_@maVe|@v["MaChuyenBay"]|SEAT_@v["SoGhe"]" alt="QR @maVe" class="border p-1 rounded" width="74" height="74" />
+                                    @if (ViewBag.BoardingQr is Dictionary<string, string> codes && codes.TryGetValue(maVe, out string? qr))
+                                    {
+                                        <img src="data:image/png;base64,@qr" alt="QR @maVe" class="border p-1 rounded" width="74" height="74" />
+                                    }
                                 </div>
                             </div>
                         </div>
@@ -206,7 +213,7 @@
                             <h6 class="fw-bold mt-2 mb-1">@v["TenHanhKhach"] — Ghế @v["SoGhe"] (@v["TenHangGhe"])</h6>
                             <div class="small text-muted">Chuyến @v["MaChuyenBay"]: @v["ThanhPhoDi"] → @v["ThanhPhoDen"] • Khởi hành: @gioBay.ToString("HH:mm dd/MM/yyyy")</div>
                         </div>
-                        @if (trangThai == "Đã xuất vé")
+                        @if (trangThai == "Đã xuất vé" && canCheckIn)
                         {
                             <form method="post" asp-action="ConfirmCheckIn">
                                 @Html.AntiForgeryToken()
@@ -214,10 +221,18 @@
                                 <input type="hidden" name="maDatCho" value="@v["MaDatCho"]" />
                                 <input type="hidden" name="tenHanhKhach" value="@Context.Request.Query["tenHanhKhach"]" />
                                 <input type="hidden" name="soGiayTo" value="@Context.Request.Query["soGiayTo"]" />
+                                <label class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="xacNhanAnToan" value="true" required />
+                                    <span class="form-check-label">Tôi xác nhận tuân thủ quy định về hành lý nguy hiểm.</span>
+                                </label>
                                 <button type="submit" class="btn btn-success rounded-pill px-4">
                                     <i class="bi bi-check2-circle me-1"></i>Xác nhận Check-in &amp; Nhận thẻ
                                 </button>
                             </form>
+                        }
+                        else if (trangThai == "Đã xuất vé")
+                        {
+                            <span class="text-muted small">Check-in trực tuyến mở từ 24 giờ đến 60 phút trước giờ bay cho chuyến còn làm thủ tục.</span>
                         }
                     </div>
                 </div>

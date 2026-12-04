@@ -1,7 +1,6 @@
 @using System.Data
 @{
-    Layout = "_StaffLayout";
-    ViewData["Title"] = "Quản lý Hóa đơn VAT 72h";
+    string queueUrl = Context.Request.Path + Context.Request.QueryString;
     var invoices = ViewBag.Invoices as DataTable;
 }
 <h4 class="fw-bold mb-3"><i class="bi bi-receipt text-danger me-2"></i>Quản lý Xuất &amp; Điều chỉnh Hóa đơn VAT (Hạn 72 giờ)</h4>
@@ -29,6 +28,7 @@
                             {
                                 <form method="post" action="/Admin/HoaDonVAT/Issue" class="d-inline">
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="@queueUrl" />
                                     <input type="hidden" name="maHD" value="@r["MaHD"]" />
                                     <button type="submit" class="btn btn-sm btn-success fw-bold">Cấp số &amp; Xuất VAT</button>
                                 </form>
@@ -37,6 +37,7 @@
                             {
                                 <form method="post" action="/Admin/HoaDonVAT/Adjust" class="d-inline-flex gap-1">
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="@queueUrl" />
                                     <input type="hidden" name="maHD" value="@r["MaHD"]" />
                                     <input type="hidden" name="lyDo" value="Hủy / điều chỉnh theo yêu cầu hoàn hủy vé" />
                                     <button type="submit" class="btn btn-sm btn-outline-danger">Điều chỉnh / Hủy VAT</button>
