@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using QRCoder;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -19,6 +20,12 @@ namespace QL_DatVeMayBay.Services
         string BuildQrUrl(decimal amount, string addInfo);
         string ComputeSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich);
         bool VerifySignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string signature);
+        string ComputeWebhookSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string ketQua, long timestamp, string? maGiaoDichNganHang);
+        bool VerifyWebhookSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string ketQua, long timestamp, string? maGiaoDichNganHang, string signature);
+        (string RawToken, string TokenHash) CreateQrSessionToken();
+        string HashQrToken(string rawToken);
+        byte[] GeneratePngQrCode(string payloadUrl);
+        string ResolvePublicBaseUrl(HttpRequest request);
         Task<PaymentInitiationResult> CreateOrGetTransactionAsync(
             SqlConnection conn,
             string maDatCho,
@@ -35,13 +42,32 @@ namespace QL_DatVeMayBay.Services
         private readonly string _bankCode;
         private readonly string _bankAccount;
         private readonly string _accountName;
+        private readonly string? _publicBaseUrl;
 
-        public SandboxPaymentGateway(IConfiguration config)
+        public SandboxPaymentGateway(IConfiguration config, IHostEnvironment env)
         {
-            _secret = config["PaymentGateway:HmacSecret"] ?? "SkyVNAir_Sandbox_HMAC_Secret_2026_ChangeInProd";
+            string? configuredSecret = config["PaymentGateway:HmacSecret"];
+            if (!env.IsDevelopment())
+            {
+                if (string.IsNullOrWhiteSpace(configuredSecret) || configuredSecret.Length < 32
+                    || configuredSecret.Contains("DevOnly", StringComparison.OrdinalIgnoreCase)
+                    || configuredSecret.Contains("ChangeMe", StringComparison.OrdinalIgnoreCase)
+                    || configuredSecret.Contains("UseUserSecretsInProd", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("PaymentGateway:HmacSecret chưa được cấu hình hợp lệ cho môi trường Production/Staging.");
+                }
+                _secret = configuredSecret;
+            }
+            else
+            {
+                _secret = string.IsNullOrWhiteSpace(configuredSecret)
+                    ? "SkyVNAir_LocalDevOnly_HmacSecret_2026_ChangeInProd"
+                    : configuredSecret;
+            }
             _bankCode = config["PaymentGateway:BankCode"] ?? "MB";
             _bankAccount = config["PaymentGateway:BankAccount"] ?? "0901234567";
             _accountName = config["PaymentGateway:AccountName"] ?? "CONG TY HANG KHONG SKYVN AIR";
+            _publicBaseUrl = config["App:PublicBaseUrl"];
         }
 
         public string ComputeSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich)
@@ -56,9 +82,57 @@ namespace QL_DatVeMayBay.Services
         {
             if (string.IsNullOrWhiteSpace(signature)) return false;
             string expected = ComputeSignature(maGiaoDich, maDatCho, soTien, loaiGiaoDich);
-            return CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(expected),
-                Encoding.UTF8.GetBytes(signature.Trim().ToLowerInvariant()));
+            return FixedTimeEqualsHex(expected, signature);
+        }
+
+        public string ComputeWebhookSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string ketQua, long timestamp, string? maGiaoDichNganHang)
+        {
+            string payload = $"{maGiaoDich}|{maDatCho}|{Math.Round(soTien, 0):0}|{loaiGiaoDich}|{ketQua.Trim().ToUpperInvariant()}|{timestamp}|{maGiaoDichNganHang?.Trim() ?? ""}";
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_secret));
+            byte[] hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        public bool VerifyWebhookSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string ketQua, long timestamp, string? maGiaoDichNganHang, string signature)
+        {
+            if (string.IsNullOrWhiteSpace(signature)) return false;
+            string expected = ComputeWebhookSignature(maGiaoDich, maDatCho, soTien, loaiGiaoDich, ketQua, timestamp, maGiaoDichNganHang);
+            return FixedTimeEqualsHex(expected, signature);
+        }
+
+        private static bool FixedTimeEqualsHex(string expected, string actual)
+        {
+            byte[] expBytes = Encoding.UTF8.GetBytes(expected);
+            byte[] actBytes = Encoding.UTF8.GetBytes(actual.Trim().ToLowerInvariant());
+            return expBytes.Length == actBytes.Length && CryptographicOperations.FixedTimeEquals(expBytes, actBytes);
+        }
+
+        public (string RawToken, string TokenHash) CreateQrSessionToken()
+        {
+            byte[] rawBytes = RandomNumberGenerator.GetBytes(32);
+            string rawToken = Convert.ToBase64String(rawBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            return (rawToken, HashQrToken(rawToken));
+        }
+
+        public string HashQrToken(string rawToken)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes((rawToken ?? "").Trim()));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        public byte[] GeneratePngQrCode(string payloadUrl)
+        {
+            using var qrGenerator = new QRCodeGenerator();
+            using var qrData = qrGenerator.CreateQrCode(payloadUrl, QRCodeGenerator.ECCLevel.M);
+            var qrCode = new PngByteQRCode(qrData);
+            return qrCode.GetGraphic(8);
+        }
+
+        public string ResolvePublicBaseUrl(HttpRequest request)
+        {
+            if (!string.IsNullOrWhiteSpace(_publicBaseUrl))
+                return _publicBaseUrl.TrimEnd('/');
+            return $"{request.Scheme}://{request.Host}".TrimEnd('/');
         }
 
         public async Task<PaymentInitiationResult> CreateOrGetTransactionAsync(
@@ -78,8 +152,8 @@ namespace QL_DatVeMayBay.Services
                     SELECT TOP 1 MaGiaoDich, SoTien, NoiDungCK, QrImageUrl, Signature, HanThanhToan
                     FROM GiaoDichThanhToan
                     WHERE MaDatCho = @Ma AND LoaiGiaoDich = @Loai
-                      AND (TrangThai = N'Chờ duyệt' OR (TrangThai = N'Chờ thanh toán' AND HanThanhToan > GETDATE()))
-                    ORDER BY CASE WHEN TrangThai = N'Chờ duyệt' THEN 0 ELSE 1 END, NgayTao DESC;";
+                      AND (TrangThai IN (N'Chờ duyệt', N'Chờ xác nhận ngân hàng') OR (TrangThai = N'Chờ thanh toán' AND HanThanhToan > GETDATE()))
+                    ORDER BY CASE WHEN TrangThai IN (N'Chờ duyệt', N'Chờ xác nhận ngân hàng') THEN 0 ELSE 1 END, NgayTao DESC;";
                 using var checkCmd = new SqlCommand(checkSql, conn, transaction);
                 checkCmd.Parameters.AddWithValue("@Ma", maDatCho);
                 checkCmd.Parameters.AddWithValue("@Loai", loaiGiaoDich);

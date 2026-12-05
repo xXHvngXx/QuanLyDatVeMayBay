@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.WebEncoders;
@@ -44,7 +45,7 @@ builder.Services.AddAuthentication(AuthSchemes.Cookie)
         options.Cookie.Name = "SkyVN.Auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         options.LoginPath = "/Account/Login";
         options.AccessDeniedPath = "/Home/AccessDenied";
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
@@ -130,6 +131,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthPolicies.VanHanh, p => p.RequireAssertion(ctx => ctx.User.HasStaffRole(5)));
     options.AddPolicy(AuthPolicies.SanBay, p => p.RequireAssertion(ctx => ctx.User.HasStaffRole(6)));
     options.AddPolicy(AuthPolicies.TruongNhom, p => p.RequireAssertion(ctx => ctx.User.IsTeamLead()));
+    options.AddPolicy(AuthPolicies.TaiChinhBaoCao, p => p.RequireAssertion(ctx => ctx.User.HasStaffRole(1, 2)));
+    options.AddPolicy(AuthPolicies.XemYeuCau, p => p.RequireAssertion(ctx => ctx.User.HasStaffRole(1, 2, 4)));
+    options.AddPolicy(AuthPolicies.DanhMucCauHinh, p => p.RequireAssertion(ctx => ctx.User.HasStaffRole(1, 5)));
+    options.AddPolicy(AuthPolicies.DuyetKetCa, p => p.RequireAssertion(ctx => ctx.User.HasStaffRole(2) && ctx.User.IsTeamLead()));
 });
 
 // Core Services
@@ -179,17 +184,43 @@ builder.Services.AddHealthChecks()
         }
     });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+});
+
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options =>
 {
     options.IdleTimeout = TimeSpan.FromMinutes(30);
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
 });
 
 DatabaseHelper.Initialize(builder.Configuration);
 
+if (!builder.Environment.IsDevelopment())
+{
+    string? prodConn = builder.Configuration.GetConnectionString("DefaultConnection");
+    if (string.IsNullOrWhiteSpace(prodConn))
+        throw new InvalidOperationException("Thiếu ConnectionStrings:DefaultConnection trong môi trường Production/Staging.");
+
+    string? hmacSecret = builder.Configuration["PaymentGateway:HmacSecret"];
+    if (string.IsNullOrWhiteSpace(hmacSecret) || hmacSecret.Length < 32
+        || hmacSecret.Contains("DevOnly", StringComparison.OrdinalIgnoreCase)
+        || hmacSecret.Contains("ChangeMe", StringComparison.OrdinalIgnoreCase)
+        || hmacSecret.Contains("UseUserSecretsInProd", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException("PaymentGateway:HmacSecret chưa được cấu hình an toàn (>= 32 ký tự, không dùng secret mẫu Dev) cho môi trường Production/Staging.");
+    }
+}
+
 var app = builder.Build();
+
+// Đảm bảo thư mục lưu trữ nội bộ (App_Data) luôn tồn tại trên mọi máy chạy project
+Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data", "uploads", "payment-proofs"));
+Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data", "fonts"));
 
 if (!app.Environment.IsDevelopment())
 {
@@ -201,8 +232,20 @@ else
     app.UseExceptionHandler("/Home/Error");
 }
 
+app.UseForwardedHeaders();
 app.UseStatusCodePagesWithReExecute("/Home/StatusCodeError", "?code={0}");
 app.UseHttpsRedirection();
+
+// Chặn tuyệt đối truy cập tĩnh vào thư mục biên lai cũ trong wwwroot (chứng từ tài chính chỉ đi qua /Payment/ProofImage đã kiểm IDOR)
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/uploads/payment-proofs", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
 app.UseStaticFiles();
 
 app.UseRouting();

@@ -212,14 +212,83 @@ namespace QL_DatVeMayBay.Controllers
 
         [Authorize(Policy = AuthPolicies.KhachHang)]
         [HttpGet]
-        public async Task<IActionResult> PreviewVoucher(string? maKM, long tienVe)
+        public async Task<IActionResult> PreviewVoucher(string? maKM, decimal tienVe, decimal tienDichVu = 0m, decimal? giaCoBan = null)
         {
             if (string.IsNullOrWhiteSpace(maKM) || maKM.Length > 20 || tienVe < 0)
                 return BadRequest();
             Response.Headers.CacheControl = "no-store";
 
-            var choices = await _promotions.EvaluateVouchersForOrderAsync(User.GetUserId(), tienVe, null, null);
-            var voucher = choices.FirstOrDefault(v => string.Equals(v.MaKM, maKM.Trim(), StringComparison.OrdinalIgnoreCase));
+            string code = maKM.Trim().ToUpperInvariant();
+            string? maKH = User.GetUserId();
+            string? json = HttpContext.Session.GetString("BookingDraft");
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var draft = System.Text.Json.JsonSerializer.Deserialize<BookingDraftModel>(json);
+                if (draft != null && !string.IsNullOrWhiteSpace(draft.MaChuyenBayDi))
+                {
+                    var loaded = await _bookingService.LoadItineraryLegsAsync(
+                        draft.MaChuyenBayDi, draft.HangGheDi, draft.MaChuyenBayDi2,
+                        draft.MaChuyenBayVe, draft.HangGheVe, draft.MaChuyenBayVe2);
+                    if (loaded.Legs.Count > 0)
+                    {
+                        // Tính tổng giá cơ bản của các chặng ĐỦ ĐIỀU KIỆN trực tiếp từ dữ liệu server (khớp sp_TinhVoucherSkyVN_V5)
+                        decimal serverBaseTotal = _pricingService.CalculateEstimatedFareTotal(loaded.Legs, draft.NguoiLon, draft.TreEm, draft.EmBe);
+                        decimal extraUpgrade = giaCoBan.HasValue ? Math.Max(0m, Math.Min(tienVe, giaCoBan.Value) - serverBaseTotal) : 0m;
+                        decimal eligibleBaseSum = 0m;
+                        string? firstReason = null;
+                        VoucherEligibility? matchedSample = null;
+
+                        for (int i = 0; i < loaded.Legs.Count; i++)
+                        {
+                            var leg = loaded.Legs[i];
+                            string? legRoute = leg.TryGetValue("MaTuyenBay", out var tb) ? tb?.ToString() : null;
+                            string? legAirline = leg.TryGetValue("MaHang", out var mh) ? mh?.ToString() : null;
+                            string? legClass = leg.TryGetValue("SelectedHangGhe", out var hg) ? hg?.ToString() : draft.HangGheDi;
+                            DateTime? legDate = leg.TryGetValue("NgayGioBay", out var ngb) && ngb is DateTime dt ? dt : null;
+                            decimal legBase = _pricingService.CalculateEstimatedFareTotal(new List<Dictionary<string, object>> { leg }, draft.NguoiLon, draft.TreEm, draft.EmBe);
+                            if (i == 0) legBase += extraUpgrade;
+
+                            var legChoices = await _promotions.EvaluateVouchersForOrderAsync(
+                                maKH, tienVe, legRoute, legAirline, draft.MaGoiGia, legClass, legDate, tienDichVu, legBase);
+                            var vLeg = legChoices.FirstOrDefault(v => string.Equals(v.MaKM, code, StringComparison.OrdinalIgnoreCase));
+                            if (vLeg == null)
+                                return Json(new { eligible = false, message = "Mã voucher không hợp lệ hoặc đã hết hạn." });
+                            if (vLeg.HopLe)
+                            {
+                                eligibleBaseSum += legBase;
+                                matchedSample ??= vLeg;
+                            }
+                            else
+                            {
+                                firstReason ??= vLeg.LyDo;
+                            }
+                        }
+
+                        if (matchedSample == null)
+                            return Json(new { eligible = false, message = firstReason ?? "Không có chặng bay nào trong đơn thỏa mãn điều kiện mã khuyến mãi." });
+
+                        // Tính tổng giảm giá cuối cùng trên tổng giá cơ bản của các chặng đủ điều kiện
+                        decimal finalDiscount;
+                        if (matchedSample.LoaiKM == "MIEN_PHI_DICH_VU")
+                        {
+                            finalDiscount = matchedSample.UocTinhGiam;
+                        }
+                        else
+                        {
+                            finalDiscount = (matchedSample.LoaiKM == "SO_TIEN_CO_DINH" || (matchedSample.LoaiKM == "FLASH_SALE" && matchedSample.GiaTriGiam > 0 && matchedSample.PhanTramGiam == 0m))
+                                ? matchedSample.GiaTriGiam
+                                : Math.Round(eligibleBaseSum * (matchedSample.PhanTramGiam / 100m) / 1000m, 0, MidpointRounding.AwayFromZero) * 1000m;
+                            if (matchedSample.GiamToiDa > 0 && finalDiscount > matchedSample.GiamToiDa) finalDiscount = matchedSample.GiamToiDa;
+                            if (finalDiscount > eligibleBaseSum) finalDiscount = eligibleBaseSum;
+                        }
+                        return Json(new { eligible = true, message = "Đủ điều kiện áp dụng", discount = finalDiscount });
+                    }
+                }
+            }
+
+            var choices = await _promotions.EvaluateVouchersForOrderAsync(
+                maKH, tienVe, null, null, null, null, null, tienDichVu, null);
+            var voucher = choices.FirstOrDefault(v => string.Equals(v.MaKM, code, StringComparison.OrdinalIgnoreCase));
             return voucher == null
                 ? Json(new { eligible = false, message = "Mã voucher không hợp lệ hoặc đã hết hạn." })
                 : Json(new { eligible = voucher.HopLe, message = voucher.LyDo, discount = voucher.UocTinhGiam });
@@ -301,7 +370,7 @@ namespace QL_DatVeMayBay.Controllers
                 draft.MaChuyenBayDi, draft.MaChuyenBayDi2, draft.MaChuyenBayVe, draft.MaChuyenBayVe2,
                 gheDiIds, gheDi2Ids, gheVeIds, gheVe2Ids,
                 draft.Passengers, draft.NguoiLienHe, draft.SdtLienHe, draft.EmailLienHe,
-                selectedServiceIds, appliedVoucher, hangDi: draft.HangGheDi, hangVe: draft.HangGheVe,
+                selectedServiceIds, appliedVoucher, maGoiGia: draft.MaGoiGia, hangDi: draft.HangGheDi, hangVe: draft.HangGheVe,
                 confirmedTotal: expectedAmount, selectedSeatsDi: selectedDi, selectedSeatsDi2: selectedDi2,
                 selectedSeatsVe: selectedVe, selectedSeatsVe2: selectedVe2, ticketServices: ticketServices);
 
@@ -525,11 +594,12 @@ namespace QL_DatVeMayBay.Controllers
             }
 
             string curTxnStatus = ViewBag.TransactionStatus?.ToString() ?? "Chờ thanh toán";
-            int remainingSec = curTxnStatus == "Chờ duyệt"
+            bool isUnderReview = curTxnStatus is "Chờ duyệt" or "Chờ xác nhận ngân hàng";
+            int remainingSec = isUnderReview
                 ? Math.Max(600, (int)(txn.HanThanhToan - DateTime.Now).TotalSeconds)
                 : Math.Max(0, (int)(txn.HanThanhToan - DateTime.Now).TotalSeconds);
 
-            if (curTxnStatus is not ("Chờ thanh toán" or "Chờ duyệt") || (!curTxnStatus.Equals("Chờ duyệt") && remainingSec == 0))
+            if (curTxnStatus is not ("Chờ thanh toán" or "Chờ duyệt" or "Chờ xác nhận ngân hàng") || (!isUnderReview && remainingSec == 0))
             {
                 TempData["Info"] = curTxnStatus == "Chờ thanh toán" ? "Giao dịch đã hết thời gian thanh toán." : $"Giao dịch hiện {curTxnStatus.ToLowerInvariant()}.";
                 return RedirectToAction(nameof(Lookup), new { maDatCho = pnr });
@@ -642,6 +712,7 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ChangeSeatAfterBooking(string maDatCho, string maVe, int maGheMoi)
         {
+            if (User.IsStaff() && !User.HasStaffRole(3, 4)) return Forbid();
             if (!await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp())) return Forbid();
             var (ok, msg) = await _ticketService.ChangeSeatAsync(maVe, maGheMoi, User.GetUserType() ?? "KH", User.GetUserId()!, User.GetDisplayName(), ClientIp());
             if (ok) TempData["Success"] = msg;
@@ -687,6 +758,7 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RequestVatInvoice(string maDatCho, string loaiHoaDonVAT, string? tenCongTyVAT, string? maSoThueVAT, string? diaChiCongTyVAT, string? emailNhanHoaDon)
         {
+            if (User.IsStaff() && !User.HasStaffRole(2, 3, 4)) return Forbid();
             if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp())) return Forbid();
             if (loaiHoaDonVAT == "Doanh nghiệp")
             {
@@ -1127,6 +1199,7 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CancelTicket(string maDatCho, string maVe, string lyDo, string? taiKhoanNhanHoan = null)
         {
+            if (User.IsStaff() && !User.HasStaffRole(3, 4)) return Forbid();
             if (!await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp())) return Forbid();
 
             var res = await _refundService.SubmitCancelRequestAsync(
@@ -1142,6 +1215,7 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RescheduleTicket(string maDatCho, string maVeCu, string maChuyenBayMoi, int maGheMoi, string maHangGheMoi, string? lyDo = null)
         {
+            if (User.IsStaff() && !User.HasStaffRole(3, 4)) return Forbid();
             if (!await _bookingService.CanAccessTicketAsync(User, maVeCu, ClientIp())) return Forbid();
 
             var res = await _refundService.SubmitRescheduleRequestAsync(
@@ -1297,7 +1371,7 @@ namespace QL_DatVeMayBay.Controllers
             if (pdf)
             {
                 var hd = dtHD.Rows[0];
-                var model = Document("HOA_DON_VAT", Text(hd,"MaHD"), "BM3 · Hóa đơn GTGT điện tử mô phỏng");
+                var model = Document("HOA_DON_VAT", Text(hd,"MaHD"), "Hóa đơn Giá trị Gia tăng Điện tử");
                 model.NguoiNhan = hd.IsNull("TenCongTyVAT") ? Text(hd,"TenKH") : Text(hd,"TenCongTyVAT");
                 model.TongTien = Convert.ToDecimal(hd["TongTien"]);
                 decimal? tax = InvoiceTax.VatIncluded(model.TongTien.Value, hd["ThueSuatGTGT"]);
@@ -1313,15 +1387,15 @@ namespace QL_DatVeMayBay.Controllers
                 }
                 else
                     model.GhiChuChanTrang.Add("Hóa đơn cũ chưa ghi thuế suất GTGT mô phỏng.");
-                model.GhiChuChanTrang.Add("Chứng từ mô phỏng phục vụ đồ án.");
-                return await DownloadDocumentAsync(model, "BM3");
+                model.GhiChuChanTrang.Add("Chứng từ điện tử SkyVN Air.");
+                return await DownloadDocumentAsync(model, "HoaDonVAT");
             }
             return View("Invoice");
         }
         private PdfDocumentModel Document(string type, string reference, string title) => new()
         {
             LoaiChungTu = type, MaThamChieu = reference, TieuDe = title,
-            BaseVerifyUrl = $"{Request.Scheme}://{Request.Host}", NguoiLap = "SkyVN Air"
+            BaseVerifyUrl = _paymentGateway.ResolvePublicBaseUrl(Request), NguoiLap = "SkyVN Air"
         };
 
         private async Task<IActionResult> DownloadDocumentAsync(PdfDocumentModel model, string form)

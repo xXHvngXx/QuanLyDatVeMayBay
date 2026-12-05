@@ -14,6 +14,7 @@ namespace QL_DatVeMayBay.Models
         public int TreEm { get; set; }
         public int EmBe { get; set; }
         public string? MaKM { get; set; }
+        public string? MaGoiGia { get; set; }
         public string NguoiLienHe { get; set; } = string.Empty;
         public string SdtLienHe { get; set; } = string.Empty;
         public string EmailLienHe { get; set; } = string.Empty;
@@ -51,6 +52,11 @@ namespace QL_DatVeMayBay.Models
             if (infants > adults)
                 return "Mỗi Người lớn chỉ được kèm tối đa 1 Em bé (< 2 tuổi) ngồi cùng.";
 
+            var adultNames = passengers
+                .Where(x => x.LoaiHanhKhach == "Người lớn" && !string.IsNullOrWhiteSpace(x.TenHanhKhach))
+                .Select(x => x.TenHanhKhach.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             var seenDocs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             for (int i = 0; i < passengers.Count; i++)
@@ -63,14 +69,18 @@ namespace QL_DatVeMayBay.Models
                 if (p.NgaySinh >= DateTime.Today)
                     return $"Hành khách #{idx} ({p.TenHanhKhach}): Ngày sinh không hợp lệ.";
 
-                int age = CalculateAgeAtDate(p.NgaySinh, firstFlightDate);
+                int ageFirst = CalculateAgeAtDate(p.NgaySinh, firstFlightDate);
+                int ageLast = CalculateAgeAtDate(p.NgaySinh, lastFlightDate);
 
-                if (p.LoaiHanhKhach == "Người lớn" && age < 12)
-                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Loại 'Người lớn' yêu cầu từ 12 tuổi trở lên tại ngày bay (tuổi tính được: {age}).";
-                if (p.LoaiHanhKhach == "Trẻ em" && (age < 2 || age >= 12))
-                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Loại 'Trẻ em' phải từ 2 đến dưới 12 tuổi tại ngày bay (tuổi tính được: {age}).";
-                if (p.LoaiHanhKhach == "Em bé" && age >= 2)
-                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Loại 'Em bé' phải dưới 2 tuổi tại ngày bay (tuổi tính được: {age}).";
+                if (p.LoaiHanhKhach == "Người lớn" && (ageFirst < 12 || ageLast < 12))
+                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Loại 'Người lớn' yêu cầu từ 12 tuổi trở lên tại mọi chặng bay (tuổi tính được: {ageFirst}).";
+                if (p.LoaiHanhKhach == "Trẻ em" && (ageFirst < 2 || ageLast < 2 || ageFirst >= 12 || ageLast >= 12))
+                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Loại 'Trẻ em' phải từ 2 đến dưới 12 tuổi tại cả chặng đi ({ageFirst} tuổi) và chặng về ({ageLast} tuổi). Nếu sinh nhật rơi vào giữa hành trình, vui lòng tách thành hai vé một chiều.";
+                if (p.LoaiHanhKhach == "Em bé" && (ageFirst >= 2 || ageLast >= 2))
+                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Loại 'Em bé' phải dưới 2 tuổi tại mọi chặng bay (chặng đi: {ageFirst} tuổi, chặng về: {ageLast} tuổi). Nếu bé tròn 2 tuổi trước chuyến về, vui lòng tách đơn theo chặng.";
+
+                if (p.LoaiHanhKhach == "Em bé" && !string.IsNullOrWhiteSpace(p.NguoiLonDiCung) && !adultNames.Contains(p.NguoiLonDiCung.Trim()))
+                    return $"Hành khách #{idx} ({p.TenHanhKhach}): Người lớn đi cùng '{p.NguoiLonDiCung}' phải khớp họ tên một Người lớn trong cùng đơn đặt vé.";
 
                 string doc = (p.SoGiayTo ?? string.Empty).Trim().ToUpperInvariant();
                 if (string.IsNullOrWhiteSpace(doc))
@@ -111,6 +121,8 @@ namespace QL_DatVeMayBay.Models
                         return $"Hành khách #{idx} ({p.TenHanhKhach}): Vui lòng nhập số/mã Giấy khai sinh hợp lệ.";
                     if (string.IsNullOrWhiteSpace(p.NguoiLonDiCung))
                         return $"Hành khách #{idx} ({p.TenHanhKhach}): Trẻ em/Em bé cần khai báo tên Người lớn đi cùng.";
+                    if (!adultNames.Contains(p.NguoiLonDiCung.Trim()))
+                        return $"Hành khách #{idx} ({p.TenHanhKhach}): Người lớn đi cùng '{p.NguoiLonDiCung}' không nằm trong danh sách Người lớn của đơn đặt chỗ.";
                 }
 
                 if (p.LoaiHanhKhach != "Em bé" && !seenDocs.Add($"{p.LoaiGiayTo}:{doc}"))

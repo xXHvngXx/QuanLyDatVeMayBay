@@ -92,6 +92,8 @@ namespace QL_DatVeMayBay.Controllers
             else if (User.HasStaffRole(4))
             {
                 if (!maPhong.HasValue) return BadRequest();
+                if (!await _chat.CanAccessChatRoomAsync(maPhong.Value, User.GetUserId()!, User.IsTeamLead()))
+                    return Forbid();
                 targetRoom = maPhong.Value;
             }
             else return Forbid();

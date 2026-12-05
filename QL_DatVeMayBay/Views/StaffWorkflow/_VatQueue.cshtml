@@ -3,7 +3,7 @@
     string queueUrl = Context.Request.Path + Context.Request.QueryString;
     var invoices = ViewBag.Invoices as DataTable;
 }
-<h4 class="fw-bold mb-3"><i class="bi bi-receipt text-danger me-2"></i>Quản lý Xuất &amp; Điều chỉnh Hóa đơn VAT (Hạn 72 giờ)</h4>
+<h4 class="fw-bold mb-3"><i class="bi bi-receipt text-danger me-2"></i>Quản lý Xuất &amp; Điều chỉnh Hóa đơn VAT Điện tử (NĐ 70/2025)</h4>
 
 <div class="card card-modern p-3 table-responsive">
     <table class="table table-sm table-hover align-middle small mb-0">
@@ -24,7 +24,7 @@
                         <td><span class="badge @(stVat=="Đã xuất VAT"?"bg-success":stVat=="Đã hủy/điều chỉnh"?"bg-danger":"bg-secondary")">@stVat</span></td>
                         <td>@r["TenNVXuatVAT"]</td>
                         <td class="text-nowrap">
-                            @if (stVat != "Đã xuất VAT")
+                            @if (stVat is "Chưa yêu cầu" or "Chưa xuất" or "")
                             {
                                 <form method="post" action="/Admin/HoaDonVAT/Issue" class="d-inline">
                                     @Html.AntiForgeryToken()
@@ -33,7 +33,7 @@
                                     <button type="submit" class="btn btn-sm btn-success fw-bold">Cấp số &amp; Xuất VAT</button>
                                 </form>
                             }
-                            else
+                            else if (stVat == "Đã xuất VAT")
                             {
                                 <form method="post" action="/Admin/HoaDonVAT/Adjust" class="d-inline-flex gap-1">
                                     @Html.AntiForgeryToken()
@@ -42,6 +42,10 @@
                                     <input type="hidden" name="lyDo" value="Hủy / điều chỉnh theo yêu cầu hoàn hủy vé" />
                                     <button type="submit" class="btn btn-sm btn-outline-danger">Điều chỉnh / Hủy VAT</button>
                                 </form>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary me-1">Đã khóa điều chỉnh</span>
                             }
                             <a asp-controller="Booking" asp-action="Invoice" asp-route-maDatCho="@r["MaDatCho"]" class="btn btn-sm btn-outline-primary">In HĐ</a>
                         </td>

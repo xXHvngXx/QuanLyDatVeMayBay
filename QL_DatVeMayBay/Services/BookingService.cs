@@ -21,6 +21,7 @@ namespace QL_DatVeMayBay.Services
 
     public interface IBookingService
     {
+        Task<bool> IsCustomerOwnerAsync(ClaimsPrincipal user, string maDatCho, string? ipAddress = null);
         Task<bool> CanAccessBookingAsync(ClaimsPrincipal user, string maDatCho, string? ipAddress = null);
         Task<bool> CanAccessTicketAsync(ClaimsPrincipal user, string maVe, string? ipAddress = null);
         Task<bool> CanAccessRequestAsync(ClaimsPrincipal user, int maYeuCau, string? ipAddress = null);
@@ -117,11 +118,9 @@ namespace QL_DatVeMayBay.Services
             LookupFailures.TryRemove(key, out _);
         }
 
-        public async Task<bool> CanAccessBookingAsync(ClaimsPrincipal user, string maDatCho, string? ipAddress = null)
+        public async Task<bool> IsCustomerOwnerAsync(ClaimsPrincipal user, string maDatCho, string? ipAddress = null)
         {
-            if (string.IsNullOrWhiteSpace(maDatCho)) return false;
-            if (user.IsStaff()) return true;
-            if (!user.IsCustomer()) return false;
+            if (string.IsNullOrWhiteSpace(maDatCho) || !user.IsCustomer()) return false;
 
             string? maKH = user.GetUserId();
             using var conn = new SqlConnection(_connStr);
@@ -134,15 +133,34 @@ namespace QL_DatVeMayBay.Services
             if (!ok)
             {
                 await _audit.LogAsync("KH", maKH, user.GetDisplayName(), "IDOR_BLOCKED", "PhieuDatCho", maDatCho,
-                    null, new { AttemptedPNR = maDatCho, Owner = owner }, ipAddress);
+                    null, new { AttemptedPNR = maDatCho, Owner = owner, OwnerOnlyCheck = true }, ipAddress);
             }
             return ok;
+        }
+
+        public async Task<bool> CanAccessBookingAsync(ClaimsPrincipal user, string maDatCho, string? ipAddress = null)
+        {
+            if (string.IsNullOrWhiteSpace(maDatCho)) return false;
+            if (user.IsStaff())
+            {
+                if (user.HasStaffRole(1, 2, 3, 4, 6)) return true;
+                await _audit.LogAsync("NV", user.GetUserId(), user.GetDisplayName(), "IDOR_BLOCKED", "PhieuDatCho", maDatCho,
+                    null, new { AttemptedPNR = maDatCho, RoleId = user.GetRoleId() }, ipAddress);
+                return false;
+            }
+            return await IsCustomerOwnerAsync(user, maDatCho, ipAddress);
         }
 
         public async Task<bool> CanAccessTicketAsync(ClaimsPrincipal user, string maVe, string? ipAddress = null)
         {
             if (string.IsNullOrWhiteSpace(maVe)) return false;
-            if (user.IsStaff()) return true;
+            if (user.IsStaff())
+            {
+                if (user.HasStaffRole(1, 2, 3, 4, 6)) return true;
+                await _audit.LogAsync("NV", user.GetUserId(), user.GetDisplayName(), "IDOR_BLOCKED", "VeMayBay", maVe,
+                    null, new { AttemptedMaVe = maVe, RoleId = user.GetRoleId() }, ipAddress);
+                return false;
+            }
             if (!user.IsCustomer()) return false;
 
             string? maKH = user.GetUserId();
@@ -167,7 +185,13 @@ namespace QL_DatVeMayBay.Services
 
         public async Task<bool> CanAccessRequestAsync(ClaimsPrincipal user, int maYeuCau, string? ipAddress = null)
         {
-            if (user.IsStaff()) return true;
+            if (user.IsStaff())
+            {
+                if (user.HasStaffRole(1, 2, 4)) return true;
+                await _audit.LogAsync("NV", user.GetUserId(), user.GetDisplayName(), "IDOR_BLOCKED", "YeuCauHuyDoiVe", maYeuCau.ToString(),
+                    null, new { AttemptedMaYeuCau = maYeuCau, RoleId = user.GetRoleId() }, ipAddress);
+                return false;
+            }
             if (!user.IsCustomer()) return false;
 
             string? maKH = user.GetUserId();
@@ -412,7 +436,7 @@ namespace QL_DatVeMayBay.Services
                     decimal giaCoBanFinal = pax.LoaiHanhKhach switch
                     {
                         "Em bé" => FlightPricingHelper.InfantFare(giaCoBanChuyen),
-                        "Trẻ em" => FlightPricingHelper.ChildFare(giaSauHang),
+                        "Trẻ em" => FlightPricingHelper.ChildFare(giaSauHang, legIntl),
                         _ => giaSauHang
                     };
                     decimal thuePhiFinal = pax.LoaiHanhKhach switch
@@ -456,7 +480,30 @@ namespace QL_DatVeMayBay.Services
             {
                 DateTime hanTT = DateTime.Now.AddMinutes(15);
                 decimal tongThanhToanVe = 0m;
+                decimal tienGiamDichVu = 0m;
                 using var tx = conn.BeginTransaction();
+
+                // Tính trước tổng tiền dịch vụ dự kiến để sp_TinhVoucherSkyVN_V5 đánh giá chính xác ưu đãi MIEN_PHI_DICH_VU
+                decimal tienDichVuDuKien = 0m;
+                if (selectedServiceIds != null && selectedServiceIds.Count > 0)
+                {
+                    foreach (var maDV in selectedServiceIds.Distinct())
+                    {
+                        using var qDv = new SqlCommand("SELECT DonGia FROM dbo.DichVuBoSung WHERE MaDV = @MaDV AND TrangThai = 1;", conn, tx);
+                        qDv.Parameters.AddWithValue("@MaDV", maDV);
+                        if (await qDv.ExecuteScalarAsync() is decimal dVal) tienDichVuDuKien += dVal;
+                    }
+                }
+                if (ticketServices != null)
+                {
+                    foreach (var selection in ticketServices.Distinct())
+                    {
+                        using var qTsv = new SqlCommand("SELECT DonGia FROM dbo.DichVuBoSung WHERE MaDV = @MaDV AND TrangThai = 1 AND LoaiDV <> N'Chọn ghế';", conn, tx);
+                        qTsv.Parameters.AddWithValue("@MaDV", selection.ServiceCode);
+                        if (await qTsv.ExecuteScalarAsync() is decimal tVal) tienDichVuDuKien += tVal;
+                    }
+                }
+
                 using (var cmd = new SqlCommand("sp_DatVeMayBay_Batch", conn, tx))
                 {
                     cmd.CommandType = CommandType.StoredProcedure;
@@ -471,12 +518,16 @@ namespace QL_DatVeMayBay.Services
                     var pTvp = cmd.Parameters.AddWithValue("@DSVe", tvp);
                     pTvp.SqlDbType = SqlDbType.Structured;
                     pTvp.TypeName = "ChiTietDatVe_Type";
+                    cmd.Parameters.AddWithValue("@MaGoiGia", string.IsNullOrWhiteSpace(maGoiGia) ? DBNull.Value : maGoiGia.Trim().ToUpperInvariant());
+                    cmd.Parameters.AddWithValue("@TienDichVuDuKien", tienDichVuDuKien);
 
                     using var rd = await cmd.ExecuteReaderAsync();
                     if (await rd.ReadAsync())
                     {
                         tongThanhToanVe = rd.GetDecimal(1);
                         hanTT = rd.GetDateTime(2);
+                        if (rd.FieldCount > 5 && !rd.IsDBNull(5))
+                            tienGiamDichVu = rd.GetDecimal(5);
                     }
                 }
 
@@ -490,7 +541,10 @@ namespace QL_DatVeMayBay.Services
                     {
                         if (selection.PassengerIndex < 0 || selection.PassengerIndex >= passengers.Count ||
                             !flightCodes.Contains(selection.FlightCode))
+                        {
+                            tx.Rollback();
                             return new UnifiedHoldResult(false, null, null, "Dịch vụ không khớp hành khách hoặc chặng bay.");
+                        }
                         using var addon = new SqlCommand("""
                             INSERT dbo.ChiTietDichVuDatVe (MaDatCho, MaVe, MaDV, SoLuong, DonGia, ThanhTien)
                             OUTPUT INSERTED.ThanhTien
@@ -508,18 +562,22 @@ namespace QL_DatVeMayBay.Services
                         addon.Parameters.AddWithValue("@PassengerType", passengers[selection.PassengerIndex].LoaiHanhKhach);
                         addon.Parameters.AddWithValue("@DV", selection.ServiceCode);
                         if (await addon.ExecuteScalarAsync() is not decimal amount)
+                        {
+                            tx.Rollback();
                             return new UnifiedHoldResult(false, null, null, "Dịch vụ đã chọn không còn khả dụng trên chặng bay.");
+                        }
                         tienDichVu += amount;
                     }
                 }
 
-                if (confirmedTotal.HasValue && confirmedTotal.Value != tongThanhToanVe + tienDichVu)
+                decimal finalTotal = tongThanhToanVe + Math.Max(0m, tienDichVu - tienGiamDichVu);
+                if (confirmedTotal.HasValue && confirmedTotal.Value != finalTotal)
                 {
                     tx.Rollback();
                     return new UnifiedHoldResult(false, null, null, "Giá vé hoặc dịch vụ đã thay đổi. Vui lòng kiểm tra lại số tiền trước khi xác nhận.");
                 }
 
-                var txn = await _paymentGateway.CreateOrGetTransactionAsync(conn, pnr, "VE_MAY_BAY", "VietQR", tongThanhToanVe + tienDichVu, hanTT, transaction: tx);
+                var txn = await _paymentGateway.CreateOrGetTransactionAsync(conn, pnr, "VE_MAY_BAY", "VietQR", finalTotal, hanTT, transaction: tx);
 
                 if (tienDichVu > 0)
                 {
@@ -528,6 +586,20 @@ namespace QL_DatVeMayBay.Services
                     cmdLink.Parameters.AddWithValue("@Ma", pnr);
                     await cmdLink.ExecuteNonQueryAsync();
                 }
+
+                await _audit.LogInTransactionAsync(conn, tx, "KH", maKH, nguoiLienHe,
+                    "HOLD_PNR_CREATED", "PhieuDatCho", pnr,
+                    null,
+                    new
+                    {
+                        MaDatCho = pnr,
+                        MaGiaoDich = txn.MaGiaoDich,
+                        LoaiHanhTrinh = loaiHanhTrinh,
+                        MaGoiGia = maGoiGia,
+                        MaKM = maKM,
+                        SoVe = tvp.Rows.Count,
+                        TongThanhToan = finalTotal
+                    });
 
                 tx.Commit();
 
@@ -539,7 +611,7 @@ namespace QL_DatVeMayBay.Services
 
                 await _notification.GuiAsync("KH", maKH, "GIU_CHO_15P",
                     $"Giữ chỗ thành công PNR {pnr}",
-                    $"Đơn đặt chỗ {pnr} đang được giữ chỗ đến {hanTT:HH:mm dd/MM/yyyy}. Tổng thanh toán: {(tongThanhToanVe + tienDichVu):N0}đ.",
+                    $"Đơn đặt chỗ {pnr} đang được giữ chỗ đến {hanTT:HH:mm dd/MM/yyyy}. Tổng thanh toán: {finalTotal:N0}đ.",
                     $"/Booking/Payment?maDatCho={pnr}&maGD={txn.MaGiaoDich}",
                     pnr,
                     "Thông tin",

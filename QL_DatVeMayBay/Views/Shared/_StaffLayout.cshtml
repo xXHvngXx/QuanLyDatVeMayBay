@@ -70,7 +70,7 @@
                     </li>
                     <li class="nav-item">
                         <a class="nav-link text-white @(path.StartsWith("/admin/hoadonvat")?"active bg-danger":"")" href="/Admin/HoaDonVAT">
-                            <i class="bi bi-receipt me-2"></i>Hóa đơn VAT (72 giờ)
+                            <i class="bi bi-receipt me-2"></i>Hóa đơn VAT (NĐ 70/2025)
                         </a>
                     </li>
                     <li class="nav-item">
@@ -125,7 +125,17 @@
                     <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Quản trị hệ thống</li>
                     <li class="nav-item">
                         <a class="nav-link text-white @(path.StartsWith("/admin/dashboard")?"active bg-danger":"")" asp-controller="Admin" asp-action="Dashboard">
-                            <i class="bi bi-speedometer2 me-2"></i>Tổng quan KPI &amp; Doanh thu
+                            <i class="bi bi-speedometer2 me-2"></i>Tổng quan KPI &amp; Giám sát
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link text-white @(path.StartsWith("/admin/revenuereport")?"active bg-danger":"")" href="/Admin/RevenueReport">
+                            <i class="bi bi-graph-up-arrow me-2"></i>Báo cáo Doanh thu
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link text-white @(path.StartsWith("/admin/danhmuc")?"active bg-danger":"")" href="/Admin/DanhMuc">
+                            <i class="bi bi-database-gear me-2"></i>Cấu hình Giá, Thuế &amp; Danh mục
                         </a>
                     </li>
                     <li class="nav-item">

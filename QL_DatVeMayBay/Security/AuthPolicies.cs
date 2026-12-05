@@ -30,6 +30,10 @@ namespace QL_DatVeMayBay.Security
         public const string VanHanh = "VanHanh";
         public const string SanBay = "SanBay";
         public const string TruongNhom = "TruongNhom";
+        public const string TaiChinhBaoCao = "TaiChinhBaoCao";
+        public const string XemYeuCau = "XemYeuCau";
+        public const string DanhMucCauHinh = "DanhMucCauHinh";
+        public const string DuyetKetCa = "DuyetKetCa";
     }
 
     public static class ClaimsPrincipalExtensions
@@ -57,19 +61,23 @@ namespace QL_DatVeMayBay.Security
         public static string GetRoleName(this ClaimsPrincipal? user) =>
             user?.FindFirstValue(SkyClaimTypes.RoleName) ?? string.Empty;
 
+        /// <summary>
+        /// Chỉ nhân viên được cấp cờ LaTruongNhom = 1 mới là Trưởng nhóm (không tự nâng Role 5 thành Trưởng nhóm).
+        /// </summary>
         public static bool IsTeamLead(this ClaimsPrincipal? user)
         {
             if (!user.IsStaff()) return false;
-            int role = user.GetRoleId();
-            if (role == 1 || role == 5) return true;
             return user?.FindFirstValue(SkyClaimTypes.LaTruongNhom) == "1";
         }
 
+        /// <summary>
+        /// Kiểm tra chặt chẽ theo danh sách RoleID được phép (không dùng wildcard cho Admin RoleID=1 thực hiện thay nghiệp vụ nhân viên).
+        /// </summary>
         public static bool HasStaffRole(this ClaimsPrincipal? user, params int[] allowedRoles)
         {
             if (!user.IsStaff()) return false;
             int role = user.GetRoleId();
-            return role == 1 || allowedRoles.Contains(role);
+            return allowedRoles.Contains(role);
         }
     }
 }

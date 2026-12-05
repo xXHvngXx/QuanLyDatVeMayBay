@@ -245,23 +245,15 @@
                                             }
                                         </td>
                                         <td>
-                                            @if (stGD == "Chờ duyệt" && (roleId == 1 || roleId == 2))
+                                            @if ((stGD == "Chờ duyệt" || stGD == "Chờ xác nhận ngân hàng") && roleId == 2)
                                             {
-                                                <div class="d-flex flex-column gap-1">
-                                                    <form method="post" asp-action="ApprovePayment">
-                                                        <input type="hidden" name="maGiaoDich" value="@g["MaGiaoDich"]" />
-                                                        <input type="hidden" name="chapNhan" value="true" />
-                                                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">
-                                                            <i class="bi bi-check-lg me-1"></i>Duyệt &amp; Xuất vé
-                                                        </button>
-                                                    </form>
-                                                    <form method="post" asp-action="ApprovePayment" class="input-group input-group-sm">
-                                                        <input type="hidden" name="maGiaoDich" value="@g["MaGiaoDich"]" />
-                                                        <input type="hidden" name="chapNhan" value="false" />
-                                                        <input type="text" name="lyDoTuChoi" class="form-control" placeholder="Lý do từ chối..." />
-                                                        <button type="submit" class="btn btn-outline-danger">Từ chối</button>
-                                                    </form>
-                                                </div>
+                                                <a href="/Admin/ThuNgan?tab=vietqr" class="btn btn-sm btn-warning fw-bold">
+                                                    <i class="bi bi-cash-coin me-1"></i>Xử lý tại Thu ngân
+                                                </a>
+                                            }
+                                            else if (stGD is "Chờ duyệt" or "Chờ xác nhận ngân hàng")
+                                            {
+                                                <span class="badge bg-info text-dark">Chờ Thu ngân đối soát</span>
                                             }
                                             else if (stGD == "Thành công")
                                             {
@@ -405,10 +397,11 @@
                                         <td>@r["SoGheTrong"] / @r["TongSoGhe"]</td>
                                         <td>
                                             <span class="badge bg-success">@r["TrangThaiChuyenBay"]</span>
-                                            @if (roleId == 1)
+                                            @if (roleId == 5)
                                             {
                                                 <a href="/Admin/VanHanh?ngay=@Convert.ToDateTime(r["NgayGioBay"]).ToString("yyyy-MM-dd")" class="btn btn-sm btn-outline-primary">Chỉnh lịch</a>
                                                 <form method="post" asp-action="UpdateFlightStatus" class="d-inline-flex gap-1 mt-1">
+                                                    @Html.AntiForgeryToken()
                                                     <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
                                                     <select name="trangThai" class="form-select form-select-sm py-0" style="width:auto;font-size:.75rem;">
                                                         <option value="Đang mở bán">Mở bán</option>
@@ -431,28 +424,19 @@
 
         <!-- TAB 5: KHUYẾN MÃI (UC13) -->
         <div class="tab-pane fade @(tab == "promos" ? "show active" : "")" id="tab-promos">
-            @if (roleId == 1)
-            {
-                <div class="card card-modern p-4 mb-4">
-                    <h6 class="fw-bold text-primary mb-3"><i class="bi bi-ticket-detailed-fill me-1"></i>Phát hành Voucher Khuyến mãi mới</h6>
-                    <form method="post" asp-action="AddPromo" class="row g-2 align-items-end">
-                        <div class="col-md-2"><label class="form-label small">Mã KM</label><input type="text" name="maKM" class="form-control form-control-sm" placeholder="TET2027" required /></div>
-                        <div class="col-md-3"><label class="form-label small">Tên chương trình</label><input type="text" name="tenKM" class="form-control form-control-sm" placeholder="Ưu đãi Tết 2027" required /></div>
-                        <div class="col-md-1"><label class="form-label small">% Giảm</label><input type="number" name="phanTramGiam" class="form-control form-control-sm" value="15" required /></div>
-                        <div class="col-md-2"><label class="form-label small">Giảm tối đa</label><input type="number" name="giamToiDa" class="form-control form-control-sm" value="300000" required /></div>
-                        <div class="col-md-2"><label class="form-label small">Đơn tối thiểu</label><input type="number" name="donHangToiThieu" class="form-control form-control-sm" value="1000000" required /></div>
-                        <div class="col-md-1"><label class="form-label small">SL</label><input type="number" name="soLuong" class="form-control form-control-sm" value="50" required /></div>
-                        <div class="col-md-1"><label class="form-label small">Kết thúc</label><input type="date" name="ngayKetThuc" class="form-control form-control-sm" required /><button type="submit" class="btn btn-primary btn-sm w-100">Tạo</button></div>
-                    </form>
-                </div>
-            }
-
             <div class="card card-modern p-4">
-                <a href="/Admin/KhuyenMai" class="btn btn-sm btn-outline-primary mb-2">Chỉnh sửa ưu đãi</a>
-                <h5 class="fw-bold mb-3">Danh sách Mã Khuyến mãi</h5>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0">Danh sách Mã Khuyến mãi</h5>
+                    @if (roleId == 1)
+                    {
+                        <a href="/Admin/KhuyenMai" class="btn btn-sm btn-primary fw-semibold">
+                            <i class="bi bi-sliders me-1"></i>Quản lý &amp; Tạo mới tại /Admin/KhuyenMai
+                        </a>
+                    }
+                </div>
                 <table class="table table-hover align-middle small">
                     <thead class="table-light">
-                        <tr><th>Mã KM</th><th>Tên chương trình</th><th>Mức giảm</th><th>Tối đa</th><th>SL còn</th><th>Trạng thái</th><th>Thao tác</th></tr>
+                        <tr><th>Mã KM</th><th>Tên chương trình</th><th>Mức giảm</th><th>Tối đa</th><th>SL còn</th><th>Trạng thái</th><th>Chi tiết</th></tr>
                     </thead>
                     <tbody>
                         @if (dtKM != null)
@@ -468,10 +452,7 @@
                                     <td>@r["SoLuong"]</td>
                                     <td><span class="badge @(active ? "bg-success" : "bg-secondary")">@(active ? "Đang chạy" : "Tạm khóa")</span></td>
                                     <td>
-                                        <form method="post" asp-action="TogglePromo">
-                                            <input type="hidden" name="maKM" value="@r["MaKM"]" />
-                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Bật / Tắt</button>
-                                        </form>
+                                        <a href="/Admin/KhuyenMai?sua=@r["MaKM"]" class="btn btn-sm btn-outline-secondary">Xem / Sửa</a>
                                     </td>
                                 </tr>
                             }

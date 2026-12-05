@@ -193,7 +193,10 @@
                     <div class="bg-light px-4 py-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 no-print">
                         <span class="small text-muted">Mã vé điện tử: <strong>@maVe</strong> — @v["TenHangGhe"]</span>
                         <div class="d-flex gap-2">
-                            <a asp-action="BoardingPassPdf" asp-route-maVe="@maVe" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold">
+                            @{
+                                string? gTok = (ViewBag.GuestPdfTokens is Dictionary<string, string> gDict && gDict.TryGetValue(maVe, out var tok)) ? tok : null;
+                            }
+                            <a asp-action="BoardingPassPdf" asp-route-maVe="@maVe" asp-route-guestToken="@gTok" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold">
                                 <i class="bi bi-file-earmark-pdf me-1"></i>Tải Boarding Pass PDF (QR)
                             </a>
                             <button type="button" onclick="printSingleBoardingPass('bp_@safeId')" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-bold">

@@ -325,7 +325,7 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         // 5. CRUD 10 DANH MỤC HỆ THỐNG + SINH SƠ ĐỒ GHẾ TỰ ĐỘNG (/Admin/DanhMuc)
         // =========================================================================
-        [Authorize(Policy = AuthPolicies.VanHanh)]
+        [Authorize(Policy = AuthPolicies.DanhMucCauHinh)]
         [HttpGet("/Admin/DanhMuc")]
         public IActionResult DanhMuc(string tab = "sanbay")
         {

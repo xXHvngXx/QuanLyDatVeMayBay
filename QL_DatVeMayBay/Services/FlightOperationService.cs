@@ -774,7 +774,7 @@ namespace QL_DatVeMayBay.Services
             // Tích 1 điểm cho mỗi 10.000đ giá vé (chỉ tích cho vé không hủy/đổi và chưa tích cho PNR+chuyến này)
             var eligible = new List<(string MaKH, string MaDatCho, int Diem)>();
             using (var q = new SqlCommand(@"
-                SELECT pdc.MaKH, v.MaDatCho, CAST(FLOOR(SUM(v.GiaVe) / 10000.0) AS int) AS Diem
+                SELECT pdc.MaKH, v.MaDatCho, CAST(FLOOR(SUM(CASE WHEN v.GiaVe > ISNULL(v.GiamPhanBo, 0) THEN v.GiaVe - ISNULL(v.GiamPhanBo, 0) ELSE 0 END) / 10000.0) AS int) AS Diem
                 FROM dbo.VeMayBay v
                 JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
                 WHERE v.MaChuyenBay = @Ma
@@ -782,7 +782,7 @@ namespace QL_DatVeMayBay.Services
                   AND pdc.TrangThai = N'Đã thanh toán'
                   AND NOT EXISTS (
                       SELECT 1 FROM dbo.DiemThuong dt
-                      WHERE dt.MaKH = pdc.MaKH AND dt.MaDatCho = v.MaDatCho AND dt.Loai = N'Tích' AND dt.LyDo LIKE N'%' + @Ma + N'%'
+                      WHERE dt.MaKH = pdc.MaKH AND dt.MaDatCho = v.MaDatCho AND dt.MaChuyenBay = v.MaChuyenBay AND dt.Loai = N'Tích'
                   )
                 GROUP BY pdc.MaKH, v.MaDatCho;", conn))
             {
@@ -798,11 +798,12 @@ namespace QL_DatVeMayBay.Services
             foreach (var item in eligible)
             {
                 using (var ins = new SqlCommand(@"
-                    INSERT INTO dbo.DiemThuong (MaKH, MaDatCho, Diem, Loai, LyDo, NgayTao, HanDung)
-                    VALUES (@KH, @PNR, @Diem, N'Tích', @LyDo, GETDATE(), DATEADD(MONTH, 12, CAST(GETDATE() AS date)));", conn))
+                    INSERT INTO dbo.DiemThuong (MaKH, MaDatCho, MaChuyenBay, Diem, Loai, LyDo, NgayTao, HanDung)
+                    VALUES (@KH, @PNR, @CB, @Diem, N'Tích', @LyDo, GETDATE(), DATEADD(MONTH, 12, CAST(GETDATE() AS date)));", conn))
                 {
                     ins.Parameters.AddWithValue("@KH", item.MaKH);
                     ins.Parameters.AddWithValue("@PNR", item.MaDatCho);
+                    ins.Parameters.AddWithValue("@CB", maCB);
                     ins.Parameters.AddWithValue("@Diem", item.Diem);
                     ins.Parameters.AddWithValue("@LyDo", $"Tích điểm SkyMiles hoàn thành chuyến bay {maCB} (PNR {item.MaDatCho})");
                     await ins.ExecuteNonQueryAsync();

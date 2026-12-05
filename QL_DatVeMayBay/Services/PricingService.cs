@@ -87,8 +87,9 @@ namespace QL_DatVeMayBay.Services
             {
                 decimal giaHang = Convert.ToDecimal(l["GiaTheoHang"]);
                 decimal giaCoBan = Convert.ToDecimal(l["GiaVeCoBan"]);
+                bool legIntl = l.ContainsKey("LaTuyenQuocTe") && Convert.ToBoolean(l["LaTuyenQuocTe"]);
                 sum += giaHang * nl;
-                sum += FlightPricingHelper.ChildFare(giaHang) * te;
+                sum += FlightPricingHelper.ChildFare(giaHang, legIntl) * te;
                 sum += FlightPricingHelper.InfantFare(giaCoBan) * eb;
             }
             return sum;

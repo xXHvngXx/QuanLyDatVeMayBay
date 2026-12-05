@@ -18,7 +18,7 @@ namespace QL_DatVeMayBay.Hubs
         public override async Task OnConnectedAsync()
         {
             var user = Context.User;
-            if (user.IsStaff() && user.HasStaffRole(4))
+            if (user != null && user.IsStaff() && user.HasStaffRole(4))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, "STAFF_SUPPORT");
             }
@@ -37,11 +37,15 @@ namespace QL_DatVeMayBay.Hubs
             return room.MaPhong;
         }
 
-        // Nhân viên CSKH / Admin join phòng để hỗ trợ hoặc giám sát
+        // Nhân viên CSKH join phòng để hỗ trợ (chống IDOR: chỉ NV được phân công, phòng chưa giao, hoặc Trưởng nhóm CSKH)
         public async Task JoinStaffRoom(int maPhong)
         {
-            if (!Context.User.HasStaffRole(4))
+            if (Context.User == null || !Context.User.HasStaffRole(4))
                 throw new HubException("Không có quyền truy cập phòng chat hỗ trợ.");
+
+            string maNV = Context.User.GetUserId()!;
+            if (!await _chatService.CanAccessChatRoomAsync(maPhong, maNV, Context.User.IsTeamLead()))
+                throw new HubException("Bạn không được phân công phụ trách phòng chat này.");
 
             await Groups.AddToGroupAsync(Context.ConnectionId, $"CHAT_{maPhong}");
         }
@@ -60,9 +64,14 @@ namespace QL_DatVeMayBay.Hubs
         public async Task SendStaffMessage(int maPhong, string noiDung, string? tepUrl = null, string? loaiTep = null)
         {
             if (!Context.User.HasStaffRole(4))
-                throw new HubException("Chỉ CSKH hoặc Admin mới được phản hồi phòng chat.");
+                throw new HubException("Chỉ nhân viên CSKH mới được phản hồi phòng chat.");
 
-            var (ok, _, err) = await _chatService.SendMessageAsync(maPhong, "NV", Context.User.GetUserId()!, Context.User.GetDisplayName(), noiDung, tepUrl, loaiTep);
+            string maNV = Context.User.GetUserId()!;
+            bool isLead = Context.User.IsTeamLead();
+            if (!await _chatService.CanAccessChatRoomAsync(maPhong, maNV, isLead))
+                throw new HubException("Bạn không có quyền gửi tin vào phòng chat của nhân viên khác.");
+
+            var (ok, _, err) = await _chatService.SendMessageAsync(maPhong, "NV", maNV, Context.User.GetDisplayName(), noiDung, tepUrl, loaiTep, isLead);
             if (!ok) throw new HubException(err ?? "Không thể gửi tin nhắn.");
         }
 
@@ -74,7 +83,12 @@ namespace QL_DatVeMayBay.Hubs
                 var room = await _chatService.GetOrCreateCustomerRoomAsync(user.GetUserId()!);
                 maPhong = room.MaPhong;
             }
-            else if (!user.HasStaffRole(4))
+            else if (user.HasStaffRole(4))
+            {
+                if (!await _chatService.CanAccessChatRoomAsync(maPhong, user.GetUserId()!, user.IsTeamLead()))
+                    return;
+            }
+            else
             {
                 return;
             }
@@ -96,7 +110,7 @@ namespace QL_DatVeMayBay.Hubs
             }
             else if (user.HasStaffRole(4))
             {
-                await _chatService.MarkReadAsync(maPhong, "NV");
+                await _chatService.MarkReadAsync(maPhong, "NV", user.GetUserId(), user.IsTeamLead());
             }
         }
     }

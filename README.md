@@ -1,97 +1,59 @@
-<img src="docs/skyvn_banner.svg" alt="SkyVN Air" width="100%" />
+# SkyVN Air — Hệ thống Quản lý & Đặt Vé Máy Bay (V5)
 
-# Hệ Thống Quản Lý Đặt Vé Máy Bay Nội Địa Việt Nam — SkyVN Air V4 (`QL_DatVeMayBay`)
+Ứng dụng web đặt vé máy bay và điều hành nghiệp vụ hàng không viết trên **ASP.NET Core 8 MVC**, **SQL Server (ADO.NET / Stored Procedures)**, **SignalR**, **QuestPDF** và **QRCoder**.
 
-Đồ án môn **Phân tích Thiết kế Hệ thống Thông tin (PTTK HTTT) — Nhóm 10 (HUIT)** xây dựng trên nền tảng **ASP.NET Core MVC (.NET 8) + SQL Server (ADO.NET / Stored Procedures) + SignalR + QuestPDF + QRCoder**.
+## 1. Yêu cầu môi trường trên máy mới
+- **.NET 8 SDK** (`dotnet --version` >= 8.0)
+- **SQL Server 2019 / 2022+** (hoặc SQL Server Express / LocalDB) + công cụ `sqlcmd` (hoặc SSMS)
+- Font hệ thống hỗ trợ tiếng Việt có dấu cho xuất PDF:
+  - Windows: tự động sử dụng `Arial` / `Segoe UI`.
+  - Linux / macOS: tự động dùng `DejaVu Sans` / `Liberation Sans` / `Noto Sans`, hoặc chép trực tiếp `arial.ttf` vào thư mục `QL_DatVeMayBay/App_Data/fonts/`.
 
-Bản V4 dùng để trình diễn và kiểm thử đồ án với sáu vai trò nhân viên. Thanh toán trực tuyến gồm đối soát VietQR, VNPay và MoMo mô phỏng trong Development. Chứng từ GTGT dùng dữ liệu và thuế suất mô phỏng.
+## 2. Cài đặt CSDL nhanh (1 file SQL duy nhất)
+Mở file `QL_DatVeMayBay/Database/QL_DatVeMayBay.sql` trong **SQL Server Management Studio (SSMS)** và bấm **Execute (F5)** — hoặc chạy trực tiếp 1 lệnh trong PowerShell:
 
----
+```powershell
+# Nếu máy dùng SQL Server mặc định (Server=.)
+sqlcmd -S "." -E -C -b -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
 
-## 1. Hướng dẫn cài đặt & chạy nhanh
+# Hoặc nếu máy dùng SQL Express:
+sqlcmd -S ".\SQLEXPRESS" -E -C -b -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
+```
 
-### Yêu cầu môi trường
-- .NET 8 SDK
-- SQL Server 2019 / 2022 (hoặc SQL Express) + `sqlcmd` / SSMS
+File duy nhất `QL_DatVeMayBay.sql` đã tích hợp sẵn toàn bộ schema (49 bảng, sequences, filtered indexes), 43 Stored Procedures / Functions / Triggers / Views, dữ liệu mẫu và toàn bộ bản nâng cấp V5.1.
 
-### Bước 1: Khởi tạo hoặc nâng cấp cơ sở dữ liệu
-- **Dựng CSDL V4 mới và nạp dữ liệu mẫu**
-  ```powershell
-  sqlcmd -S "." -E -C -b -I -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
-  ```
-- **Nâng cấp CSDL đã có dữ liệu V3:** tạo bản sao lưu rồi chạy `V4_008`, `V4_009` rồi `V4_010` theo thứ tự trên đúng CSDL đích. Các script hỗ trợ chạy lại. Nếu CSDL còn ở phiên bản trước V3, cần áp dụng đủ `V3_001` → `V3_007` trước.
-  ```powershell
-  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_008_ExchangeRefundPayment.sql"
-  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_009_VoucherInsuranceComplaints.sql"
-  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_010_WordWorkflowParity.sql"
-  ```
+## 3. Cấu hình chạy ứng dụng
+Kiểm tra `QL_DatVeMayBay/appsettings.Development.json`:
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=.;Database=QL_DatVeMayBay;Trusted_Connection=True;TrustServerCertificate=True;"
+  },
+  "PaymentGateway": {
+    "HmacSecret": "SkyVNAir_Dev_HMAC_Secret_2026_UseUserSecretsInProd"
+  }
+}
+```
+> **Lưu ý Production/Staging:** Ứng dụng kiểm tra **fail-fast** khi khởi động ở môi trường khác Development — bắt buộc cấu hình `ConnectionStrings:DefaultConnection` và `PaymentGateway:HmacSecret` (>= 32 ký tự, không dùng khóa mẫu Dev) qua User Secrets hoặc biến môi trường.
 
-Chạy script gộp `QL_DatVeMayBay.sql` sẽ xóa và tạo lại CSDL cùng tên. Kết quả kiểm tra từng dòng và đối chiếu Word nằm trong [UAT ngày 04/12](docs/UAT_2026-12-04.md).
-
-> **Bảo mật cấu hình:** Chuỗi kết nối mẫu và `PaymentGateway:HmacSecret` được đặt trong `appsettings.Development.json` (để chạy phát triển cục bộ). Khi triển khai thật, cấu hình qua `dotnet user-secrets` hoặc biến môi trường (`ConnectionStrings__DefaultConnection`, `PaymentGateway__HmacSecret`).
-
-### Bước 2: Biên dịch & Chạy ứng dụng Web
+Chạy web server:
 ```powershell
 cd QL_DatVeMayBay
-dotnet build
+dotnet restore
 dotnet run
 ```
-Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe DB tại `http://localhost:5245/health`).
 
----
+## 4. Quét QR xác nhận trên điện thoại qua mạng LAN
+- Mặc định mã QR xác nhận (`/Payment/QrImage`) trỏ tới `Scheme://Host` của yêu cầu hiện tại.
+- Để quét bằng camera điện thoại thật trong cùng Wi-Fi, thêm `"App": { "PublicBaseUrl": "https://<IP-MAY-TINH>:7208" }` (hoặc `http://<IP>:5245`) vào `appsettings.Development.json` và chạy `--urls "http://0.0.0.0:5245"`.
+- Khi điện thoại mở `/Payment/MobileConfirm?token=...` và bấm xác nhận, màn hình thanh toán trên PC nhận sự kiện **SignalR realtime** ngay lập tức và chuyển giao dịch cho **Thu ngân** đối soát sao kê ngân hàng (`Chờ xác nhận ngân hàng`).
 
-## 2. Tài khoản Demo đủ 6 Vai trò Nhân viên & Khách hàng
-
-> Mật khẩu dùng chung cho toàn bộ tài khoản mẫu: **`123456`** (băm PBKDF2-SHA256 100.000 vòng; nhập sai 5 lần liên tiếp tự khóa tạm 15 phút).
-
-| Phân hệ | RoleID | Tài khoản / Email | Màn hình làm việc chính |
-|---|:---:|---|---|
-| **Khách hàng** | — | `duyenan@gmail.com` / `ngocnhu@gmail.com` | Đặt vé, `/Booking/MyBookings`, `/UuDai`, `/TaiKhoan`, `/HoTro` (Chat), `/CheckIn` |
-| **Ban Giám Đốc (Admin)** | 1 | `admin` (Trưởng nhóm) | Toàn quyền: `/Admin/Dashboard`, `/Admin/NhanSu`, `/Admin/AuditLog`, `/Admin/EmailQueue`, duyệt ngoại lệ |
-| **Thu ngân** | 2 | `thungan` (Trưởng nhóm) / `thungan02` | `/Admin/ThuNgan` (duyệt CK khóa tạm 10p & chi hoàn tiền), `/Admin/KetCa`, `/Admin/HoaDonVAT` |
-| **Nhân viên Bán vé** | 3 | `banve` (Trưởng nhóm) / `banve02` | `/Admin/BanVeQuay` (POS quầy + Phiếu thu PDF), `/Admin/ViecCuaToi` |
-| **Nhân viên CSKH** | 4 | `cskh` (Trưởng nhóm) / `cskh02` | `/Admin/YeuCau` (Hủy/Đổi/Sửa TT), `/Admin/HoTro` (Hộp thư Chat realtime), `/Admin/ViecCuaToi` |
-| **Quản lý Vận hành** | 5 | `vanhanh` (Trưởng nhóm) / `vanhanh02` | `/Admin/VanHanh` (lịch bay + chống xung đột 45p), `/Admin/SuCo` (hoãn/hủy chuyến), `/Admin/DanhMuc` |
-| **Nhân viên Sân bay** | 6 | `sanbay` (Trưởng nhóm) / `sanbay02` | `/Admin/CheckInQuay` (làm thủ tục quầy, cân hành lý quá cước, in Boarding Pass PDF) |
-
----
-
-## 3. Kiến trúc và quy tắc nghiệp vụ V4
-
-1. **Xác thực & Phân quyền (Cookie Auth + 9 Policies + Anti-IDOR):**
-   - Dùng `SkyVNCookieAuth` (`HttpOnly`, `SameSite=Lax`, 8h sliding), không còn fallback `KH00001`.
-   - Tra cứu PNR công khai bắt buộc khớp chính xác Họ tên/SĐT (giới hạn 5 lần sai/15p/IP).
-   - Mọi trang hóa đơn, E-Ticket PDF, `.ics`, phòng chat đều kiểm tra quyền sở hữu (Anti-IDOR, trả `403 Forbidden` + ghi `NhatKyHeThong`).
-2. **Thuế & Phí thống nhất từ bảng cấu hình `CauHinhThuePhi`:**
-   - Thuế phí mẫu cho chặng nội địa là **220.000đ** cho người lớn và **110.000đ** cho trẻ em. Em bé trả 10% giá vé cơ bản và được miễn thuế phí.
-   - Cấu hình chặng quốc tế mẫu là **550.000đ** cho người lớn và **275.000đ** cho trẻ em. Trang tra cứu chỉ liệt kê 20 sân bay nội địa.
-3. **Đặt vé, Giữ chỗ 15 phút & Chống tranh chấp ghế:**
-   - `SERIALIZABLE` + `WITH (UPDLOCK, HOLDLOCK)` + Filtered Unique Index chống trùng ghế; SignalR `SeatHub` cập nhật 4 trạng thái ghế realtime; `SeatHoldCleanupService` quét 10 giây giải phóng đơn quá hạn và tự hoàn lượt dùng voucher.
-4. **Hạ tầng Nhân viên & Truy vết (5 Câu hỏi Hội đồng):**
-   - `PhanCongXuLy` (giao việc tự động theo tải + Trưởng nhóm giao lại + `SlaMonitorBackgroundService` cảnh báo quá hạn SLA).
-   - `ThongBao` + `NotificationHub` (chuông realtime) + `HangDoiEmail` + `LichSuXuLyYeuCau` + `NhatKyHeThong`.
-   - **6 loại chứng từ PDF A4 tiếng Việt (QuestPDF Arial Unicode + mã QR QRCoder)** xác thực công khai tại `/Verify/{maXacThuc}`: *Vé điện tử E-Ticket, Thẻ lên máy bay Boarding Pass, Phiếu Xác nhận Hủy/Hoàn tiền, Phiếu thu tiền mặt tại quầy, Biên bản bàn giao kết ca Thu ngân, Hóa đơn VAT 72h*.
-5. **Tích hợp thanh toán:**
-   - VNPay và MoMo mô phỏng chỉ xuất hiện trong Development. Webhook đối tác mặc định tắt. Khi bật cần cấu hình IP được phép và khóa HMAC riêng.
-
----
-
-## 4. Kịch bản Demo nhanh cho Hội đồng (7 phút)
-
-1. **Khách đặt vé & Bảo mật (1 phút):** Mở `/` (xem Hero ảnh thật, Bản đồ SVG, Flip-card, Dark Mode) → kiểm chứng vào `/Booking/MyBookings` chưa đăng nhập bị chuyển `/Account/Login` → tra cứu `/Booking/Lookup?maDatCho=PNR00001` bị yêu cầu xác minh Họ tên/SĐT.
-2. **Quy trình Hủy vé & Hoàn tiền 8 bước (2 phút):** Đăng nhập `duyenan@gmail.com` → gửi yêu cầu hủy vé → đăng nhập `cskh` thấy chuông realtime & `/Admin/ViecCuaToi` → tiếp nhận & duyệt → đăng nhập `thungan` chi hoàn tiền tại `/Admin/ThuNgan` → tải **Phiếu hoàn tiền PDF** (ghi đủ tên CSKH, Người duyệt, Thu ngân) và quét link `/Verify/DOC-...`.
-3. **Vận hành chuyến bay & Sự cố (1.5 phút):** Đăng nhập `vanhanh` → thử tạo chuyến trùng tàu bay `VN-A888` để thấy cảnh báo xung đột 45 phút → xem `/Admin/SuCo` danh sách khách bị ảnh hưởng.
-4. **Chat hỗ trợ Realtime & Bán vé quầy / Sân bay (1.5 phút):** Mở chat khách hàng `/HoTro` song song với hộp thư CSKH `/Admin/HoTro`; đăng nhập `banve` bán vé POS in Phiếu thu PDF; đăng nhập `sanbay` check-in tại `/Admin/CheckInQuay` in Boarding Pass PDF.
-5. **Quản trị & Truy vết (1 phút):** Đăng nhập `admin` xem KPI `/Admin/Dashboard`, ma trận 6 vai trò và toàn bộ nhật ký thao tác tại `/Admin/AuditLog`.
-
----
-
-## 5. Danh mục Tài liệu Dự án
-
-- Bảng tra cứu 10 quy trình nghiệp vụ (5 câu hỏi hội đồng): [`docs/BANG_TRA_CUU_QUY_TRINH.md`](docs/BANG_TRA_CUU_QUY_TRINH.md)
-- Đối chiếu hai checklist, 20 ca sử dụng và kết quả V4_010 ngày 04/12: [UAT V4](docs/UAT_2026-12-04.md)
-- Báo cáo kết quả kiểm thử thực tế (22/22 PASS, 60/60 RBAC): [`docs/KET_QUA_KIEM_THU.md`](docs/KET_QUA_KIEM_THU.md)
-- Báo cáo kiểm thử đồng thời (5 luồng tranh 1 ghế & Chat): [`docs/TEST_DONG_THOI.md`](docs/TEST_DONG_THOI.md)
-- Nhật ký quyết định thiết kế: [`docs/QUYET_DINH_THIET_KE.md`](docs/QUYET_DINH_THIET_KE.md)
-- Lịch sử thay đổi chi tiết V3: [`CHANGELOG.md`](CHANGELOG.md)
-- Bộ 22 ảnh chụp màn hình thật: `docs/screenshots/`
+## 5. Phân quyền nghiệp vụ & Kiểm soát Maker-Checker
+| Vai trò (`RoleID`) | Tài khoản demo | Quyền nghiệp vụ chính |
+|---|---|---|
+| Admin Hệ thống (`1`) | `admin` / `123456` | Dashboard KPI, Báo cáo Doanh thu (xem/xuất), Quản trị Nhân sự, Khuyến mãi, Audit Log (không tự duyệt CK/hủy vé/bán quầy) |
+| Thu ngân (`2`) | `thungan`, `thungan02` (Trưởng nhóm) | Khóa tạm & Duyệt chuyển khoản (yêu cầu mã GD ngân hàng + thực nhận), Chi hoàn tiền, Xuất/Điều chỉnh VAT, Mở/Đóng/Duyệt Kết ca |
+| Bán vé Quầy (`3`) | `banve`, `banve02` | Tạo & thu tiền vé trực tiếp tại quầy |
+| CSKH (`4`) | `cskh`, `cskh02` (Trưởng nhóm) | Tiếp nhận/Duyệt/Từ chối yêu cầu Hủy-Đổi vé (Maker-Checker & ngưỡng > 5tr), Chat hỗ trợ, Khiếu nại |
+| Vận hành Bay (`5`) | `vanhanh`, `vanhanh02` | Lịch bay, Sự cố/Hoãn/Hủy chuyến, Danh mục Sân bay/Tàu bay/Ghế |
+| Sân bay (`6`) | `sanbay`, `sanbay02` | Check-in tại quầy (phí quá cước do server tính), Đóng/Mở cổng lên tàu |
