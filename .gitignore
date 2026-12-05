@@ -482,7 +482,3 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
-
-# Private payment proof uploads (keep out of public repo)
-QL_DatVeMayBay/App_Data/uploads/payment-proofs/*
-!QL_DatVeMayBay/App_Data/uploads/payment-proofs/.gitkeep

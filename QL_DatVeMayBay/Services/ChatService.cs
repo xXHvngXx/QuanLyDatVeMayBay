@@ -40,12 +40,11 @@ namespace QL_DatVeMayBay.Services
         bool IsRateLimited(string userKey);
         Task<ChatRoomInfo> GetOrCreateCustomerRoomAsync(string maKH, string? chuDe = null, string? maDatCho = null);
         Task<ChatRoomInfo?> GetRoomByIdAsync(int maPhong);
-        Task<bool> CanAccessChatRoomAsync(int maPhong, string staffId, bool isTeamLead);
         Task<List<ChatRoomInfo>> GetAllRoomsForStaffAsync(string? filter, string? maNV);
         Task<List<ChatMessageDto>> GetMessagesAsync(int maPhong, long? afterMaTin = null, int take = 50, string? search = null);
         Task<(bool Ok, ChatMessageDto? Msg, string? Error)> SendMessageAsync(
-            int maPhong, string nguoiGuiLoai, string maNguoiGui, string tenNguoiGui, string noiDung, string? tepUrl = null, string? loaiTep = null, bool isTeamLead = false);
-        Task MarkReadAsync(int maPhong, string viewerType, string? staffId = null, bool isTeamLead = false);
+            int maPhong, string nguoiGuiLoai, string maNguoiGui, string tenNguoiGui, string noiDung, string? tepUrl = null, string? loaiTep = null);
+        Task MarkReadAsync(int maPhong, string viewerType);
         Task<bool> RecallMessageAsync(long maTin, int maPhong, string actorType, string actorId);
         Task<(bool Ok, string Message)> TakeOverRoomAsync(int maPhong, string maNVMoi, string tenNVMoi, string lyDo, string? ip);
         Task<(bool Ok, string Message)> UpdateRoomStatusAsync(int maPhong, string trangThai, string maNV, string tenNV, string? ip);
@@ -162,36 +161,6 @@ namespace QL_DatVeMayBay.Services
             return MapRoom(rd);
         }
 
-        public async Task<bool> CanAccessChatRoomAsync(int maPhong, string staffId, bool isTeamLead)
-        {
-            var room = await GetRoomByIdAsync(maPhong);
-            if (room == null) return false;
-            if (isTeamLead) return true;
-            return string.IsNullOrEmpty(room.MaNVPhuTrach)
-                || string.Equals(room.MaNVPhuTrach, staffId, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string? SanitizeChatAttachmentUrl(string? tepUrl)
-        {
-            if (string.IsNullOrWhiteSpace(tepUrl)) return null;
-            string u = tepUrl.Trim();
-            if (!u.StartsWith("/uploads/chat/", StringComparison.OrdinalIgnoreCase)) return null;
-            if (u.Contains("..") || u.Contains('\\') || u.Contains('?') || u.Contains('#') || u.Contains(':')) return null;
-            string fileName = u["/uploads/chat/".Length..];
-            if (string.IsNullOrWhiteSpace(fileName) || fileName.Contains('/') || fileName.Length > 120) return null;
-            return "/uploads/chat/" + fileName;
-        }
-
-        private static string? SanitizeChatAttachmentMime(string? loaiTep)
-        {
-            if (string.IsNullOrWhiteSpace(loaiTep)) return null;
-            return loaiTep.Trim().ToLowerInvariant() switch
-            {
-                "image/png" or "image/jpeg" or "image/jpg" or "image/webp" or "image/gif" => loaiTep.Trim().ToLowerInvariant(),
-                _ => null
-            };
-        }
-
         public async Task<List<ChatRoomInfo>> GetAllRoomsForStaffAsync(string? filter, string? maNV)
         {
             using var conn = new SqlConnection(_connStr);
@@ -263,15 +232,10 @@ namespace QL_DatVeMayBay.Services
         }
 
         public async Task<(bool Ok, ChatMessageDto? Msg, string? Error)> SendMessageAsync(
-            int maPhong, string nguoiGuiLoai, string maNguoiGui, string tenNguoiGui, string noiDung, string? tepUrl = null, string? loaiTep = null, bool isTeamLead = false)
+            int maPhong, string nguoiGuiLoai, string maNguoiGui, string tenNguoiGui, string noiDung, string? tepUrl = null, string? loaiTep = null)
         {
-            string? safeTepUrl = SanitizeChatAttachmentUrl(tepUrl);
-            string? safeLoaiTep = safeTepUrl == null ? null : (SanitizeChatAttachmentMime(loaiTep) ?? "image/jpeg");
-            if (!string.IsNullOrWhiteSpace(tepUrl) && safeTepUrl == null)
-                return (false, null, "Đường dẫn tệp đính kèm không hợp lệ.");
-
             string cleanText = (noiDung ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(cleanText) && string.IsNullOrWhiteSpace(safeTepUrl))
+            if (string.IsNullOrWhiteSpace(cleanText) && string.IsNullOrWhiteSpace(tepUrl))
                 return (false, null, "Nội dung tin nhắn không được để trống.");
             if (cleanText.Length > 2000)
                 return (false, null, "Tin nhắn tối đa 2.000 ký tự.");
@@ -285,15 +249,6 @@ namespace QL_DatVeMayBay.Services
 
             var room = await GetRoomByIdAsync(maPhong);
             if (room == null) return (false, null, "Phòng chat không tồn tại.");
-
-            if (nguoiGuiLoai == "NV" && !isTeamLead
-                && !string.IsNullOrEmpty(room.MaNVPhuTrach)
-                && !string.Equals(room.MaNVPhuTrach, maNguoiGui, StringComparison.OrdinalIgnoreCase))
-            {
-                return (false, null, "Phòng chat này đang do chuyên viên CSKH khác phụ trách. Vui lòng dùng chức năng Tiếp quản (TakeOver) nếu cần xử lý thay.");
-            }
-            tepUrl = safeTepUrl;
-            loaiTep = safeLoaiTep;
 
             long maTin;
             using (var ins = new SqlCommand(@"
@@ -377,13 +332,8 @@ namespace QL_DatVeMayBay.Services
             return (true, dto, null);
         }
 
-        public async Task MarkReadAsync(int maPhong, string viewerType, string? staffId = null, bool isTeamLead = false)
+        public async Task MarkReadAsync(int maPhong, string viewerType)
         {
-            if (viewerType == "NV" && !string.IsNullOrEmpty(staffId))
-            {
-                if (!await CanAccessChatRoomAsync(maPhong, staffId, isTeamLead))
-                    return;
-            }
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
             string senderToMark = viewerType == "KH" ? "NV" : "KH";

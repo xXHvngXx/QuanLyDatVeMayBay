@@ -26,9 +26,7 @@ namespace QL_DatVeMayBay.Controllers
         {
             var dt = DatabaseHelper.ExecuteQuery(@"
                 SELECT * FROM dbo.KhuyenMai
-                WHERE TrangThai = 1 AND SoLuong > 0
-                  AND NgayBatDau <= CAST(GETDATE() AS date)
-                  AND NgayKetThuc >= CAST(GETDATE() AS date)
+                WHERE TrangThai = 1 AND SoLuong > 0 AND NgayKetThuc >= CAST(GETDATE() AS date)
                   AND (MaKHApDung IS NULL OR MaKHApDung = @KH)
                 ORDER BY CASE WHEN LoaiKM = 'FLASH_SALE' THEN 0 ELSE 1 END, NgayKetThuc ASC;",
                 CommandType.Text, new SqlParameter("@KH", SqlDbType.VarChar, 10) { Value = (object?)(User.IsCustomer() ? User.GetUserId() : null) ?? DBNull.Value });
@@ -61,12 +59,10 @@ namespace QL_DatVeMayBay.Controllers
         }
 
         [HttpGet("/UuDai/KiemTraMa")]
-        public async Task<IActionResult> KiemTraMa(
-            decimal tongTien, string? maTuyenBay = null, string? maHang = null,
-            string? maGoiGia = null, string? maHangGhe = null, DateTime? ngayBay = null, decimal tienDichVu = 0m)
+        public async Task<IActionResult> KiemTraMa(decimal tongTien, string? maTuyenBay = null, string? maHang = null)
         {
             string? maKH = User.IsCustomer() ? User.GetUserId() : null;
-            var list = await _promoService.EvaluateVouchersForOrderAsync(maKH, tongTien, maTuyenBay, maHang, maGoiGia, maHangGhe, ngayBay, tienDichVu);
+            var list = await _promoService.EvaluateVouchersForOrderAsync(maKH, tongTien, maTuyenBay, maHang);
             return Json(list);
         }
 
@@ -106,28 +102,12 @@ namespace QL_DatVeMayBay.Controllers
                 gioiHanMoiKhach < 1 || ngayBatDau.Year < 1753 || ngayKetThuc < ngayBatDau ||
                 loaiKM is not ("PHAN_TRAM" or "SO_TIEN_CO_DINH" or "FLASH_SALE" or "MIEN_PHI_DICH_VU") ||
                 phanTramGiam is < 0 or > 100 || giaTriGiam < 0 || giamToiDa < 0 || donHangToiThieu < 0 ||
-                (loaiKM is ("PHAN_TRAM" or "FLASH_SALE") && (phanTramGiam <= 0 || giamToiDa <= 0)) ||
-                (loaiKM == "SO_TIEN_CO_DINH" && giaTriGiam <= 0) ||
                 apDungChoTuyen?.Length > 100 || apDungChoHang?.Length > 50 || doiTuong?.Length > 40 || moTa?.Length > 400)
             {
-                TempData["Error"] = "Kiểm tra khoảng ngày, giá trị giảm (> 0, mã % bắt buộc có Giảm tối đa > 0), số lượt và các trường của ưu đãi.";
+                TempData["Error"] = "Kiểm tra khoảng ngày, giá trị giảm, số lượt và các trường của ưu đãi.";
                 return RedirectToAction(nameof(AdminIndex), new { q });
             }
             string code = maKM.Trim().ToUpperInvariant();
-            var existingDt = DatabaseHelper.ExecuteQuery(
-                "SELECT TenKM, LoaiKM, PhanTramGiam, GiaTriGiam, GiamToiDa, DonHangToiThieu, SoLuong, GioiHanMoiKhach, NgayBatDau, NgayKetThuc, TrangThai FROM dbo.KhuyenMai WHERE MaKM = @Ma;",
-                CommandType.Text, new SqlParameter("@Ma", code));
-            object? oldSnapshot = existingDt.Rows.Count > 0 ? new
-            {
-                TenKM = existingDt.Rows[0]["TenKM"].ToString(),
-                LoaiKM = existingDt.Rows[0]["LoaiKM"].ToString(),
-                PhanTramGiam = Convert.ToDecimal(existingDt.Rows[0]["PhanTramGiam"]),
-                GiaTriGiam = Convert.ToDecimal(existingDt.Rows[0]["GiaTriGiam"]),
-                GiamToiDa = Convert.ToDecimal(existingDt.Rows[0]["GiamToiDa"]),
-                SoLuong = Convert.ToInt32(existingDt.Rows[0]["SoLuong"]),
-                TrangThai = Convert.ToBoolean(existingDt.Rows[0]["TrangThai"])
-            } : null;
-
             DatabaseHelper.ExecuteNonQuery(@"
                 MERGE dbo.KhuyenMai WITH (HOLDLOCK) AS t USING (SELECT @Ma AS Ma) AS s ON t.MaKM = s.Ma
                 WHEN MATCHED THEN UPDATE SET TenKM=@Ten, LoaiKM=@Loai, PhanTramGiam=@PT, GiaTriGiam=@GT, GiamToiDa=@Max, DonHangToiThieu=@Min,
@@ -144,9 +124,8 @@ namespace QL_DatVeMayBay.Controllers
                 new SqlParameter("@DT", string.IsNullOrWhiteSpace(doiTuong) ? "Tất cả" : doiTuong),
                 new SqlParameter("@MT", string.IsNullOrWhiteSpace(moTa) ? DBNull.Value : moTa.Trim()));
 
-            await _audit.LogCriticalAsync("NV", User.GetUserId(), User.GetDisplayName(), "SAVE_PROMO_V5", "KhuyenMai", code,
-                oldSnapshot, new { tenKM = tenKM.Trim(), loaiKM, phanTramGiam, giaTriGiam, giamToiDa, soLuong, ngayBatDau, ngayKetThuc },
-                diaChiIp: ClientIp(), actorRole: "ADMIN");
+            await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "SAVE_PROMO_V3", "KhuyenMai", code, null,
+                new { tenKM, loaiKM, phanTramGiam, giaTriGiam, ngayBatDau, ngayKetThuc }, ClientIp());
             TempData["Success"] = $"Đã lưu chương trình khuyến mãi {code}!";
             return RedirectToAction(nameof(AdminIndex), new { q });
         }
@@ -156,13 +135,9 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> TogglePromo(string maKM, string? q)
         {
-            var oldDt = DatabaseHelper.ExecuteQuery("SELECT TrangThai FROM dbo.KhuyenMai WHERE MaKM = @Ma;",
-                CommandType.Text, new SqlParameter("@Ma", maKM));
-            bool? oldState = oldDt.Rows.Count > 0 ? Convert.ToBoolean(oldDt.Rows[0]["TrangThai"]) : null;
             DatabaseHelper.ExecuteNonQuery("UPDATE dbo.KhuyenMai SET TrangThai = CASE WHEN TrangThai = 1 THEN 0 ELSE 1 END WHERE MaKM = @Ma;",
                 CommandType.Text, new SqlParameter("@Ma", maKM));
-            await _audit.LogCriticalAsync("NV", User.GetUserId(), User.GetDisplayName(), "TOGGLE_PROMO", "KhuyenMai", maKM,
-                new { TrangThai = oldState }, new { TrangThai = oldState.HasValue ? !oldState.Value : (bool?)null }, diaChiIp: ClientIp());
+            await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "TOGGLE_PROMO", "KhuyenMai", maKM, null, null, ClientIp());
             TempData["Success"] = $"Đã cập nhật trạng thái mã {maKM}.";
             return RedirectToAction(nameof(AdminIndex), new { q });
         }
@@ -172,9 +147,6 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeletePromo(string maKM, string? q, string? returnUrl)
         {
-            var oldDt = DatabaseHelper.ExecuteQuery("SELECT TenKM, LoaiKM, SoLuong, TrangThai FROM dbo.KhuyenMai WHERE MaKM = @Ma;",
-                CommandType.Text, new SqlParameter("@Ma", maKM));
-            object? oldSnap = oldDt.Rows.Count > 0 ? new { TenKM = oldDt.Rows[0]["TenKM"], LoaiKM = oldDt.Rows[0]["LoaiKM"], SoLuong = oldDt.Rows[0]["SoLuong"] } : null;
             int count;
             try
             {
@@ -187,8 +159,8 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (SqlException ex) when (ex.Number == 547) { count = 0; }
             if (count > 0)
-                await _audit.LogCriticalAsync("NV", User.GetUserId(), User.GetDisplayName(), "DELETE_UNUSED_PROMO", "KhuyenMai",
-                    maKM, oldSnap, null, diaChiIp: ClientIp());
+                await _audit.LogAsync("NV", User.GetUserId(), User.GetDisplayName(), "DELETE_UNUSED_PROMO", "KhuyenMai",
+                    maKM, null, null, ClientIp());
             TempData[count > 0 ? "Success" : "Error"] = count > 0 ? $"Đã xóa mã {maKM}." :
                 "Mã đã có hồ sơ liên quan. Dùng tạm dừng để ngừng áp dụng.";
             return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl!) : RedirectToAction(nameof(AdminIndex), new { q });

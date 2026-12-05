@@ -1,9 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
 using QL_DatVeMayBay.Data;
-using QL_DatVeMayBay.Hubs;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
 using System.Data;
@@ -20,10 +18,6 @@ namespace QL_DatVeMayBay.Controllers
         private readonly IAuditService _audit;
         private readonly IFlightOperationService _flightOps;
         private readonly IBookingService _bookingService;
-        private readonly IHubContext<SeatHub> _hubContext;
-        private readonly ISeatService _seatService;
-        private readonly INotificationService _notification;
-        private readonly IPaymentService _paymentService;
         private readonly string _connStr;
 
         public StaffWorkflowController(
@@ -34,12 +28,7 @@ namespace QL_DatVeMayBay.Controllers
             IPdfDocumentService pdf,
             IAuditService audit,
             IFlightOperationService flightOps,
-            IBookingService bookingService,
-            IHubContext<SeatHub> hubContext,
-            ISeatService seatService,
-            INotificationService notification,
-            IPaymentService paymentService,
-            IConfiguration config)
+            IBookingService bookingService, IConfiguration config)
         {
             _refund = refund;
             _wf = wf;
@@ -49,10 +38,6 @@ namespace QL_DatVeMayBay.Controllers
             _audit = audit;
             _flightOps = flightOps;
             _bookingService = bookingService;
-            _hubContext = hubContext;
-            _seatService = seatService;
-            _notification = notification;
-            _paymentService = paymentService;
             _connStr = config.GetConnectionString("DefaultConnection")!;
         }
 
@@ -208,7 +193,7 @@ namespace QL_DatVeMayBay.Controllers
             return View();
         }
 
-        [Authorize(Policy = AuthPolicies.XemYeuCau)]
+        [Authorize(Policy = AuthPolicies.NhanVien)]
         [HttpGet("/Admin/YeuCau/ChiTiet/{id:int}")]
         public async Task<IActionResult> ChiTietYeuCau(int id)
         {
@@ -260,11 +245,12 @@ namespace QL_DatVeMayBay.Controllers
             return RedirectToAction("ChiTietYeuCau", new { id = maYeuCau });
         }
 
-        [Authorize(Policy = AuthPolicies.CSKH)]
+        [Authorize(Policy = AuthPolicies.NhanVien)]
         [HttpPost("/Admin/YeuCau/Approve")]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApproveRequest(int maYeuCau, decimal? phiPhatDieuChinh, string? lyDoNgoaiLe, string? ghiChu)
         {
+            if (!User.HasStaffRole(4, 5)) return Forbid();
             try
             {
                 var res = await _refund.StaffApproveOrEscalateAsync(maYeuCau, User.GetUserId()!, User.GetDisplayName(), User.IsTeamLead(), phiPhatDieuChinh, lyDoNgoaiLe, ghiChu, ClientIp());
@@ -277,11 +263,12 @@ namespace QL_DatVeMayBay.Controllers
             return RedirectToAction("ChiTietYeuCau", new { id = maYeuCau });
         }
 
-        [Authorize(Policy = AuthPolicies.CSKH)]
+        [Authorize(Policy = AuthPolicies.NhanVien)]
         [HttpPost("/Admin/YeuCau/Reject")]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RejectRequest(int maYeuCau, string lyDoTuChoi)
         {
+            if (!User.HasStaffRole(4, 5)) return Forbid();
             var res = await _refund.StaffRejectRequestAsync(maYeuCau, User.GetUserId()!, User.GetDisplayName(), lyDoTuChoi, ClientIp());
             TempData[res.Ok ? "Success" : "Error"] = res.Message;
             return RedirectToAction("ChiTietYeuCau", new { id = maYeuCau });
@@ -395,13 +382,13 @@ namespace QL_DatVeMayBay.Controllers
             string sql = tab switch
             {
                 "hoantien" => @"
-                    SELECT ht.*, ISNULL(v.TenHanhKhach, pdc.NguoiLienHe) AS TenHanhKhach, kh.SDT, ISNULL(nvC.TenNV, N'Chưa chi') AS TenNVChi
+                    SELECT ht.*, v.TenHanhKhach, kh.SDT, ISNULL(nvC.TenNV, N'Chưa chi') AS TenNVChi
                     FROM dbo.HoanTien ht
-                    LEFT JOIN dbo.VeMayBay v ON ht.MaVe = v.MaVe
+                    JOIN dbo.VeMayBay v ON ht.MaVe = v.MaVe
                     JOIN dbo.PhieuDatCho pdc ON ht.MaDatCho = pdc.MaDatCho
                     JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
                     LEFT JOIN dbo.NhanVien nvC ON ht.MaNVChi = nvC.MaNV
-                    WHERE (@Tim IS NULL OR ht.MaDatCho LIKE @Tim OR ht.MaVe LIKE @Tim OR CONVERT(varchar, ht.MaHoanTien) LIKE @Tim OR ISNULL(ht.MaGiaoDichThu, '') LIKE @Tim)
+                    WHERE (@Tim IS NULL OR ht.MaDatCho LIKE @Tim OR ht.MaVe LIKE @Tim OR CONVERT(varchar, ht.MaHoanTien) LIKE @Tim)
                       AND (@TT IS NULL OR ht.TrangThai = @TT)
                       AND (@Tu IS NULL OR ht.NgayTao >= @Tu) AND (@Den IS NULL OR ht.NgayTao < @Den)
                     ORDER BY CASE WHEN ht.TrangThai = N'Chờ chi' THEN 0 ELSE 1 END, ht.NgayTao DESC, ht.MaHoanTien DESC",
@@ -426,7 +413,7 @@ namespace QL_DatVeMayBay.Controllers
                     WHERE (@Tim IS NULL OR g.MaDatCho LIKE @Tim OR g.MaGiaoDich LIKE @Tim)
                       AND (@TT IS NULL OR g.TrangThai = @TT)
                       AND (@Tu IS NULL OR g.NgayTao >= @Tu) AND (@Den IS NULL OR g.NgayTao < @Den)
-                    ORDER BY CASE WHEN g.TrangThai IN (N'Chờ duyệt', N'Chờ xác nhận ngân hàng', N'Đã nhận tiền - quá hạn') THEN 0 ELSE 1 END,
+                    ORDER BY CASE WHEN g.TrangThai = N'Chờ duyệt' THEN 0 ELSE 1 END,
                              ISNULL(g.NgayGuiMinhChung, g.NgayTao) DESC, g.MaGiaoDich DESC"
             };
 
@@ -466,225 +453,6 @@ namespace QL_DatVeMayBay.Controllers
             var (ok, msg) = await _wf.LockPaymentReviewAsync(maGiaoDich, User.GetUserId()!, User.GetDisplayName());
             TempData[ok ? "Success" : "Error"] = msg;
             return CashierQueueReturn(returnUrl, "vietqr");
-        }
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/ThuNgan/ApproveTransfer")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ApproveTransfer(
-            string maGiaoDich,
-            bool? chapNhan,
-            string? maGiaoDichNganHang,
-            decimal? soTienThucNhan,
-            string? lyDoTuChoi,
-            string? returnUrl = null)
-        {
-            if (chapNhan == null || (!chapNhan.Value && string.IsNullOrWhiteSpace(lyDoTuChoi)))
-            {
-                TempData["Error"] = "Chọn duyệt hoặc ghi rõ lý do từ chối.";
-                return CashierQueueReturn(returnUrl, "vietqr");
-            }
-            if (chapNhan.Value && (string.IsNullOrWhiteSpace(maGiaoDichNganHang) || !soTienThucNhan.HasValue || soTienThucNhan.Value <= 0))
-            {
-                TempData["Error"] = "Khi duyệt chuyển khoản bắt buộc nhập Mã giao dịch sao kê ngân hàng và Số tiền thực nhận!";
-                return CashierQueueReturn(returnUrl, "vietqr");
-            }
-
-            string maNV = User.GetUserId()!;
-            string tenNV = User.GetDisplayName();
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            try
-            {
-                string maDatCho = "";
-                string transactionType = "";
-                string state = "";
-                bool replay = false;
-
-                using (var cmd = new SqlCommand("sp_DuyetThanhToanChuyenKhoan", conn))
-                {
-                    cmd.CommandType = CommandType.StoredProcedure;
-                    cmd.Parameters.AddWithValue("@MaGiaoDich", maGiaoDich);
-                    cmd.Parameters.AddWithValue("@MaNV", maNV);
-                    cmd.Parameters.AddWithValue("@ChapNhan", chapNhan.Value);
-                    cmd.Parameters.AddWithValue("@LyDoTuChoi", string.IsNullOrWhiteSpace(lyDoTuChoi) ? DBNull.Value : lyDoTuChoi.Trim());
-                    cmd.Parameters.AddWithValue("@MaHDMoi", DBNull.Value);
-                    cmd.Parameters.AddWithValue("@MaGiaoDichNganHang", string.IsNullOrWhiteSpace(maGiaoDichNganHang) ? DBNull.Value : maGiaoDichNganHang.Trim());
-                    cmd.Parameters.AddWithValue("@SoTienThucNhan", soTienThucNhan.HasValue ? (object)soTienThucNhan.Value : DBNull.Value);
-                    using var rd = await cmd.ExecuteReaderAsync();
-                    do
-                    {
-                        if (rd.FieldCount >= 4 && await rd.ReadAsync())
-                        {
-                            maDatCho = rd.GetString(0);
-                            transactionType = rd.GetString(1);
-                            state = rd.GetString(2);
-                            replay = rd.GetInt32(3) == 1;
-                            break;
-                        }
-                    } while (await rd.NextResultAsync());
-                }
-
-                if (replay)
-                {
-                    TempData["Info"] = "Giao dịch này đã được duyệt trước đó.";
-                    return CashierQueueReturn(returnUrl, "vietqr");
-                }
-
-                if (string.IsNullOrEmpty(maDatCho))
-                {
-                    TempData["Error"] = "Không ghi nhận được kết quả duyệt giao dịch.";
-                    return CashierQueueReturn(returnUrl, "vietqr");
-                }
-
-                string? maKH = null;
-                using (var qKH = new SqlCommand("SELECT MaKH FROM PhieuDatCho WHERE MaDatCho = @Ma;", conn))
-                {
-                    qKH.Parameters.AddWithValue("@Ma", maDatCho);
-                    maKH = (await qKH.ExecuteScalarAsync())?.ToString();
-                }
-
-                await _assignment.CapNhatTrangThaiAsync("DUYET_CHUYEN_KHOAN", maGiaoDich, "Hoàn tất", maNV,
-                    chapNhan.Value ? $"Đã duyệt bởi {tenNV} (BankRef: {maGiaoDichNganHang})" : $"Từ chối: {lyDoTuChoi}");
-
-                await _audit.LogCriticalAsync("NV", maNV, tenNV,
-                    chapNhan.Value ? "APPROVE_PAYMENT" : "REJECT_PAYMENT",
-                    "GiaoDichThanhToan", maGiaoDich,
-                    new { TrangThai = "Chờ duyệt / Chờ xác nhận ngân hàng" },
-                    new { TrangThai = state, maDatCho, chapNhan, maGiaoDichNganHang, soTienThucNhan, lyDoTuChoi },
-                    diaChiIp: ClientIp(), result: "SUCCESS");
-
-                if (state == "Thành công")
-                {
-                    await _seatService.BroadcastPaymentSeatsAsync(maDatCho, maGiaoDich, transactionType);
-                    string detailUrl = $"/Booking/Lookup?maDatCho={maDatCho}";
-                    string resultMessage = "Đã đối soát sao kê ngân hàng, xác nhận chuyển khoản và xuất vé, hóa đơn.";
-                    if (transactionType == "DOI_VE")
-                    {
-                        using var request = new SqlCommand("SELECT MaYeuCau FROM dbo.YeuCauHuyDoiVe WHERE MaGiaoDichThuThem = @GD;", conn);
-                        request.Parameters.AddWithValue("@GD", maGiaoDich);
-                        var requestId = (await request.ExecuteScalarAsync())?.ToString();
-                        if (requestId != null)
-                        {
-                            detailUrl = $"/Booking/ExchangeForm?maYeuCau={requestId}";
-                            await _timeline.AddAsync("HUY_DOI_VE", requestId, "NV", maNV, tenNV,
-                                "Xác nhận phụ phí và phát hành vé đổi", "Đã hoàn tất", maGiaoDich, true);
-                        }
-                        resultMessage = "Đã đối soát phụ phí đổi vé, chuyển trạng thái vé cũ và phát hành vé mới.";
-                    }
-                    else if (transactionType == "DICH_VU")
-                    {
-                        resultMessage = "Đã đối soát chuyển khoản cho dịch vụ bổ sung.";
-                    }
-
-                    await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated", new
-                    {
-                        maDatCho,
-                        maGiaoDich,
-                        status = "Thành công",
-                        message = resultMessage
-                    });
-
-                    if (!string.IsNullOrEmpty(maKH))
-                    {
-                        await _notification.GuiAsync("KH", maKH, transactionType == "VE_MAY_BAY" ? "THANH_TOAN_THANH_CONG" : "DUYET_CHUYEN_KHOAN",
-                            $"Chuyển khoản PNR {maDatCho} đã được duyệt",
-                            resultMessage, detailUrl, maDatCho, "Thông tin", guiEmail: true);
-                    }
-                    TempData["Success"] = resultMessage;
-                }
-                else if (state is "Đã nhận tiền - quá hạn" or "Đã nhận tiền - sai số tiền")
-                {
-                    // Claude N2: nhánh riêng cho tiền về muộn / sai số tiền, KHÔNG báo nhầm "đã từ chối"
-                    await _paymentService.HandleMoneyReceivedWithoutTicketAsync(
-                        maGiaoDich, maDatCho, transactionType, state, soTienThucNhan ?? 0m, maGiaoDichNganHang, ClientIp());
-                    TempData["Info"] = state == "Đã nhận tiền - quá hạn"
-                        ? $"Đã ghi nhận tiền vào ({soTienThucNhan:N0}đ) cho {maGiaoDich} nhưng đơn đã quá hạn giữ chỗ — hệ thống đã tự lập lệnh hoàn tiền cho Thu ngân."
-                        : $"Đã ghi nhận tiền vào ({soTienThucNhan:N0}đ) cho {maGiaoDich} nhưng không khớp số tiền phải thu — hệ thống đã tự lập lệnh hoàn tiền cho Thu ngân.";
-                }
-                else
-                {
-                    if (state == "Thất bại")
-                        await _paymentService.BroadcastReleasedSeatsAsync(maDatCho);
-
-                    string reasonText = string.IsNullOrWhiteSpace(lyDoTuChoi)
-                        ? "Minh chứng chuyển khoản chưa hợp lệ, vui lòng kiểm tra lại."
-                        : $"Minh chứng bị từ chối: {lyDoTuChoi.Trim()}";
-
-                    await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated", new
-                    {
-                        maDatCho,
-                        maGiaoDich,
-                        status = state == "Chờ thanh toán" ? "Từ chối" : state,
-                        message = reasonText
-                    });
-
-                    if (!string.IsNullOrEmpty(maKH))
-                    {
-                        await _notification.GuiAsync("KH", maKH, "TU_CHOI_CHUYEN_KHOAN",
-                            $"Minh chứng chuyển khoản PNR {maDatCho} bị từ chối",
-                            $"{reasonText} (Thu ngân: {tenNV}). Trạng thái hiện tại: {state}.",
-                            $"/Booking/Payment?maDatCho={maDatCho}&maGD={maGiaoDich}", maDatCho, "Cảnh báo", guiEmail: true);
-                    }
-                    TempData["Success"] = $"Đã từ chối giao dịch {maGiaoDich} (trạng thái mới: {state}).";
-                }
-            }
-            catch (SqlException ex)
-            {
-                TempData["Error"] = ex.Message;
-            }
-            return CashierQueueReturn(returnUrl, "vietqr");
-        }
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/ThuNgan/RecordLatePayment")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> RecordLatePayment(string maGiaoDich, string maGiaoDichNganHang, decimal soTienThucNhan, string? returnUrl = null)
-        {
-            if (string.IsNullOrWhiteSpace(maGiaoDich) || string.IsNullOrWhiteSpace(maGiaoDichNganHang) || soTienThucNhan <= 0)
-            {
-                TempData["Error"] = "Vui lòng nhập đầy đủ mã giao dịch, mã sao kê ngân hàng và số tiền thực nhận > 0.";
-                return CashierQueueReturn(returnUrl, "hoantien");
-            }
-
-            string maNV = User.GetUserId()!;
-            string tenNV = User.GetDisplayName();
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            try
-            {
-                string maDatCho = "", loaiGD = "VE_MAY_BAY";
-                using (var q = new SqlCommand("SELECT MaDatCho, LoaiGiaoDich FROM dbo.GiaoDichThanhToan WHERE MaGiaoDich = @GD;", conn))
-                {
-                    q.Parameters.AddWithValue("@GD", maGiaoDich.Trim());
-                    using var rd = await q.ExecuteReaderAsync();
-                    if (await rd.ReadAsync()) { maDatCho = rd.GetString(0); loaiGD = rd.GetString(1); }
-                }
-
-                string finalState = "Đã nhận tiền - quá hạn";
-                using (var cmd = new SqlCommand("dbo.sp_GhiNhanTienVeMuon", conn))
-                {
-                    cmd.CommandType = CommandType.StoredProcedure;
-                    cmd.Parameters.AddWithValue("@MaGiaoDich", maGiaoDich.Trim());
-                    cmd.Parameters.AddWithValue("@MaNV", maNV);
-                    cmd.Parameters.AddWithValue("@MaGiaoDichNganHang", maGiaoDichNganHang.Trim());
-                    cmd.Parameters.AddWithValue("@SoTienThucNhan", soTienThucNhan);
-                    var res = await cmd.ExecuteScalarAsync();
-                    if (res != null && res != DBNull.Value) finalState = res.ToString()!;
-                }
-
-                if (!string.IsNullOrEmpty(maDatCho))
-                    await _paymentService.HandleMoneyReceivedWithoutTicketAsync(maGiaoDich.Trim(), maDatCho, loaiGD, finalState, soTienThucNhan, maGiaoDichNganHang.Trim(), ClientIp());
-
-                await _audit.LogCriticalAsync("NV", maNV, tenNV, "RECORD_LATE_PAYMENT", "GiaoDichThanhToan", maGiaoDich.Trim(),
-                    null, new { maDatCho, maGiaoDichNganHang, soTienThucNhan, finalState }, diaChiIp: ClientIp());
-                TempData["Success"] = $"Đã ghi nhận tiền về muộn ({soTienThucNhan:N0}đ, BankRef: {maGiaoDichNganHang.Trim()}) và lập lệnh hoàn tiền chờ chi.";
-            }
-            catch (SqlException ex)
-            {
-                TempData["Error"] = ex.Message;
-            }
-            return CashierQueueReturn(returnUrl, "hoantien");
         }
 
         [Authorize(Policy = AuthPolicies.ThuNgan)]
@@ -749,7 +517,7 @@ namespace QL_DatVeMayBay.Controllers
         {
             if (!thuTien.HasValue) return BadRequest();
             var (ok, message) = await _wf.FinishCounterBookingAsync(maDatCho, phuongThuc, thuTien.Value,
-                User.GetUserId()!, User.GetDisplayName(), User.IsTeamLead(), ClientIp());
+                User.GetUserId()!, User.GetDisplayName(), User.HasStaffRole(1), ClientIp());
             TempData[ok ? "Success" : "Error"] = message;
             return RedirectToAction(nameof(BanVeQuay));
         }
@@ -829,7 +597,7 @@ namespace QL_DatVeMayBay.Controllers
             return RedirectToAction("KetCa");
         }
 
-        [Authorize(Policy = AuthPolicies.DuyetKetCa)]
+        [Authorize(Policy = AuthPolicies.TruongNhom)]
         [HttpPost("/Admin/KetCa/Confirm")]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ConfirmShift(int maKetCa)

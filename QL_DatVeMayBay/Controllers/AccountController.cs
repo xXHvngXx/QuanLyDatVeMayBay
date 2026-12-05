@@ -66,15 +66,9 @@ namespace QL_DatVeMayBay.Controllers
                     await conn.OpenAsync();
                     var summary = new Dictionary<string, string>(tripParams);
                     using (var cmd = new SqlCommand(@"
-                        SELECT c.MaChuyenBay, c.MaSanBayDi, c.ThanhPhoDi, c.MaSanBayDen, c.ThanhPhoDen, c.NgayGioBay, c.TenHang,
-                               c.GiaVeCoBan,
-                               dbo.fn_TinhGiaVeThucTe(c.GiaVeCoBan, @Hang) AS GiaHang,
-                               CASE WHEN d.QuocGia <> N'Việt Nam' OR a.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END AS QuocTe
-                        FROM vw_DanhSachChuyenBayChiTiet c
-                        JOIN dbo.TuyenBay t ON c.MaTuyenBay = t.MaTuyenBay
-                        JOIN dbo.SanBay d ON t.MaSanBayDi = d.MaSanBay
-                        JOIN dbo.SanBay a ON t.MaSanBayDen = a.MaSanBay
-                        WHERE c.MaChuyenBay = @CB;", conn))
+                        SELECT MaChuyenBay, MaSanBayDi, ThanhPhoDi, MaSanBayDen, ThanhPhoDen, NgayGioBay, TenHang,
+                               dbo.fn_TinhGiaVeThucTe(GiaVeCoBan, @Hang) AS GiaHang
+                        FROM vw_DanhSachChuyenBayChiTiet WHERE MaChuyenBay = @CB;", conn))
                     {
                         cmd.Parameters.AddWithValue("@CB", tripParams["MaChuyenBayDi"]);
                         cmd.Parameters.AddWithValue("@Hang", tripParams["HangGheDi"]);
@@ -84,18 +78,11 @@ namespace QL_DatVeMayBay.Controllers
                             summary["TuyenDi"] = $"{rd["ThanhPhoDi"]} ({rd["MaSanBayDi"]}) → {rd["ThanhPhoDen"]} ({rd["MaSanBayDen"]})";
                             summary["GioDi"] = Convert.ToDateTime(rd["NgayGioBay"]).ToString("HH:mm dd/MM/yyyy");
                             summary["HangBayDi"] = rd["TenHang"].ToString() ?? "";
-                            decimal giaCoBan = Convert.ToDecimal(rd["GiaVeCoBan"]);
                             decimal giaDi = Convert.ToDecimal(rd["GiaHang"]);
-                            bool isIntl = Convert.ToInt32(rd["QuocTe"]) == 1;
                             int nl = int.TryParse(tripParams["NguoiLon"], out var vNl) ? vNl : 1;
                             int te = int.TryParse(tripParams["TreEm"], out var vTe) ? vTe : 0;
                             int eb = int.TryParse(tripParams["EmBe"], out var vEb) ? vEb : 0;
-                            decimal adultTax = Services.FlightPricingHelper.AdultTax(isIntl);
-                            decimal childTax = Services.FlightPricingHelper.ChildTax(isIntl);
-                            decimal uocTinh = giaDi * nl
-                                + Services.FlightPricingHelper.ChildFare(giaDi, isIntl) * te
-                                + Services.FlightPricingHelper.InfantFare(giaCoBan) * eb
-                                + adultTax * nl + childTax * te;
+                            decimal uocTinh = giaDi * nl + giaDi * 0.9m * te + giaDi * 0.1m * eb + 220000m * (nl + te);
                             summary["UocTinh"] = $"{uocTinh:N0} đ";
                         }
                     }

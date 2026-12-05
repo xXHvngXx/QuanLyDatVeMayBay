@@ -116,18 +116,10 @@ namespace QL_DatVeMayBay.Services
         public const decimal DomesticMinBaseFare = 390000m;
         public const decimal InternationalMinBaseFare = 1200000m;
         public const decimal MaxBaseFare = 25000000m;
-        public const decimal DefaultExcessBaggageRatePerKg = 50000m;
 
         public static decimal AdultTax(bool isIntl) => isIntl ? InternationalAdultTax : DomesticAdultTax;
-        public static decimal ChildTax(bool isIntl) => Math.Round(AdultTax(isIntl) * 0.50m / 1000m, 0, MidpointRounding.AwayFromZero) * 1000m;
-        public static decimal ChildFare(decimal classFare, bool isIntl = false) =>
-            Math.Round(classFare * (isIntl ? 0.75m : 0.90m) / 1000m, 0, MidpointRounding.AwayFromZero) * 1000m;
-        public static decimal InfantFare(decimal baseFare) =>
-            Math.Round(baseFare * 0.10m / 1000m, 0, MidpointRounding.AwayFromZero) * 1000m;
-        public static decimal ExcessBaggageFee(decimal actualKg, decimal freeKg, decimal ratePerKg = DefaultExcessBaggageRatePerKg)
-        {
-            if (actualKg <= freeKg || ratePerKg <= 0m) return 0m;
-            return Math.Round((actualKg - freeKg) * ratePerKg / 1000m, 0, MidpointRounding.AwayFromZero) * 1000m;
-        }
+        public static decimal ChildTax(bool isIntl) => Math.Round(AdultTax(isIntl) * 0.50m / 1000m, 0) * 1000m;
+        public static decimal ChildFare(decimal classFare) => Math.Round(classFare * 0.90m, MidpointRounding.AwayFromZero);
+        public static decimal InfantFare(decimal baseFare) => Math.Round(baseFare * 0.10m, MidpointRounding.AwayFromZero);
     }
 }

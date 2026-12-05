@@ -9,18 +9,15 @@ namespace QL_DatVeMayBay.Services
     {
         private readonly string _connStr;
         private readonly IHubContext<SeatHub> _hubContext;
-        private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<SeatHoldCleanupService> _logger;
 
         public SeatHoldCleanupService(
             IConfiguration config,
             IHubContext<SeatHub> hubContext,
-            IServiceScopeFactory scopeFactory,
             ILogger<SeatHoldCleanupService> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _hubContext = hubContext;
-            _scopeFactory = scopeFactory;
             _logger = logger;
         }
 
@@ -94,29 +91,6 @@ namespace QL_DatVeMayBay.Services
                         message = "Giao dịch này đã hết hạn giữ chỗ."
                     }, ct);
             }
-
-            try
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var audit = scope.ServiceProvider.GetRequiredService<IAuditService>();
-                foreach (var pnrGroup in released.GroupBy(x => x.MaDatCho))
-                {
-                    await audit.LogAsync("SYSTEM", "CLEANUP_JOB", "SeatHoldCleanupService",
-                        "AUTO_EXPIRE_HOLD", "PhieuDatCho", pnrGroup.Key,
-                        null,
-                        new
-                        {
-                            ReleasedSeats = pnrGroup.Select(s => s.MaGhe).ToList(),
-                            MaGiaoDich = pnrGroup.Select(s => s.MaGiaoDich).FirstOrDefault(g => !string.IsNullOrEmpty(g))
-                        },
-                        "127.0.0.1");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Không ghi được AuditLog khi dọn giữ chỗ hết hạn.");
-            }
-
             return released.Count;
         }
     }

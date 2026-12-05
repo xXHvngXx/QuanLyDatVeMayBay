@@ -12,56 +12,30 @@ namespace QL_DatVeMayBay.Controllers
     {
         private readonly IBookingService _bookingService;
         private readonly IPdfDocumentService _pdfService;
-        private readonly IPaymentGateway _gateway;
         private readonly IAuditService _audit;
         private readonly INotificationService _notification;
 
         public CheckInController(
             IBookingService bookingService,
             IPdfDocumentService pdfService,
-            IPaymentGateway gateway,
             IAuditService audit,
             INotificationService notification)
         {
             _bookingService = bookingService;
             _pdfService = pdfService;
-            _gateway = gateway;
             _audit = audit;
             _notification = notification;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-        private string CreateGuestBoardingToken(string maVe)
-        {
-            long exp = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds();
-            string sig = _gateway.ComputeSignature(maVe.Trim().ToUpperInvariant(), "GUEST_BP", exp, "CHECKIN");
-            return $"{exp}.{sig}";
-        }
-
-        private bool VerifyGuestBoardingToken(string maVe, string? guestToken)
-        {
-            if (string.IsNullOrWhiteSpace(guestToken)) return false;
-            var parts = guestToken.Split('.', 2);
-            if (parts.Length != 2 || !long.TryParse(parts[0], out long exp)) return false;
-            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp) return false;
-            return _gateway.VerifySignature(maVe.Trim().ToUpperInvariant(), "GUEST_BP", exp, "CHECKIN", parts[1]);
-        }
-
         [HttpGet]
         public async Task<IActionResult> Index(string? maDatCho, string? tenHanhKhach, string? soGiayTo)
         {
             if (!string.IsNullOrWhiteSpace(maDatCho))
             {
-                string ip = ClientIp();
                 string pnr = maDatCho.Trim().ToUpperInvariant();
-                bool isOwnerOrStaff = await _bookingService.CanAccessBookingAsync(User, pnr, ip);
-
-                if (!isOwnerOrStaff && _bookingService.IsLookupRateLimited(ip))
-                {
-                    ViewBag.Error = "Bạn đã nhập sai thông tin check-in quá 5 lần liên tiếp. Vui lòng thử lại sau 15 phút hoặc đăng nhập tài khoản đặt vé.";
-                    return View();
-                }
+                bool isOwnerOrStaff = await _bookingService.CanAccessBookingAsync(User, pnr, ClientIp());
 
                 // Khách vãng lai bắt buộc nhập đúng Họ tên hành khách + Số giấy tờ (CCCD/Hộ chiếu) để chống tra cứu trái phép
                 if (!isOwnerOrStaff && (string.IsNullOrWhiteSpace(tenHanhKhach) || string.IsNullOrWhiteSpace(soGiayTo)))
@@ -91,27 +65,19 @@ namespace QL_DatVeMayBay.Controllers
 
                 if (dt.Rows.Count > 0)
                 {
-                    if (!isOwnerOrStaff) _bookingService.ResetLookupFailure(ip);
-                    ViewBag.IsOwnerOrStaff = isOwnerOrStaff;
                     ViewBag.DanhSachVe = dt;
                     var codes = new Dictionary<string, string>();
-                    var guestTokens = new Dictionary<string, string>();
                     foreach (DataRow ticket in dt.Rows)
                     {
                         if (ticket["TrangThaiVe"].ToString() != "Đã Check-in") continue;
                         var doc = BuildBoardingModel(ticket);
                         string code = await _pdfService.RegisterVerificationAsync(doc);
                         codes[doc.MaThamChieu] = Convert.ToBase64String(_pdfService.GenerateQrPng($"{doc.BaseVerifyUrl}/Verify/{code}", 3));
-                        guestTokens[doc.MaThamChieu] = CreateGuestBoardingToken(doc.MaThamChieu);
                     }
                     ViewBag.BoardingQr = codes;
-                    ViewBag.GuestPdfTokens = guestTokens;
                 }
                 else
-                {
-                    if (!isOwnerOrStaff) _bookingService.RecordLookupFailure(ip);
                     ViewBag.Error = "Không tìm thấy vé phù hợp với mã PNR và thông tin hành khách đã xác thực!";
-                }
             }
             return View();
         }
@@ -122,13 +88,10 @@ namespace QL_DatVeMayBay.Controllers
         {
             try
             {
-                string ip = ClientIp();
                 string pnr = maDatCho.Trim().ToUpperInvariant();
                 if (!xacNhanAnToan)
                     throw new InvalidOperationException("Vui lòng xác nhận quy định an toàn hành lý.");
-                bool isOwnerOrStaff = await _bookingService.CanAccessTicketAsync(User, maVe, ip);
-                if (!isOwnerOrStaff && _bookingService.IsLookupRateLimited(ip))
-                    throw new InvalidOperationException("Tạm khóa thao tác check-in công khai do vượt quá số lần thử sai. Vui lòng thử lại sau 15 phút.");
+                bool isOwnerOrStaff = await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp());
 
                 DataTable dt = DatabaseHelper.ExecuteQuery(
                     "SELECT v.*, pdc.MaKH, cb.TrangThai AS TinhTrangChuyen FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay WHERE v.MaVe = @MaVe AND v.MaDatCho = @PNR",
@@ -137,10 +100,7 @@ namespace QL_DatVeMayBay.Controllers
                     new SqlParameter("@PNR", pnr));
 
                 if (dt.Rows.Count == 0)
-                {
-                    if (!isOwnerOrStaff) _bookingService.RecordLookupFailure(ip);
                     throw new Exception("Không tìm thấy thông tin vé hợp lệ!");
-                }
 
                 DataRow row = dt.Rows[0];
                 if (!isOwnerOrStaff)
@@ -150,19 +110,8 @@ namespace QL_DatVeMayBay.Controllers
                                     !string.IsNullOrWhiteSpace(tenHanhKhach) &&
                                     string.Equals(row["TenHanhKhach"]?.ToString()?.Trim(), tenHanhKhach.Trim(), StringComparison.OrdinalIgnoreCase);
                     if (!docMatch)
-                    {
-                        _bookingService.RecordLookupFailure(ip);
                         return Forbid();
-                    }
-                    _bookingService.ResetLookupFailure(ip);
                 }
-
-                // Kiểm tra hành khách Em bé đi kèm: không hỗ trợ online check-in
-                int infantCount = Convert.ToInt32(DatabaseHelper.ExecuteScalar(
-                    "SELECT COUNT(*) FROM dbo.VeMayBay WHERE MaDatCho = @PNR AND LoaiHanhKhach = N'Em bé' AND TrangThai IN (N'Đã xuất vé', N'Đã Check-in');",
-                    CommandType.Text, new SqlParameter("@PNR", pnr)));
-                if (infantCount > 0)
-                    throw new InvalidOperationException("Đơn đặt chỗ có hành khách Em bé đi kèm (< 2 tuổi) — theo quy định an toàn bay, vui lòng làm thủ tục Check-in trực tiếp tại quầy sân bay.");
 
                 string trangThai = row["TrangThaiVe"].ToString()!;
                 if (row["TinhTrangChuyen"].ToString() is "Đã hủy" or "Đã cất cánh" or "Đã hạ cánh" or "Đã đóng cửa" or "Đóng check-in")
@@ -178,7 +127,7 @@ namespace QL_DatVeMayBay.Controllers
                     throw new Exception($"Check-in trực tuyến chỉ mở trong vòng 24 giờ đến 1 giờ trước giờ bay (hiện còn {gioConLai:0.0} giờ). Vui lòng quay lại sau!");
 
                 int updated = DatabaseHelper.ExecuteNonQuery(@"
-                    UPDATE v SET TrangThai = N'Đã Check-in', KenhCheckIn = N'ONLINE', NgayCheckIn = GETDATE()
+                    UPDATE v SET TrangThai = N'Đã Check-in', KenhCheckIn = N'ONLINE'
                     FROM dbo.VeMayBay v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
                     WHERE v.MaVe = @MaVe AND v.TrangThai = N'Đã xuất vé'
                       AND cb.NgayGioBay BETWEEN DATEADD(MINUTE, 60, GETDATE()) AND DATEADD(HOUR, 24, GETDATE())
@@ -192,7 +141,7 @@ namespace QL_DatVeMayBay.Controllers
                 string actorName = User.Identity?.IsAuthenticated == true ? User.GetDisplayName() : row["TenHanhKhach"].ToString()!;
 
                 await _audit.LogAsync(actorType, actorId, actorName, "ONLINE_CHECKIN", "VeMayBay", maVe,
-                    new { TrangThai = "Đã xuất vé" }, new { TrangThai = "Đã Check-in" }, ip);
+                    new { TrangThai = "Đã xuất vé" }, new { TrangThai = "Đã Check-in" }, ClientIp());
 
                 await _notification.GuiAsync("KH", row["MaKH"].ToString()!, "CHECKIN_THANH_CONG",
                     $"Check-in thành công vé {maVe}",
@@ -210,17 +159,13 @@ namespace QL_DatVeMayBay.Controllers
             return RedirectToAction("Index", new { maDatCho, tenHanhKhach, soGiayTo });
         }
 
+        [Authorize]
         [HttpGet]
-        public async Task<IActionResult> BoardingPassPdf(string maVe, string? guestToken = null)
+        public async Task<IActionResult> BoardingPassPdf(string maVe)
         {
             if (string.IsNullOrWhiteSpace(maVe)) return NotFound();
-            bool validGuest = VerifyGuestBoardingToken(maVe, guestToken);
-            if (!validGuest)
-            {
-                if (User.Identity?.IsAuthenticated != true) return Challenge();
-                if (!await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp()))
-                    return Forbid();
-            }
+            if (!await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp()))
+                return Forbid();
 
             DataTable dt = DatabaseHelper.ExecuteQuery(
                 "SELECT v.*, cb.TrangThai AS TinhTrangChuyen, cb.CongRaTau FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay WHERE MaVe = @MaVe;",
@@ -254,7 +199,7 @@ namespace QL_DatVeMayBay.Controllers
                 NguoiLap = issuer,
                 NguoiDuyet = "Bộ phận Kiểm soát An ninh & Cổng lên tàu",
                 NguoiNhan = v["TenHanhKhach"].ToString(),
-                BaseVerifyUrl = _gateway.ResolvePublicBaseUrl(Request),
+                BaseVerifyUrl = $"{Request.Scheme}://{Request.Host}",
                 ThongTinChung = new()
                 {
                     ("Mã đặt chỗ (PNR)", v["MaDatCho"].ToString()!),

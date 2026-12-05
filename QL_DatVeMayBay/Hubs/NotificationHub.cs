@@ -1,11 +1,9 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using QL_DatVeMayBay.Security;
 using System.Collections.Concurrent;
 
 namespace QL_DatVeMayBay.Hubs
 {
-    [Authorize]
     public class NotificationHub : Hub
     {
         // Theo dõi các kết nối online của nhân viên: MaNV -> tập ConnectionId

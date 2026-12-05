@@ -1,24 +1,13 @@
 @{
     ViewData["Title"] = "Xác thực Chứng từ Điện tử";
     bool found = ViewBag.Found == true;
-    bool rateLimited = ViewBag.RateLimited == true;
-    bool isInvalidOrCancelled = ViewBag.IsInvalidOrCancelled == true;
-    string liveStatus = ViewBag.LiveStatus as string ?? "";
     var doc = ViewBag.Doc as Dictionary<string, object?>;
 }
 <div class="container my-5">
     <div class="row justify-content-center">
         <div class="col-lg-7">
             <div class="card card-modern p-4 p-md-5">
-                @if (rateLimited)
-                {
-                    <div class="text-center">
-                        <i class="bi bi-shield-exclamation text-warning display-4"></i>
-                        <h4 class="fw-bold mt-3">Tạm giới hạn tra cứu</h4>
-                        <p class="text-muted">Bạn đã tra cứu sai quá nhiều lần. Vui lòng thử lại sau 15 phút.</p>
-                    </div>
-                }
-                else if (!found || doc == null)
+                @if (!found || doc == null)
                 {
                     <div class="text-center">
                         <i class="bi bi-x-circle-fill text-danger display-4"></i>
@@ -29,18 +18,9 @@
                 else
                 {
                     <div class="text-center border-bottom pb-3 mb-4">
-                        @if (isInvalidOrCancelled)
-                        {
-                            <i class="bi bi-exclamation-octagon-fill text-danger display-4"></i>
-                            <h4 class="fw-bold text-danger mt-2">CHỨNG TỪ ĐÃ MẤT HIỆU LỰC / BỊ HỦY</h4>
-                            <div class="text-danger small fw-semibold">@liveStatus</div>
-                        }
-                        else
-                        {
-                            <i class="bi bi-patch-check-fill text-success display-4"></i>
-                            <h4 class="fw-bold text-success mt-2">CHỨNG TỪ ĐIỆN TỬ HỢP LỆ</h4>
-                            <div class="text-muted small">Trạng thái đối soát thời gian thực: <strong class="text-dark">@liveStatus</strong></div>
-                        }
+                        <i class="bi bi-patch-check-fill text-success display-4"></i>
+                        <h4 class="fw-bold text-success mt-2">CHỨNG TỪ ĐIỆN TỬ HỢP LỆ</h4>
+                        <div class="text-muted small">Được phát hành và ký số bởi hệ thống SkyVN Air</div>
                     </div>
                     <table class="table table-sm table-borderless">
                         <tr><th style="width:38%">Mã xác thực QR:</th><td><code class="fw-bold text-danger">@doc["MaXacThuc"]</code></td></tr>

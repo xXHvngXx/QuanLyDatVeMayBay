@@ -4,7 +4,6 @@ using QuestPDF.Drawing;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
-using System.Security.Cryptography;
 
 namespace QL_DatVeMayBay.Services
 {
@@ -37,44 +36,26 @@ namespace QL_DatVeMayBay.Services
         private readonly string _connStr;
 
         private static readonly string _fontFamily;
-        public static string ResolvedFontFamily => _fontFamily;
 
         static PdfDocumentService()
         {
             QuestPDF.Settings.License = LicenseType.Community;
             QuestPDF.Settings.UseSystemFonts = true;
 
-            _fontFamily = RegisterBestUnicodeFont();
-        }
-
-        private static string RegisterBestUnicodeFont()
-        {
-            var candidates = new List<(string Family, string Dir, string[] Files)>
+            string fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            string[] arialFiles = { "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" };
+            bool registered = false;
+            foreach (var f in arialFiles)
             {
-                ("Arial", Path.Combine(AppContext.BaseDirectory, "App_Data", "fonts"), new[] { "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" }),
-                ("Arial", Path.Combine(Directory.GetCurrentDirectory(), "App_Data", "fonts"), new[] { "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" }),
-                ("Arial", Environment.GetFolderPath(Environment.SpecialFolder.Fonts), new[] { "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" }),
-                ("Segoe UI", Environment.GetFolderPath(Environment.SpecialFolder.Fonts), new[] { "segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf" }),
-                ("DejaVu Sans", "/usr/share/fonts/truetype/dejavu", new[] { "DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf" }),
-                ("Liberation Sans", "/usr/share/fonts/truetype/liberation", new[] { "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf", "LiberationSans-BoldItalic.ttf" }),
-                ("Noto Sans", "/usr/share/fonts/truetype/noto", new[] { "NotoSans-Regular.ttf", "NotoSans-Bold.ttf" })
-            };
-
-            foreach (var (family, dir, files) in candidates)
-            {
-                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
-                bool loadedAny = false;
-                foreach (var f in files)
+                string full = Path.Combine(fontsDir, f);
+                if (File.Exists(full))
                 {
-                    string full = Path.Combine(dir, f);
-                    if (!File.Exists(full)) continue;
                     using var fs = File.OpenRead(full);
                     FontManager.RegisterFontFromStream(fs);
-                    loadedAny = true;
+                    registered = true;
                 }
-                if (loadedAny) return family;
             }
-            return "Lato";
+            _fontFamily = registered ? "Arial" : "Lato";
         }
 
         public PdfDocumentService(IConfiguration config)
@@ -92,55 +73,25 @@ namespace QL_DatVeMayBay.Services
 
         public async Task<string> RegisterVerificationAsync(PdfDocumentModel model)
         {
-            string summary = string.Join(" | ", model.ThongTinChung.Take(6).Select(kv => $"{kv.Label}: {kv.Value}"));
-            if (summary.Length > 980) summary = summary[..980];
-
-            string randomHex = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
-            string maXacThuc = $"DOC-{DateTime.Now:yyMMdd}-{randomHex}";
-
+            string maXacThuc = $"DOC-{DateTime.Now:yyMMddHHmm}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+            // Lưu mã xác thực vào CSDL để quét QR ra trang /Verify/{code}
             using (var conn = new SqlConnection(_connStr))
             {
                 await conn.OpenAsync();
                 using var tx = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
-
-                using (var existing = new SqlCommand(@"
-                    SELECT TOP (1) MaXacThuc, DuLieuTomTat, TongTien
-                    FROM dbo.ChungTuXacThuc WITH (UPDLOCK, HOLDLOCK)
-                    WHERE LoaiChungTu = @Loai AND MaThamChieu = @Ref
-                    ORDER BY NgayPhatHanh DESC;", conn, tx))
+                if (model.LoaiChungTu == "BOARDING_PASS")
                 {
+                    using var existing = new SqlCommand(@"
+                        SELECT TOP (1) MaXacThuc FROM dbo.ChungTuXacThuc WITH (UPDLOCK, HOLDLOCK)
+                        WHERE LoaiChungTu = @Loai AND MaThamChieu = @Ref ORDER BY NgayPhatHanh DESC;", conn, tx);
                     existing.Parameters.AddWithValue("@Loai", model.LoaiChungTu);
                     existing.Parameters.AddWithValue("@Ref", model.MaThamChieu);
-                    using var rd = await existing.ExecuteReaderAsync();
-                    if (await rd.ReadAsync())
+                    if (await existing.ExecuteScalarAsync() is string code)
                     {
-                        string prevCode = rd.GetString(0);
-                        string prevSummary = rd.IsDBNull(1) ? "" : rd.GetString(1);
-                        decimal? prevTotal = rd.IsDBNull(2) ? (decimal?)null : rd.GetDecimal(2);
-                        await rd.CloseAsync();
-
-                        if (string.Equals(prevSummary, summary, StringComparison.Ordinal) && prevTotal == model.TongTien)
-                        {
-                            tx.Commit();
-                            return prevCode;
-                        }
-
-                        if (model.LoaiChungTu == "BOARDING_PASS")
-                        {
-                            using var up = new SqlCommand(@"
-                                UPDATE dbo.ChungTuXacThuc
-                                SET DuLieuTomTat = @TomTat, NguoiLap = @Lap, NgayPhatHanh = GETDATE()
-                                WHERE MaXacThuc = @Ma;", conn, tx);
-                            up.Parameters.AddWithValue("@TomTat", summary);
-                            up.Parameters.AddWithValue("@Lap", (object?)model.NguoiLap ?? DBNull.Value);
-                            up.Parameters.AddWithValue("@Ma", prevCode);
-                            await up.ExecuteNonQueryAsync();
-                            tx.Commit();
-                            return prevCode;
-                        }
+                        tx.Commit();
+                        return code;
                     }
                 }
-
                 const string sql = @"
                     INSERT INTO dbo.ChungTuXacThuc
                     (MaXacThuc, LoaiChungTu, MaThamChieu, TieuDe, NguoiLap, NguoiDuyet, NguoiNhan, TongTien, NgayPhatHanh, DuLieuTomTat)
@@ -155,6 +106,8 @@ namespace QL_DatVeMayBay.Services
                 cmd.Parameters.AddWithValue("@Duyet", (object?)model.NguoiDuyet ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Nhan", (object?)model.NguoiNhan ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Tien", model.TongTien.HasValue ? model.TongTien.Value : DBNull.Value);
+                string summary = string.Join(" | ", model.ThongTinChung.Take(6).Select(kv => $"{kv.Label}: {kv.Value}"));
+                if (summary.Length > 980) summary = summary[..980];
                 cmd.Parameters.AddWithValue("@TomTat", summary);
                 await cmd.ExecuteNonQueryAsync();
                 tx.Commit();

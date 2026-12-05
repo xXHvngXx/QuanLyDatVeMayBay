@@ -81,7 +81,7 @@ namespace QL_DatVeMayBay.Services
                 FROM dbo.NhanVien nv
                 WHERE nv.TrangThai = 1
                   AND (@ChiTruongNhom = 0 AND nv.RoleID = @Role
-                       OR @ChiTruongNhom = 1 AND nv.RoleID = @Role AND nv.LaTruongNhom = 1)
+                       OR @ChiTruongNhom = 1 AND ((nv.RoleID = @Role AND nv.LaTruongNhom = 1) OR nv.RoleID IN (1, 5)))
                 ORDER BY OpenTasks ASC, nv.MaNV ASC;";
             var candidates = new List<(string MaNV, string TenNV, int OpenTasks)>();
             using (var cmd = new SqlCommand(sqlCandidates, conn))
@@ -197,27 +197,13 @@ namespace QL_DatVeMayBay.Services
             }
 
             string tenNVMoi = maNVMoi;
-            int roleNVMoi = 0;
-            using (var cmdName = new SqlCommand("SELECT TenNV, RoleID FROM dbo.NhanVien WHERE MaNV = @Ma AND TrangThai = 1;", conn))
+            using (var cmdName = new SqlCommand("SELECT TenNV FROM dbo.NhanVien WHERE MaNV = @Ma AND TrangThai = 1;", conn))
             {
                 cmdName.Parameters.AddWithValue("@Ma", maNVMoi);
-                using var rdN = await cmdName.ExecuteReaderAsync();
-                if (!await rdN.ReadAsync()) throw new InvalidOperationException("Nhân viên được giao lại không tồn tại hoặc đã bị khóa.");
-                tenNVMoi = rdN.GetString(0);
-                roleNVMoi = rdN.GetInt32(1);
+                var obj = await cmdName.ExecuteScalarAsync();
+                if (obj == null) throw new InvalidOperationException("Nhân viên được giao lại không tồn tại hoặc đã bị khóa.");
+                tenNVMoi = obj.ToString()!;
             }
-
-            int? requiredRole = loaiDoiTuong.Trim().ToUpperInvariant() switch
-            {
-                "DUYET_CHUYEN_KHOAN" or "HOAN_TIEN" or "XUAT_VAT" => 2,
-                "BAN_VE_QUAY" => 3,
-                "HUY_DOI_VE" or "KHIEU_NAI" or "SUA_THONG_TIN" or "CHAT_HO_TRO" => 4,
-                "SU_CO_CHUYEN_BAY" => 5,
-                "CHECKIN_QUAY" => 6,
-                _ => null
-            };
-            if (requiredRole.HasValue && roleNVMoi != requiredRole.Value)
-                throw new InvalidOperationException($"Nhân viên {tenNVMoi} không thuộc đúng bộ phận nghiệp vụ để xử lý loại việc '{loaiDoiTuong}'.");
 
             using (var cmdUp = new SqlCommand(@"
                 UPDATE dbo.PhanCongXuLy
@@ -374,13 +360,11 @@ namespace QL_DatVeMayBay.Services
                     WHERE pc.TrangThai IN (N'Đã giao', N'Đã tiếp nhận', N'Đang xử lý')
                       AND pc.HanXuLy < GETDATE()
                       AND pc.DaCanhBaoQuaHan = 0;";
-                using (var cmd = new SqlCommand(sql, conn))
-                using (var rd = await cmd.ExecuteReaderAsync(ct))
+                using var cmd = new SqlCommand(sql, conn);
+                using var rd = await cmd.ExecuteReaderAsync(ct);
+                while (await rd.ReadAsync(ct))
                 {
-                    while (await rd.ReadAsync(ct))
-                    {
-                        overdue.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3), rd.GetDateTime(4), rd.GetInt32(5)));
-                    }
+                    overdue.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3), rd.GetDateTime(4), rd.GetInt32(5)));
                 }
 
                 foreach (var item in overdue)

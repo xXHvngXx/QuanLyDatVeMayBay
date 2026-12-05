@@ -238,7 +238,7 @@ namespace QL_DatVeMayBay.Services
                 UPDATE dbo.GiaoDichThanhToan
                 SET MaNV_DangXuLy = @NV, KhoaXuLyLuc = GETDATE()
                 WHERE MaGiaoDich = @GD
-                  AND TrangThai IN (N'Chờ duyệt', N'Chờ xác nhận ngân hàng')
+                  AND TrangThai = N'Chờ duyệt'
                   AND (MaNV_DangXuLy IS NULL OR MaNV_DangXuLy = @NV OR KhoaXuLyLuc < DATEADD(MINUTE, -10, GETDATE()));", conn);
             cmd.Parameters.AddWithValue("@NV", maNV);
             cmd.Parameters.AddWithValue("@GD", maGiaoDich);
@@ -331,8 +331,7 @@ namespace QL_DatVeMayBay.Services
                     soGiayTo.Trim().ToUpperInvariant(), loaiGiayTo, soGiayTo.Trim().ToUpperInvariant(), DBNull.Value,
                     "Việt Nam", "Người lớn", DBNull.Value, giaSauHang, thue, tongVe);
 
-                string pnr = "PNR" + DateTime.Now.ToString("yyMMdd") + System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000);
-                if (pnr.Length > 15) pnr = pnr[..15];
+                string pnr = "PNR" + DateTime.Now.ToString("yyMMdd") + Random.Shared.Next(1000, 9999);
                 using (var cmd = new SqlCommand("sp_DatVeMayBay_Batch", conn, tx))
                 {
                     cmd.CommandType = CommandType.StoredProcedure;
@@ -522,27 +521,15 @@ namespace QL_DatVeMayBay.Services
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            string? ownerNV = null;
-            using (var q = new SqlCommand("SELECT MaNV, TrangThai FROM dbo.KetCaThuNgan WHERE MaKetCa = @Id;", conn))
-            {
-                q.Parameters.AddWithValue("@Id", maKetCa);
-                using var rd = await q.ExecuteReaderAsync();
-                if (!await rd.ReadAsync()) return (false, "Không tìm thấy biên bản kết ca.");
-                ownerNV = rd.GetString(0);
-            }
-            if (string.Equals(ownerNV, maNVXacNhan, StringComparison.OrdinalIgnoreCase))
-                return (false, "Vi phạm Maker-Checker: Thu ngân đóng ca không được tự xác nhận biên bản kết ca của chính mình!");
-
             using var up = new SqlCommand(@"
                 UPDATE dbo.KetCaThuNgan
                 SET TrangThai = N'Đã xác nhận', NguoiXacNhan = @NV, NgayXacNhan = GETDATE()
-                WHERE MaKetCa = @Id AND TrangThai = N'Chờ xác nhận' AND MaNV <> @NV;", conn);
+                WHERE MaKetCa = @Id AND TrangThai = N'Chờ xác nhận';", conn);
             up.Parameters.AddWithValue("@NV", maNVXacNhan);
             up.Parameters.AddWithValue("@Id", maKetCa);
             if (await up.ExecuteNonQueryAsync() == 0) return (false, "Ca thu ngân không ở trạng thái Chờ xác nhận.");
 
-            await _audit.LogCriticalAsync("NV", maNVXacNhan, tenNVXacNhan, "CONFIRM_CASHIER_SHIFT", "KetCaThuNgan", maKetCa.ToString(),
-                new { TrangThai = "Chờ xác nhận", MaNV = ownerNV }, new { TrangThai = "Đã xác nhận", NguoiXacNhan = maNVXacNhan }, diaChiIp: ip);
+            await _audit.LogAsync("NV", maNVXacNhan, tenNVXacNhan, "CONFIRM_CASHIER_SHIFT", "KetCaThuNgan", maKetCa.ToString(), null, null, ip);
             return (true, $"Đã xác nhận biên bản kết ca #{maKetCa}. Có thể in Biên bản kết ca PDF!");
         }
 
@@ -550,217 +537,95 @@ namespace QL_DatVeMayBay.Services
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
-            try
-            {
-                // Kiểm tra điều kiện & khóa hóa đơn TRƯỚC khi gọi Sequence để tránh đốt số khi từ chối (Claude N11)
-                string? hdTrangThai = null, vatState = null, ycVatState = null;
-                using (var chk = new SqlCommand(@"
-                    SELECT TrangThai, ISNULL(TrangThaiVAT, N'Chưa yêu cầu'), ISNULL(TrangThaiYeuCauVAT, N'')
-                    FROM dbo.HoaDon WITH (UPDLOCK, HOLDLOCK)
-                    WHERE MaHD = @HD;", conn, tx))
-                {
-                    chk.Parameters.AddWithValue("@HD", maHD);
-                    using var rd = await chk.ExecuteReaderAsync();
-                    if (!await rd.ReadAsync()) { tx.Rollback(); return (false, $"Không tìm thấy hóa đơn {maHD}."); }
-                    hdTrangThai = rd.GetString(0);
-                    vatState = rd.GetString(1);
-                    ycVatState = rd.GetString(2);
-                }
 
-                if (hdTrangThai != "Đã thanh toán" || vatState is not ("Chưa yêu cầu" or "Chưa xuất"))
-                {
-                    tx.Rollback();
-                    return (false, $"Hóa đơn {maHD} chưa thanh toán hoặc đã xuất/điều chỉnh VAT trước đó.");
-                }
-                if (ycVatState == "Chờ duyệt điều chỉnh (>72h)")
-                {
-                    tx.Rollback();
-                    return (false, $"Hóa đơn {maHD} đang ở trạng thái 'Chờ duyệt điều chỉnh (>72h)' — cần Trưởng nhóm phê duyệt ngoại lệ trước khi xuất VAT.");
-                }
+            int seq = Convert.ToInt32(await new SqlCommand("SELECT COUNT(*) + 1 FROM dbo.HoaDon WHERE SoHoaDonVAT IS NOT NULL;", conn).ExecuteScalarAsync());
+            string soVat = $"VAT-{DateTime.Now:yyyy}-{seq:D6}";
 
-                long seq = Convert.ToInt64(await new SqlCommand("SELECT NEXT VALUE FOR dbo.SeqSoHoaDonVAT;", conn, tx).ExecuteScalarAsync());
-                string soVat = $"VAT-{DateTime.Now:yyyy}-{seq:D6}";
+            using var up = new SqlCommand(@"
+                UPDATE dbo.HoaDon
+                SET DaXuatHoaDon = 1, TrangThaiVAT = N'Đã xuất VAT', SoHoaDonVAT = ISNULL(SoHoaDonVAT, @SoVat), MaNV_XuatVAT = @NV
+                WHERE MaHD = @HD;", conn);
+            up.Parameters.AddWithValue("@SoVat", soVat);
+            up.Parameters.AddWithValue("@NV", maNV);
+            up.Parameters.AddWithValue("@HD", maHD);
+            await up.ExecuteNonQueryAsync();
 
-                using var up = new SqlCommand(@"
-                    UPDATE dbo.HoaDon
-                    SET DaXuatHoaDon = 1, TrangThaiVAT = N'Đã xuất VAT',
-                        TrangThaiYeuCauVAT = N'Đã xuất',
-                        SoHoaDonVAT = ISNULL(SoHoaDonVAT, @SoVat), MaNV_XuatVAT = @NV
-                    WHERE MaHD = @HD AND TrangThai = N'Đã thanh toán' AND ISNULL(TrangThaiVAT, N'Chưa yêu cầu') IN (N'Chưa yêu cầu', N'Chưa xuất');", conn, tx);
-                up.Parameters.AddWithValue("@SoVat", soVat);
-                up.Parameters.AddWithValue("@NV", maNV);
-                up.Parameters.AddWithValue("@HD", maHD);
-                if (await up.ExecuteNonQueryAsync() != 1)
-                {
-                    tx.Rollback();
-                    return (false, $"Hóa đơn {maHD} chưa thanh toán hoặc đã xuất/điều chỉnh VAT trước đó.");
-                }
-
-                await _audit.LogInTransactionAsync(conn, tx, "NV", maNV, tenNV, "ISSUE_VAT_INVOICE", "HoaDon", maHD,
-                    new { TrangThaiVAT = vatState, TrangThaiYeuCauVAT = ycVatState },
-                    new { TrangThaiVAT = "Đã xuất VAT", TrangThaiYeuCauVAT = "Đã xuất", SoHoaDonVAT = soVat }, diaChiIp: ip);
-                tx.Commit();
-                return (true, $"Đã cấp số hóa đơn VAT {soVat} cho hóa đơn {maHD}!");
-            }
-            catch (Exception ex)
-            {
-                try { tx.Rollback(); } catch { }
-                return (false, $"Không thể xuất hóa đơn VAT: {ex.Message}");
-            }
+            await _audit.LogAsync("NV", maNV, tenNV, "ISSUE_VAT_INVOICE", "HoaDon", maHD, null, new { soVat }, ip);
+            return (true, $"Đã cấp số hóa đơn VAT {soVat} cho hóa đơn {maHD}!");
         }
 
         public async Task<(bool Ok, string Message)> AdjustOrCancelVatInvoiceAsync(string maHD, string lyDo, string maNV, string tenNV, string? ip)
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            string? oldVat = null;
-            using (var q = new SqlCommand("SELECT TrangThaiVAT FROM dbo.HoaDon WHERE MaHD = @HD;", conn))
-            {
-                q.Parameters.AddWithValue("@HD", maHD);
-                oldVat = (await q.ExecuteScalarAsync())?.ToString();
-            }
-            if (oldVat is null) return (false, "Không tìm thấy hóa đơn.");
-
             using var up = new SqlCommand(@"
                 UPDATE dbo.HoaDon
                 SET TrangThaiVAT = N'Đã hủy/điều chỉnh', GhiChu = ISNULL(GhiChu, N'') + N' | Điều chỉnh VAT: ' + @LyDo
-                WHERE MaHD = @HD AND ISNULL(TrangThaiVAT, N'Chưa yêu cầu') IN (N'Chưa yêu cầu', N'Chưa xuất', N'Đã xuất VAT');", conn);
+                WHERE MaHD = @HD;", conn);
             up.Parameters.AddWithValue("@LyDo", string.IsNullOrWhiteSpace(lyDo) ? "Điều chỉnh do hủy vé" : lyDo.Trim());
             up.Parameters.AddWithValue("@HD", maHD);
-            if (await up.ExecuteNonQueryAsync() != 1)
-                return (false, "Hóa đơn đã được điều chỉnh/hủy VAT trước đó.");
+            await up.ExecuteNonQueryAsync();
 
-            await _audit.LogCriticalAsync("NV", maNV, tenNV, "CANCEL_ADJUST_VAT", "HoaDon", maHD,
-                new { TrangThaiVAT = oldVat }, new { TrangThaiVAT = "Đã hủy/điều chỉnh", lyDo }, diaChiIp: ip);
+            await _audit.LogAsync("NV", maNV, tenNV, "CANCEL_ADJUST_VAT", "HoaDon", maHD, null, new { lyDo }, ip);
             return (true, $"Đã lập điều chỉnh / hủy hóa đơn VAT cho {maHD}.");
         }
 
         public async Task<(bool Ok, string Message)> AirportCounterCheckInAsync(
             string maVe, int? maGheMoi, decimal hanhLyKg, decimal phiQuaCuoc, string maNV, string tenNV, string? ip)
         {
-            if (hanhLyKg < 0 || hanhLyKg > 150)
-                return (false, "Khối lượng hành lý ký gửi không hợp lệ (0 – 150 kg).");
-
-            decimal ratePerKg = await _pricing.GetSystemConfigDecimalAsync("PhiQuaCuocMoiKg", FlightPricingHelper.DefaultExcessBaggageRatePerKg);
-            int openMinutes = await _pricing.GetSystemConfigIntAsync("MoCheckInQuayPhut", 120);
-            int closeMinutes = await _pricing.GetSystemConfigIntAsync("DongCheckInQuayPhut", 40);
-
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
-            string? maCB = null, trangThai = null, maKH = null, maDatCho = null;
+            string? maCB = null, trangThai = null, maKH = null;
             DateTime gioBay;
-            decimal goiKg = 0m;
-            decimal serverFee = 0m;
-
-            try
+            using (var q = new SqlCommand(@"
+                SELECT v.MaChuyenBay, v.TrangThai, cb.NgayGioBay, pdc.MaKH
+                FROM dbo.VeMayBay v
+                JOIN dbo.ChuyenBay cb ON v.MaChuyenBay = cb.MaChuyenBay
+                JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
+                WHERE v.MaVe = @V;", conn))
             {
-                using (var q = new SqlCommand(@"
-                    SELECT v.MaChuyenBay, v.TrangThai, cb.NgayGioBay, pdc.MaKH, v.MaDatCho, ISNULL(gg.HanhLyKyGuiKg, 0)
-                    FROM dbo.VeMayBay v WITH (UPDLOCK, HOLDLOCK)
-                    JOIN dbo.ChuyenBay cb ON v.MaChuyenBay = cb.MaChuyenBay
-                    JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
-                    LEFT JOIN dbo.GoiGia gg ON gg.MaGoi = v.MaGoiGia
-                    WHERE v.MaVe = @V;", conn, tx))
-                {
-                    q.Parameters.AddWithValue("@V", maVe);
-                    using var rd = await q.ExecuteReaderAsync();
-                    if (!await rd.ReadAsync()) { tx.Rollback(); return (false, "Không tìm thấy vé."); }
-                    maCB = rd.GetString(0); trangThai = rd.GetString(1); gioBay = rd.GetDateTime(2);
-                    maKH = rd.GetString(3); maDatCho = rd.GetString(4);
-                    goiKg = Convert.ToDecimal(rd.GetValue(5));
-                }
-
-                if (trangThai != "Đã xuất vé") { tx.Rollback(); return (false, $"Vé đang ở trạng thái '{trangThai}', không thể Check-in tại quầy."); }
-                double minsToFlight = (gioBay - DateTime.Now).TotalMinutes;
-                if (minsToFlight < closeMinutes)
-                {
-                    tx.Rollback();
-                    return (false, $"Quầy thủ tục sân bay đã đóng trước giờ khởi hành {closeMinutes} phút!");
-                }
-                if (minsToFlight > openMinutes)
-                {
-                    tx.Rollback();
-                    return (false, $"Quầy sân bay chỉ mở làm thủ tục trong vòng {openMinutes} phút ({openMinutes / 60.0:0.#} giờ) trước giờ cất cánh.");
-                }
-
-                // Server tự tính hành lý miễn cước = Gói giá + Hành lý mua thêm của riêng vé;
-                // nếu có gói mua cấp PNR (MaVe IS NULL) thì chia đều theo số khách có ghế, KHÔNG cộng toàn bộ cho từng vé (Claude N10 + ChatGPT 6)
-                decimal addonKg = 0m;
-                using (var qBg = new SqlCommand(@"
-                    DECLARE @SeatedCnt decimal(10,2) = ISNULL(NULLIF((
-                        SELECT COUNT(*) FROM dbo.VeMayBay v2
-                        WHERE v2.MaDatCho = @PNR AND v2.TrangThai IN (N'Đã xuất vé', N'Đã Check-in') AND v2.LoaiHanhKhach <> N'Em bé'
-                    ), 0), 1);
-                    SELECT ISNULL(SUM(
-                        CASE ct.MaDV
-                            WHEN 'BG15' THEN 15.0 WHEN 'BG20' THEN 20.0 WHEN 'BG30' THEN 30.0 WHEN 'BG40' THEN 40.0
-                            ELSE 0.0
-                        END * ct.SoLuong * CASE WHEN ct.MaVe = @V THEN 1.0 ELSE (1.0 / @SeatedCnt) END), 0)
-                    FROM dbo.ChiTietDichVuDatVe ct
-                    WHERE ct.TrangThaiThanhToan = N'Đã thanh toán'
-                      AND (ct.MaVe = @V OR (ct.MaVe IS NULL AND ct.MaDatCho = @PNR));", conn, tx))
-                {
-                    qBg.Parameters.AddWithValue("@V", maVe);
-                    qBg.Parameters.AddWithValue("@PNR", maDatCho!);
-                    addonKg = Convert.ToDecimal(await qBg.ExecuteScalarAsync());
-                }
-
-                decimal freeKg = goiKg + addonKg;
-                serverFee = FlightPricingHelper.ExcessBaggageFee(hanhLyKg, freeKg, ratePerKg);
-
-                if (maGheMoi.HasValue && maGheMoi.Value > 0)
-                {
-                    using var cmdSwap = new SqlCommand("sp_DoiGheSauDatVe", conn, tx);
-                    cmdSwap.CommandType = CommandType.StoredProcedure;
-                    cmdSwap.Parameters.AddWithValue("@MaVe", maVe);
-                    cmdSwap.Parameters.AddWithValue("@MaGheMoi", maGheMoi.Value);
-                    await cmdSwap.ExecuteNonQueryAsync();
-                }
-
-                using (var up = new SqlCommand(@"
-                    UPDATE dbo.VeMayBay
-                    SET TrangThai = N'Đã Check-in', HanhLyKyGuiThucTeKg = @Kg, PhiQuaCuoc = @Phi,
-                        MaNV_CheckIn = @NV, NgayCheckIn = GETDATE(), KenhCheckIn = N'QUẦY'
-                    WHERE MaVe = @V AND TrangThai = N'Đã xuất vé';", conn, tx))
-                {
-                    up.Parameters.AddWithValue("@Kg", Math.Max(0m, hanhLyKg));
-                    up.Parameters.AddWithValue("@Phi", serverFee);
-                    up.Parameters.AddWithValue("@NV", maNV);
-                    up.Parameters.AddWithValue("@V", maVe);
-                    if (await up.ExecuteNonQueryAsync() != 1)
-                    {
-                        tx.Rollback();
-                        return (false, "Vé không còn ở trạng thái Đã xuất vé.");
-                    }
-                }
-
-                await _audit.LogInTransactionAsync(conn, tx, "NV", maNV, tenNV, "AIRPORT_COUNTER_CHECKIN", "VeMayBay", maVe,
-                    new { TrangThai = "Đã xuất vé" },
-                    new { TrangThai = "Đã Check-in", hanhLyKg, freeKg, serverFee, clientPhiIgnored = phiQuaCuoc, maGheMoi },
-                    diaChiIp: ip);
-
-                tx.Commit();
-            }
-            catch (Exception ex)
-            {
-                try { tx.Rollback(); } catch { }
-                return (false, "Lỗi Check-in quầy sân bay: " + ex.Message);
+                q.Parameters.AddWithValue("@V", maVe);
+                using var rd = await q.ExecuteReaderAsync();
+                if (!await rd.ReadAsync()) return (false, "Không tìm thấy vé.");
+                maCB = rd.GetString(0); trangThai = rd.GetString(1); gioBay = rd.GetDateTime(2); maKH = rd.GetString(3);
             }
 
-            try
-            {
-                await _notification.GuiAsync("KH", maKH!, "AIRPORT_CHECKIN",
-                    $"Đã làm thủ tục tại quầy sân bay — Vé {maVe}",
-                    $"Nhân viên sân bay {tenNV} ({maNV}) đã check-in chuyến {maCB}, hành lý ký gửi {hanhLyKg:0.#}kg (miễn cước {goiKg:0.#}kg+" +
-                    (serverFee > 0 ? $", phí quá cước {serverFee:N0}đ)." : ")."),
-                    $"/CheckIn/BoardingPassPdf?maVe={maVe}", maVe);
-            }
-            catch { }
+            if (trangThai != "Đã xuất vé") return (false, $"Vé đang ở trạng thái '{trangThai}', không thể Check-in tại quầy.");
+            if ((gioBay - DateTime.Now).TotalMinutes < 40)
+                return (false, "Quầy thủ tục sân bay nội địa đã đóng trước giờ khởi hành 40 phút!");
 
-            return (true, $"Check-in tại quầy thành công cho vé {maVe}! Phí quá cước tính theo biểu giá: {serverFee:N0}đ.");
+            if (maGheMoi.HasValue && maGheMoi.Value > 0)
+            {
+                using var cmdSwap = new SqlCommand("sp_DoiGheSauDatVe", conn);
+                cmdSwap.CommandType = CommandType.StoredProcedure;
+                cmdSwap.Parameters.AddWithValue("@MaVe", maVe);
+                cmdSwap.Parameters.AddWithValue("@MaGheMoi", maGheMoi.Value);
+                await cmdSwap.ExecuteNonQueryAsync();
+            }
+
+            using (var up = new SqlCommand(@"
+                UPDATE dbo.VeMayBay
+                SET TrangThai = N'Đã Check-in', HanhLyKyGuiThucTeKg = @Kg, PhiQuaCuoc = @Phi,
+                    MaNV_CheckIn = @NV, NgayCheckIn = GETDATE(), KenhCheckIn = N'QUẦY'
+                WHERE MaVe = @V;", conn))
+            {
+                up.Parameters.AddWithValue("@Kg", Math.Max(0m, hanhLyKg));
+                up.Parameters.AddWithValue("@Phi", Math.Max(0m, phiQuaCuoc));
+                up.Parameters.AddWithValue("@NV", maNV);
+                up.Parameters.AddWithValue("@V", maVe);
+                await up.ExecuteNonQueryAsync();
+            }
+
+            await _notification.GuiAsync("KH", maKH!, "AIRPORT_CHECKIN",
+                $"Đã làm thủ tục tại quầy sân bay — Vé {maVe}",
+                $"Nhân viên sân bay {tenNV} ({maNV}) đã check-in chuyến {maCB}, hành lý ký gửi {hanhLyKg:0.#}kg" + (phiQuaCuoc > 0 ? $" (phí quá cước {phiQuaCuoc:N0}đ)." : "."),
+                $"/CheckIn/BoardingPassPdf?maVe={maVe}", maVe);
+
+            await _audit.LogAsync("NV", maNV, tenNV, "AIRPORT_COUNTER_CHECKIN", "VeMayBay", maVe,
+                new { TrangThai = "Đã xuất vé" }, new { TrangThai = "Đã Check-in", hanhLyKg, phiQuaCuoc, maGheMoi }, ip);
+
+            return (true, $"Check-in tại quầy thành công cho vé {maVe}! Có thể in Thẻ lên tàu (Boarding Pass PDF) ngay.");
         }
     }
 }

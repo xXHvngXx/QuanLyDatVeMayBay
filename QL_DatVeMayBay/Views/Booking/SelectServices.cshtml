@@ -272,7 +272,6 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
 <script>
-    const baseFare = @(estFare.ToString(CultureInfo.InvariantCulture));
     const baseAndTax = @((estFare + estTax).ToString(CultureInfo.InvariantCulture));
     const seatedPassengerTypes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(draft!.Passengers
         .Where(p => p.LoaiHanhKhach != "Em bé").Select(p => p.LoaiHanhKhach)));
@@ -331,44 +330,29 @@
     const voucherStatus = document.getElementById('voucherStatus');
     const appliedVoucher = document.getElementById('appliedVoucher');
     const submitButton = document.querySelector('#servicesForm button[type="submit"]');
-    let quotedBaseFare = baseFare;
     let quotedTicketTotal = baseAndTax;
     let voucherQuote = null;
     let voucherRequest = 0;
-
-    function currentAddonTotal() {
-        let addon = 0;
-        document.querySelectorAll('.svc-bag:checked').forEach(x => addon += parseFloat(x.dataset.price || '0'));
-        document.querySelectorAll('.svc-meal:checked').forEach(x => addon += parseFloat(x.dataset.price || '0'));
-        return addon;
-    }
 
     async function quoteVoucher() {
         const code = voucherField.value.trim().toUpperCase();
         if (!code) return;
         const request = ++voucherRequest;
         const ticketTotal = quotedTicketTotal;
-        const baseFareTotal = quotedBaseFare;
-        const addonTotal = currentAddonTotal();
         voucherQuote = null;
         voucherStatus.textContent = 'Đang kiểm tra voucher…';
         submitButton.disabled = true;
         try {
-            const url = '/Booking/PreviewVoucher?' + new URLSearchParams({
-                maKM: code,
-                tienVe: String(ticketTotal),
-                giaCoBan: String(baseFareTotal),
-                tienDichVu: String(addonTotal)
-            });
+            const url = '/Booking/PreviewVoucher?' + new URLSearchParams({ maKM: code, tienVe: String(ticketTotal) });
             const response = await fetch(url, { cache: 'no-store' });
             if (!response.ok) throw new Error();
             const quote = await response.json();
             if (request !== voucherRequest) return;
-            if (quote.eligible && ticketTotal === quotedTicketTotal && addonTotal === currentAddonTotal()) {
-                voucherQuote = { code, discount: Number(quote.discount), ticketTotal, addonTotal };
+            if (quote.eligible && ticketTotal === quotedTicketTotal) {
+                voucherQuote = { code, discount: Number(quote.discount), ticketTotal };
                 voucherStatus.textContent = 'Đã áp dụng ' + code;
             } else {
-                voucherStatus.textContent = quote.eligible ? 'Tổng tiền vừa đổi. Hãy áp dụng lại voucher.' : quote.message;
+                voucherStatus.textContent = quote.eligible ? 'Giá vé vừa đổi. Hãy áp dụng lại voucher.' : quote.message;
             }
         } catch {
             if (request === voucherRequest) voucherStatus.textContent = 'Chưa kiểm tra được voucher. Vui lòng thử lại.';
@@ -391,12 +375,11 @@
     if (voucherField.value.trim()) quoteVoucher();
 
     function recalcServiceTotal() {
-        let seatFee = 0, upgradeTotal = 0, bagFee = 0, mealFee = 0;
+        let seatFee = 0, bagFee = 0, mealFee = 0;
         document.querySelectorAll('#seatOffcanvas .tab-pane').forEach(pane => {
             pane.querySelectorAll('input[data-seatid]:checked').forEach((seat, index) => {
-                const upgrade = Number(seatedPassengerTypes[index] === 'Trẻ em' ? seat.dataset.childUpgrade : seat.dataset.upgrade);
-                upgradeTotal += upgrade;
-                seatFee += Number(seat.dataset.fee) + upgrade;
+                const upgrade = seatedPassengerTypes[index] === 'Trẻ em' ? seat.dataset.childUpgrade : seat.dataset.upgrade;
+                seatFee += Number(seat.dataset.fee) + Number(upgrade);
             });
         });
         document.querySelectorAll('.svc-bag:checked').forEach(x => bagFee += parseFloat(x.dataset.price || '0'));
@@ -408,13 +391,11 @@
         document.getElementById('mealFeeBadge').textContent = mealFee.toLocaleString('vi-VN') + ' VNĐ ›';
 
         const svcSum = seatFee + bagFee + mealFee;
-        const addonSum = bagFee + mealFee;
         document.getElementById('sideServiceTotal').textContent = svcSum.toLocaleString('vi-VN') + ' VNĐ';
-        quotedBaseFare = baseFare + upgradeTotal;
         quotedTicketTotal = baseAndTax + seatFee;
-        if (voucherQuote && (voucherQuote.ticketTotal !== quotedTicketTotal || voucherQuote.addonTotal !== addonSum)) {
+        if (voucherQuote && voucherQuote.ticketTotal !== quotedTicketTotal) {
             voucherQuote = null;
-            voucherStatus.textContent = 'Tổng vé/dịch vụ vừa đổi. Hãy áp dụng lại voucher.';
+            voucherStatus.textContent = 'Giá vé vừa đổi. Hãy áp dụng lại voucher.';
         }
         const discount = voucherQuote?.discount ?? 0;
         const payable = baseAndTax + svcSum - discount;

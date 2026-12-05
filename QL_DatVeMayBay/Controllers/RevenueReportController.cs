@@ -7,13 +7,12 @@ using Microsoft.Data.SqlClient;
 using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Models;
 using QL_DatVeMayBay.Security;
-using QL_DatVeMayBay.Services;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 
 namespace QL_DatVeMayBay.Controllers;
 
-[Authorize(Policy = AuthPolicies.TaiChinhBaoCao)]
+[Authorize(Policy = AuthPolicies.ThuNgan)]
 public sealed class RevenueReportController : Controller
 {
     private static readonly string[] Columns =
@@ -197,7 +196,7 @@ public sealed class RevenueReportController : Controller
         {
             page.Size(PageSizes.A4.Landscape());
             page.Margin(32);
-            page.DefaultTextStyle(s => s.FontFamily(PdfDocumentService.ResolvedFontFamily).FontSize(10));
+            page.DefaultTextStyle(s => s.FontSize(10));
             page.Header().Column(c =>
             {
                 c.Item().Text("Báo cáo doanh thu").FontSize(20).Bold();

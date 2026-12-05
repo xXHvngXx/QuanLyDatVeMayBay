@@ -468,7 +468,7 @@
 
                             <div class="col-4 col-md-2">
                                 <div class="fare-cell tier-fir @(gBus < soGheCanDat ? "soldout" : "")"
-                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pFir, isIntlDest))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pFir))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                     @if (gBus >= soGheCanDat)
                                     {
                                         <div class="fw-bold text-dark">@((pFir / 1000m).ToString("N0"))k</div>
@@ -483,7 +483,7 @@
 
                             <div class="col-4 col-md-3">
                                 <div class="fare-cell tier-bus @(gBus < soGheCanDat ? "soldout" : "")"
-                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pBus, isIntlDest))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pBus))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                     @if (gBus >= soGheCanDat)
                                     {
                                         <div class="fw-bold text-danger">@pBus.ToString("N0")đ</div>
@@ -498,7 +498,7 @@
 
                             <div class="col-4 col-md-3">
                                 <div class="fare-cell tier-eco @(gEco < soGheCanDat ? "soldout" : "")"
-                                     onclick="@(gEco >= soGheCanDat ? $"pickFare('DI','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pEco, isIntlDest))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                     onclick="@(gEco >= soGheCanDat ? $"pickFare('DI','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pEco))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                     @if (gEco >= soGheCanDat)
                                     {
                                         <div class="fw-bold text-success">@pEco.ToString("N0")đ</div>
@@ -602,7 +602,7 @@
 
                                 <div class="col-4 col-md-2">
                                     <div class="fare-cell tier-fir @(gBus < soGheCanDat ? "soldout" : "")"
-                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pFir, isIntlDest))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pFir))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                         @if (gBus >= soGheCanDat)
                                         {
                                             <div class="fw-bold text-dark">@((pFir / 1000m).ToString("N0"))k</div>
@@ -617,7 +617,7 @@
 
                                 <div class="col-4 col-md-3">
                                     <div class="fare-cell tier-bus @(gBus < soGheCanDat ? "soldout" : "")"
-                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pBus, isIntlDest))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                         onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pBus))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                         @if (gBus >= soGheCanDat)
                                         {
                                             <div class="fw-bold text-danger">@pBus.ToString("N0")đ</div>
@@ -632,7 +632,7 @@
 
                                 <div class="col-4 col-md-3">
                                     <div class="fare-cell tier-eco @(gEco < soGheCanDat ? "soldout" : "")"
-                                         onclick="@(gEco >= soGheCanDat ? $"pickFare('VE','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pEco, isIntlDest))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                         onclick="@(gEco >= soGheCanDat ? $"pickFare('VE','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(estTaxOneLeg)},{JsAmount(FlightPricingHelper.ChildFare(pEco))},{JsAmount(FlightPricingHelper.InfantFare(Convert.ToDecimal(item["GiaVeCoBan"])))},{JsAmount(childTaxOneLeg)},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
                                         @if (gEco >= soGheCanDat)
                                         {
                                             <div class="fw-bold text-success">@pEco.ToString("N0")đ</div>

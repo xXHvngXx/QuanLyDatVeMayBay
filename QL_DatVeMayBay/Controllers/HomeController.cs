@@ -468,10 +468,8 @@ namespace QL_DatVeMayBay.Controllers
                     {
                         string c = "Gia" + tier;
                         decimal one = Convert.ToDecimal(first[c]), two = Convert.ToDecimal(second[c]);
-                        bool intlOne = Convert.ToInt32(first["QuocTe"]) == 1;
-                        bool intlTwo = Convert.ToInt32(second["QuocTe"]) == 1;
                         row[c] = one + two;
-                        row["Child" + tier] = FlightPricingHelper.ChildFare(one, intlOne) + FlightPricingHelper.ChildFare(two, intlTwo);
+                        row["Child" + tier] = FlightPricingHelper.ChildFare(one) + FlightPricingHelper.ChildFare(two);
                     }
                     row["Infant"] = FlightPricingHelper.InfantFare(Convert.ToDecimal(first["GiaVeCoBan"]))
                         + FlightPricingHelper.InfantFare(Convert.ToDecimal(second["GiaVeCoBan"]));
