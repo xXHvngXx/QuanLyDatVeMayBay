@@ -64,15 +64,17 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
 
 > Mật khẩu dùng chung cho toàn bộ tài khoản mẫu: **`123456`** (băm PBKDF2-SHA256 100.000 vòng; nhập sai 5 lần liên tiếp tự khóa tạm 15 phút).
 
-| Phân hệ | RoleID | Tài khoản / Email | Màn hình làm việc chính |
+| Phân hệ | RoleID | Tài khoản / Email | Trang đích sau ĐN & Màn hình làm việc chính |
 |---|:---:|---|---|
-| **Khách hàng** | — | `duyenan@gmail.com` / `ngocnhu@gmail.com` | Đặt vé, `/Booking/MyBookings`, `/UuDai`, `/TaiKhoan`, `/HoTro` (Chat), `/CheckIn` |
-| **Ban Giám Đốc (Admin)** | 1 | `admin` (Trưởng nhóm) | Toàn quyền: `/Admin/Dashboard`, `/Admin/NhanSu`, `/Admin/AuditLog`, `/Admin/EmailQueue`, duyệt ngoại lệ |
-| **Thu ngân** | 2 | `thungan` (Trưởng nhóm) / `thungan02` | `/Admin/ThuNgan` (duyệt CK khóa tạm 10p & chi hoàn tiền), `/Admin/KetCa`, `/Admin/HoaDonVAT` |
-| **Nhân viên Bán vé** | 3 | `banve` (Trưởng nhóm) / `banve02` | `/Admin/BanVeQuay` (POS quầy + Phiếu thu PDF), `/Admin/ViecCuaToi` |
-| **Nhân viên CSKH** | 4 | `cskh` (Trưởng nhóm) / `cskh02` | `/Admin/YeuCau` (Hủy/Đổi/Sửa TT), `/Admin/HoTro` (Hộp thư Chat realtime), `/Admin/ViecCuaToi` |
-| **Quản lý Vận hành** | 5 | `vanhanh` (Trưởng nhóm) / `vanhanh02` | `/Admin/VanHanh` (lịch bay + chống xung đột 45p), `/Admin/SuCo` (hoãn/hủy chuyến), `/Admin/DanhMuc` |
-| **Nhân viên Sân bay** | 6 | `sanbay` (Trưởng nhóm) / `sanbay02` | `/Admin/CheckInQuay` (làm thủ tục quầy, cân hành lý quá cước, in Boarding Pass PDF) |
+| **Khách hàng** | — | `duyenan@gmail.com` / `ngocnhu@gmail.com` | `/` — Đặt vé, `/Booking/MyBookings`, `/Booking/Lookup`, `/UuDai`, `/TaiKhoan`, `/HoTro` (Chat), `/CheckIn` |
+| **Ban Giám Đốc (Admin)** | 1 | `admin` (Trưởng nhóm) | **`/Admin/Dashboard`** — Toàn quyền 4 nhóm menu (thu gọn được): KPI, `/Admin/KhuyenMai`, `/Admin/DanhGia`, `/Admin/NhanSu`, `/Admin/KhachHang`, `/Admin/AuditLog`, `/Admin/EmailQueue` |
+| **Thu ngân** | 2 | `thungan` (Trưởng nhóm) / `thungan02` | **`/Admin/ThuNgan`** (3 tab: Đối soát VietQR, Hóa đơn VAT, Hoàn tiền), `/Admin/KetCa`, `/Admin/RevenueReport` |
+| **Nhân viên Bán vé** | 3 | `banve` (Trưởng nhóm) / `banve02` | **`/Admin/BanVeQuay`** (POS quầy + Phiếu thu PDF), `/Admin/ViecCuaToi` |
+| **Nhân viên CSKH** | 4 | `cskh` (Trưởng nhóm) / `cskh02` | **`/Admin/YeuCau`** (Hủy/Đổi/Sửa TT), `/Admin/HoTro` (Hộp thư Chat realtime), `/Admin/KhieuNai`, `/Admin/ViecCuaToi` |
+| **Quản lý Vận hành** | 5 | `vanhanh` (Trưởng nhóm) / `vanhanh02` | **`/Admin/VanHanh`** (lịch bay + chống xung đột 45p), `/Admin/SuCo` (hoãn/hủy chuyến), `/Admin/DanhMuc` |
+| **Nhân viên Sân bay** | 6 | `sanbay` (Trưởng nhóm) / `sanbay02` | **`/Admin/CheckInQuay`** (làm thủ tục quầy, cân hành lý quá cước, in Boarding Pass PDF) |
+
+> *Ghi chú Development:* Ở môi trường `Development`, trang `/Account/Login` hiển thị 3 nút điền nhanh tài khoản mẫu (**Khách hàng**, **Admin**, **Thu ngân**). Các nút này tự động ẩn hoàn toàn ở môi trường `Production`.
 
 ---
 
@@ -82,9 +84,11 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
    - Dùng `SkyVNCookieAuth` (`HttpOnly`, `SameSite=Lax`, 8h sliding), không còn fallback `KH00001`.
    - Tra cứu PNR công khai bắt buộc khớp chính xác Họ tên/SĐT (giới hạn 5 lần sai/15p/IP).
    - Mọi trang hóa đơn, E-Ticket PDF, `.ics`, phòng chat đều kiểm tra quyền sở hữu (Anti-IDOR, trả `403 Forbidden` + ghi `NhatKyHeThong`).
-2. **Thuế & Phí thống nhất từ bảng cấu hình `CauHinhThuePhi`:**
-   - Thuế phí mẫu cho chặng nội địa là **220.000đ** cho người lớn và **110.000đ** cho trẻ em. Em bé trả 10% giá vé cơ bản và được miễn thuế phí.
-   - Cấu hình chặng quốc tế mẫu là **550.000đ** cho người lớn và **275.000đ** cho trẻ em. Trang tra cứu chỉ liệt kê 20 sân bay nội địa.
+2. **Thuế, Phí & Quy tắc hậu mãi từ bảng cấu hình `CauHinhThuePhi`:**
+   - Thuế phí chặng nội địa: **220.000đ** (Người lớn), **110.000đ** (Trẻ em), **0đ** (Em bé — giá vé 10% giá cơ bản). Cấu hình quốc tế mẫu: **550.000đ** / **275.000đ**; trang tìm kiếm `/` chỉ liệt kê **20 sân bay nội địa** (3 sân bay quốc tế `BKK`/`SIN`/`ICN` vẫn giữ sẵn trong CSDL).
+   - **Hoàn vé:** **80%** (≥ 72h trước bay), **50%** (24h ≤ Δt < 72h), **0%** (< 24h hoặc đã khởi hành).
+   - **Đổi chuyến:** chỉ khi còn **≥ 24h** trước bay; **phí đổi cố định 150.000đ** (`PHI_DOI_VE`, áp dụng mọi hạng) + chênh lệch giá vé (nếu có).
+   - **Check-in trực tuyến:** mở từ **24 giờ đến 60 phút** trước giờ bay; vé đã khởi hành ẩn toàn bộ nút thao tác.
 3. **Đặt vé, Giữ chỗ 15 phút & Chống tranh chấp ghế:**
    - `SERIALIZABLE` + `WITH (UPDLOCK, HOLDLOCK)` + Filtered Unique Index chống trùng ghế; SignalR `SeatHub` cập nhật 4 trạng thái ghế realtime; `SeatHoldCleanupService` quét 10 giây giải phóng đơn quá hạn và tự hoàn lượt dùng voucher.
 4. **Hạ tầng Nhân viên & Truy vết (5 Câu hỏi Hội đồng):**
@@ -108,10 +112,13 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
 
 ## 5. Danh mục Tài liệu Dự án
 
+- Đối chiếu sai khác Word ↔ Code & ánh xạ 23 lớp phân tích → 46 bảng CSDL: [`docs/WORD_CODE_DELTA.md`](docs/WORD_CODE_DELTA.md)
+- Bàn giao kỹ thuật (Backend Codex & Frontend Gemini): [`docs/HANDOFF.md`](docs/HANDOFF.md)
+- Bảng đối chiếu chương mục Word & mã nguồn: [`docs/DOI_CHIEU_WORD_VA_CODE.md`](docs/DOI_CHIEU_WORD_VA_CODE.md)
 - Bảng tra cứu 10 quy trình nghiệp vụ (5 câu hỏi hội đồng): [`docs/BANG_TRA_CUU_QUY_TRINH.md`](docs/BANG_TRA_CUU_QUY_TRINH.md)
-- Đối chiếu hai checklist, 20 ca sử dụng và kết quả V4_010 ngày 04/12: [UAT V4](docs/UAT_2026-12-04.md)
+- Đối chiếu hai checklist, 20 ca sử dụng và kết quả UAT: [`docs/UAT_2026-12-04.md`](docs/UAT_2026-12-04.md)
 - Báo cáo kết quả kiểm thử thực tế (22/22 PASS, 60/60 RBAC): [`docs/KET_QUA_KIEM_THU.md`](docs/KET_QUA_KIEM_THU.md)
 - Báo cáo kiểm thử đồng thời (5 luồng tranh 1 ghế & Chat): [`docs/TEST_DONG_THOI.md`](docs/TEST_DONG_THOI.md)
 - Nhật ký quyết định thiết kế: [`docs/QUYET_DINH_THIET_KE.md`](docs/QUYET_DINH_THIET_KE.md)
 - Lịch sử thay đổi chi tiết V3: [`CHANGELOG.md`](CHANGELOG.md)
-- Bộ 22 ảnh chụp màn hình thật: `docs/screenshots/`
+- Bộ ảnh chụp màn hình thật: `docs/screenshots/`
