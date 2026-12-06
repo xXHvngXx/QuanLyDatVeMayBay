@@ -118,7 +118,8 @@
                             </td>
                             <td><span class="badge @(active ? "bg-success" : "bg-danger")">@(active ? "Hoạt động" : "Đã khóa")</span></td>
                             <td class="text-nowrap">
-                                <form method="post" asp-controller="StaffWorkflow" asp-action="ToggleStaff">
+                                <form method="post" asp-controller="StaffWorkflow" asp-action="ToggleStaff"
+                                      onsubmit="return confirm('@(active ? $"Xác nhận KHÓA tài khoản nhân viên {r["MaNV"]} ({r["TenNV"]})? Nhân viên này sẽ bị đăng xuất và không thể truy cập hệ thống." : $"Xác nhận MỞ KHÓA tài khoản nhân viên {r["MaNV"]} ({r["TenNV"]})?")');">
                                     <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="maNV" value="@r["MaNV"]" />

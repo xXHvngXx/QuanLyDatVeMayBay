@@ -55,7 +55,8 @@
                                 }
                             </td>
                             <td>
-                                <form method="post" action="/Admin/KhachHang/ToggleLock" class="d-flex flex-wrap gap-1 align-items-center">
+                                <form method="post" action="/Admin/KhachHang/ToggleLock" class="d-flex flex-wrap gap-1 align-items-center"
+                                      onsubmit="return confirm('@(locked ? $"Xác nhận MỞ KHÓA tài khoản khách hàng {c["MaKH"]} ({c["TenKH"]})?" : $"Xác nhận KHÓA tài khoản khách hàng {c["MaKH"]} ({c["TenKH"]})? Khách hàng sẽ không thể đăng nhập hoặc đặt vé mới.")');">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="maKH" value="@c["MaKH"]" />
                                     @if (!locked)

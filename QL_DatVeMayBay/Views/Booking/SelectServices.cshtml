@@ -56,6 +56,7 @@
         </div>
     </div>
 
+    @await Html.PartialAsync("_BookingStepper", 3)
     <div id="realtimeAlert" class="alert alert-info d-none fw-semibold rounded-4"></div>
 
     <form method="post" asp-action="ConfirmServicesAndHold" id="servicesForm">
