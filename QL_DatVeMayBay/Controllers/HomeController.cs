@@ -135,10 +135,6 @@ namespace QL_DatVeMayBay.Controllers
             bool coThamSoLoc = !string.IsNullOrEmpty(maSanBayDi) || !string.IsNullOrEmpty(maSanBayDen) || ngayDi.HasValue || cheDoBay != "ALL" || !string.IsNullOrEmpty(maHang) || !string.IsNullOrEmpty(khungGio);
             bool daLoc = coThamSoLoc && !trungSanBay;
 
-            ViewBag.DomesticTax = await _pricing.GetTaxFeeAsync(false, "Người lớn");
-            ViewBag.InternationalTax = await _pricing.GetTaxFeeAsync(true, "Người lớn");
-            ViewBag.DomesticChildTax = await _pricing.GetTaxFeeAsync(false, "Trẻ em");
-            ViewBag.InternationalChildTax = await _pricing.GetTaxFeeAsync(true, "Trẻ em");
             ViewBag.SanBays = sanBays;
             ViewBag.Hangs = hangs;
             ViewBag.HangGhes = hangGhes;
@@ -170,6 +166,8 @@ namespace QL_DatVeMayBay.Controllers
                     ? await FlightSearchQueries.QueryTransitFlightsAsync(conn, di, den, defaultDepart, soGheCanDat, maHang, khungGio, sortBy, hangGhe)
                     : new List<Dictionary<string, object>>();
 
+                var directFares = directOut.AsEnumerable();
+                var connectingFares = transitOut.AsEnumerable();
                 ViewBag.LichChuyenBay = directOut;
                 ViewBag.ChuyenQuaCanhDi = transitOut;
                 if (directOut.Count + transitOut.Count == 0)
@@ -182,12 +180,15 @@ namespace QL_DatVeMayBay.Controllers
                     var transitReturn = cheDoBay != "THANG"
                         ? await FlightSearchQueries.QueryTransitFlightsAsync(conn, den, di, defaultReturn, soGheCanDat, maHang, khungGio, sortBy, hangGhe)
                         : new List<Dictionary<string, object>>();
+                    directFares = directFares.Concat(directReturn);
+                    connectingFares = connectingFares.Concat(transitReturn);
                     ViewBag.LichChuyenBayVe = directReturn;
                     ViewBag.ChuyenQuaCanhVe = transitReturn;
                     if (directReturn.Count + transitReturn.Count == 0)
                         ViewBag.NearbyReturn = await FlightSearchQueries.FindNearbyDaysAsync(conn, den, di, defaultReturn, defaultDepart,
                             cheDoBay, maHang, khungGio, sortBy, soGheCanDat, hangGhe);
                 }
+                await _pricing.PopulateSearchFaresAsync(directFares, connectingFares);
             }
             else
             {
