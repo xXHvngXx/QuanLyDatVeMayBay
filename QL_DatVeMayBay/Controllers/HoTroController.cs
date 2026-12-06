@@ -153,10 +153,21 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.CSKH)]
         [HttpGet("/Admin/HoTro")]
-        public async Task<IActionResult> AdminInbox(int? maPhong = null, string filter = "ALL")
+        public async Task<IActionResult> AdminInbox(int? maPhong = null, string filter = "ALL", string sort = "default")
         {
             string maNV = User.GetUserId()!;
+            sort = StaffQueueService.NormalizeSort(sort);
             var rooms = await _chat.GetAllRoomsForStaffAsync(filter, maNV);
+            rooms = sort switch
+            {
+                "newest" => rooms.OrderByDescending(r => r.TinNhanCuoiLuc ?? DateTime.MinValue).ThenByDescending(r => r.MaPhong).ToList(),
+                "oldest" => rooms.OrderBy(r => r.TinNhanCuoiLuc ?? DateTime.MinValue).ThenBy(r => r.MaPhong).ToList(),
+                _ => rooms.OrderBy(r => r.TrangThai == "Chờ tiếp nhận" ? 0 : r.TrangThai == "Đang hỗ trợ" ? 1 : 2)
+                          .ThenByDescending(r => r.SoChuaDocNV > 0 ? 1 : 0)
+                          .ThenByDescending(r => r.TinNhanCuoiLuc ?? DateTime.MinValue)
+                          .ThenByDescending(r => r.MaPhong).ToList()
+            };
+            ViewBag.Sort = sort;
             ViewBag.Rooms = rooms;
             ViewBag.Filter = filter;
             ViewBag.QuickReplies = _queries.GetQuickReplies();

@@ -7,16 +7,29 @@ namespace QL_DatVeMayBay.Services
     internal static class StaffReportingQueries
     {
         public static (DataTable MyTasks, int DoneToday, int OverdueMine, double? AvgRating,
-            Dictionary<string, object> RoleMetrics, DataTable? TeamTasks, DataTable? TeamMembers) LoadDashboard(string maNV, int roleId, bool isLead)
+            Dictionary<string, object> RoleMetrics, DataTable? TeamTasks, DataTable? TeamMembers) LoadDashboard(string maNV, int roleId, bool isLead, string? sort = null)
         {
-            var tasks = DatabaseHelper.ExecuteQuery(@"
+            string normSort = StaffQueueService.NormalizeSort(sort);
+            string myOrder = normSort switch
+            {
+                "newest" => "pc.NgayGiao DESC, pc.MaPhanCong DESC",
+                "oldest" => "pc.NgayGiao ASC, pc.MaPhanCong ASC",
+                _ => "CASE WHEN pc.TrangThai = N'Quá hạn' THEN 0 WHEN pc.TrangThai = N'Đã giao' THEN 1 WHEN pc.TrangThai IN (N'Đã tiếp nhận', N'Đang xử lý') THEN 2 ELSE 3 END, pc.NgayGiao DESC, pc.MaPhanCong DESC"
+            };
+            string teamOrder = normSort switch
+            {
+                "newest" => "pc.NgayGiao DESC, pc.MaPhanCong DESC",
+                "oldest" => "pc.NgayGiao ASC, pc.MaPhanCong ASC",
+                _ => "CASE WHEN pc.TrangThai = N'Quá hạn' THEN 0 WHEN pc.TrangThai = N'Đã giao' THEN 1 ELSE 2 END, pc.NgayGiao DESC, pc.MaPhanCong DESC"
+            };
+
+            var tasks = DatabaseHelper.ExecuteQuery($@"
                 SELECT TOP 80 pc.*, ISNULL(nvG.TenNV, N'Hệ thống tự động') AS TenNVGiao,
                        DATEDIFF(MINUTE, GETDATE(), pc.HanXuLy) AS PhutConLai
                 FROM dbo.PhanCongXuLy pc
                 LEFT JOIN dbo.NhanVien nvG ON pc.MaNVPhanCong = nvG.MaNV
                 WHERE pc.MaNVDuocGiao = @NV AND pc.TrangThai <> N'Chuyển giao'
-                ORDER BY CASE WHEN pc.TrangThai = N'Quá hạn' THEN 0 WHEN pc.TrangThai = N'Đã giao' THEN 1 WHEN pc.TrangThai IN (N'Đã tiếp nhận', N'Đang xử lý') THEN 2 ELSE 3 END,
-                         pc.HanXuLy ASC;",
+                ORDER BY {myOrder};",
                 CommandType.Text, new SqlParameter("@NV", maNV));
 
             int done = Convert.ToInt32(DatabaseHelper.ExecuteScalar(
@@ -65,14 +78,14 @@ namespace QL_DatVeMayBay.Services
             DataTable? teamTasks = null, teamMembers = null;
             if (isLead)
             {
-                teamTasks = DatabaseHelper.ExecuteQuery(@"
+                teamTasks = DatabaseHelper.ExecuteQuery($@"
                     SELECT TOP 100 pc.*, ISNULL(nvN.TenNV, N'Chưa giao') AS TenNVNhan, nvN.RoleID,
                            DATEDIFF(MINUTE, GETDATE(), pc.HanXuLy) AS PhutConLai
                     FROM dbo.PhanCongXuLy pc
                     LEFT JOIN dbo.NhanVien nvN ON pc.MaNVDuocGiao = nvN.MaNV
                     WHERE pc.TrangThai IN (N'Đã giao', N'Đã tiếp nhận', N'Đang xử lý', N'Chờ khách bổ sung', N'Quá hạn')
                       AND (@Role = 1 OR @Role = 5 OR nvN.RoleID = @Role)
-                    ORDER BY CASE WHEN pc.TrangThai = N'Quá hạn' THEN 0 ELSE 1 END, pc.HanXuLy ASC;",
+                    ORDER BY {teamOrder};",
                     CommandType.Text, new SqlParameter("@Role", roleId));
 
                 teamMembers = DatabaseHelper.ExecuteQuery(@"

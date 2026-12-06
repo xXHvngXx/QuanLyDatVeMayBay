@@ -56,15 +56,17 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.NhanVien)]
         [HttpGet("/Admin/ViecCuaToi")]
-        public IActionResult ViecCuaToi(string tab = "mine")
+        public IActionResult ViecCuaToi(string tab = "mine", string sort = "default")
         {
             string maNV = User.GetUserId()!;
             int roleId = User.GetRoleId();
             bool isLead = User.IsTeamLead();
+            sort = StaffQueueService.NormalizeSort(sort);
 
             ViewBag.Tab = tab;
+            ViewBag.Sort = sort;
             ViewBag.IsTeamLead = isLead;
-            var dashboard = StaffReportingQueries.LoadDashboard(maNV, roleId, isLead);
+            var dashboard = StaffReportingQueries.LoadDashboard(maNV, roleId, isLead, sort);
             ViewBag.RoleId = roleId;
             ViewBag.MyTasks = dashboard.MyTasks;
             ViewBag.DoneToday = dashboard.DoneToday;

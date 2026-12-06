@@ -26,6 +26,18 @@
 }
 <partial name="_PageHeader" />
 
+<form method="get" action="/Admin/HoTro" class="d-flex justify-content-end align-items-center gap-2 mb-2 small">
+    <input type="hidden" name="filter" value="@filter" />
+    @if (active != null) { <input type="hidden" name="maPhong" value="@active.MaPhong" /> }
+    <label for="ht_sort" class="fw-semibold text-muted mb-0">Sắp xếp:</label>
+    <select id="ht_sort" name="sort" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        @{ string curSort = (ViewBag.Sort as string) ?? "default"; }
+        <option value="default" selected="@(curSort == "default")">Mặc định (Chờ xử lý trước)</option>
+        <option value="newest" selected="@(curSort == "newest")">Mới nhất</option>
+        <option value="oldest" selected="@(curSort == "oldest")">Cũ nhất</option>
+    </select>
+</form>
+
 
     <div class="row g-3">
         <!-- Cột trái: Danh sách phòng chat -->
@@ -39,7 +51,7 @@
                     @foreach (var r in rooms)
                     {
                         bool isSelected = active != null && active.MaPhong == r.MaPhong;
-                        <a href="/Admin/HoTro?maPhong=@r.MaPhong&filter=@filter"
+                        <a href="/Admin/HoTro?maPhong=@r.MaPhong&filter=@filter&sort=@((ViewBag.Sort as string) ?? "default")"
                            class="list-group-item list-group-item-action @(isSelected ? "active bg-danger border-danger" : "")">
                             <div class="d-flex justify-content-between align-items-center">
                                 <strong class="text-truncate">@r.TenKH</strong>

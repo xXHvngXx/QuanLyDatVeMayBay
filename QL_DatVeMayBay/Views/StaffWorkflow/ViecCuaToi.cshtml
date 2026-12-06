@@ -29,6 +29,17 @@
 
 <partial name="_PageHeader" />
 
+<form method="get" action="/Admin/ViecCuaToi" class="d-flex justify-content-end align-items-center gap-2 mb-3 small">
+    <input type="hidden" name="tab" value="@tab" />
+    <label for="vct_sort" class="fw-semibold text-muted mb-0">Sắp xếp:</label>
+    <select id="vct_sort" name="sort" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        @{ string curSort = (ViewBag.Sort as string) ?? "default"; }
+        <option value="default" selected="@(curSort == "default")">Mặc định (Ưu tiên)</option>
+        <option value="newest" selected="@(curSort == "newest")">Mới nhất</option>
+        <option value="oldest" selected="@(curSort == "oldest")">Cũ nhất</option>
+    </select>
+</form>
+
 <!-- WS-E: BẢNG HÀNH ĐỘNG ƯU TIÊN THEO ĐÚNG 1 TRONG 6 VAI TRÒ -->
 <div class="card card-modern border-0 shadow-sm p-3 p-md-4 mb-4">
     @if (roleId == 1)
