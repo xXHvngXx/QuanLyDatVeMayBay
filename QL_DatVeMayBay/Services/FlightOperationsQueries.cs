@@ -50,13 +50,33 @@ namespace QL_DatVeMayBay.Services
                 JOIN dbo.HangHangKhong h ON mb.MaHang = h.MaHang
                 ORDER BY mb.MaHang, mb.MaMayBay;");
 
+        public static DataTable GetPendingAirlineCancelFlights() =>
+            DatabaseHelper.ExecuteQuery(@"
+                SELECT v.MaChuyenBay, COUNT(*) AS SoYeuCauCho, SUM(yc.SoTienHoan) AS TongTienHoan
+                FROM dbo.YeuCauHuyDoiVe yc
+                JOIN dbo.VeMayBay v ON yc.MaVe = v.MaVe
+                WHERE yc.DoSuCoChuyenBay = 1
+                  AND yc.LoaiYeuCau = N'Hủy vé'
+                  AND yc.TrangThai IN (N'Chờ tiếp nhận', N'Đang thẩm định', N'Chờ duyệt', N'Chờ chi hoàn')
+                GROUP BY v.MaChuyenBay
+                ORDER BY MAX(yc.NgayYeuCau) DESC, v.MaChuyenBay DESC;");
+
         public static (DataTable Rows, int Total) GetAdminFlightsPaged(
-            DateTime? ngay, string? maTuyen, string? trangThai, int page, int pageSize)
+            DateTime? ngay, string? maTuyen, string? trangThai, string sort, int page, int pageSize)
         {
             const string whereSql = @"
                 WHERE (@Ngay IS NULL OR CAST(cb.NgayGioBay AS date) = @Ngay)
                   AND (@Tuyen IS NULL OR cb.MaTuyenBay = @Tuyen)
                   AND (@TT IS NULL OR cb.TrangThai = @TT)";
+
+            string orderBySql = sort switch
+            {
+                "newest" => "cb.NgayGioBay DESC, cb.MaChuyenBay DESC",
+                "oldest" => "cb.NgayGioBay ASC, cb.MaChuyenBay ASC",
+                _ => @"CASE WHEN cb.NgayGioBay > GETDATE() AND cb.TrangThai NOT IN (N'Đã hủy', N'Đã cất cánh', N'Đã hạ cánh') THEN 0 ELSE 1 END,
+                       CASE WHEN cb.NgayGioBay > GETDATE() AND cb.TrangThai NOT IN (N'Đã hủy', N'Đã cất cánh', N'Đã hạ cánh') THEN cb.NgayGioBay END ASC,
+                       cb.NgayGioBay DESC, cb.MaChuyenBay DESC"
+            };
 
             SqlParameter[] MakeParams() =>
             [
@@ -92,7 +112,7 @@ namespace QL_DatVeMayBay.Services
                 JOIN dbo.MayBay mb ON cb.MaMayBay = mb.MaMayBay
                 JOIN dbo.HangHangKhong h ON mb.MaHang = h.MaHang
                 {whereSql}
-                ORDER BY cb.NgayGioBay DESC
+                ORDER BY {orderBySql}
                 OFFSET @Off ROWS FETCH NEXT @Take ROWS ONLY;",
                 CommandType.Text, listParams);
 
@@ -236,80 +256,297 @@ namespace QL_DatVeMayBay.Services
             return (true, $"Đã cập nhật giờ và giá chuyến bay {ma}.");
         }
 
-        public static async Task<(bool Ok, string Message)> UpdateFlightStatusAsync(
-            string connStr, IAuditService audit, INotificationService notif,
+        public static async Task<(bool Ok, string Message, int CreatedRefundCount)> UpdateFlightStatusAsync(
+            string connStr, IAuditService audit, INotificationService notif, ISeatService seatService, ITimelineService timeline,
             string maChuyenBay, string trangThaiMoi, string? lyDo,
             string maNV, string tenNV, string ip)
         {
             string ma = (maChuyenBay ?? "").Trim().ToUpperInvariant();
             if (!AllowedStatuses.Contains(trangThaiMoi))
-                return (false, "Trạng thái chuyến bay không hợp lệ.");
+                return (false, "Trạng thái chuyến bay không hợp lệ.", 0);
 
             using var conn = new SqlConnection(connStr);
             await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
-            string? oldStatus;
-            using (var q = new SqlCommand("SELECT TrangThai FROM dbo.ChuyenBay WHERE MaChuyenBay = @Ma;", conn))
+            string? oldStatus = null;
+            DateTime gioBay = DateTime.MinValue;
+            using (var q = new SqlCommand("SELECT TrangThai, NgayGioBay FROM dbo.ChuyenBay WITH (UPDLOCK, HOLDLOCK) WHERE MaChuyenBay = @Ma;", conn, tx))
             {
                 q.Parameters.AddWithValue("@Ma", ma);
-                oldStatus = (await q.ExecuteScalarAsync())?.ToString();
-                if (string.IsNullOrEmpty(oldStatus))
-                    return (false, $"Không tìm thấy chuyến bay {ma}.");
+                using var rd = await q.ExecuteReaderAsync();
+                if (!await rd.ReadAsync())
+                {
+                    tx.Rollback();
+                    return (false, $"Không tìm thấy chuyến bay {ma}.", 0);
+                }
+                oldStatus = rd.GetString(0);
+                gioBay = rd.GetDateTime(1);
             }
+
+            if (trangThaiMoi == "Đã hủy" && (gioBay <= DateTime.Now || oldStatus is "Đã cất cánh" or "Đã hạ cánh"))
+            {
+                tx.Rollback();
+                return (false, $"Chuyến bay {ma} đã khởi hành hoặc hạ cánh, không thể hủy chuyến.", 0);
+            }
+
+            string lyDoFull = string.IsNullOrWhiteSpace(lyDo)
+                ? $"Hãng huỷ chuyến {ma}"
+                : $"Hãng huỷ chuyến {ma}: {lyDo.Trim()}";
 
             using (var up = new SqlCommand(@"
                 UPDATE dbo.ChuyenBay
                 SET TrangThai = @TT,
-                    LyDoHoanHuy = CASE WHEN @TT = N'Đã hủy' THEN COALESCE(NULLIF(@LyDo, N''), N'Hủy chuyến theo kế hoạch vận hành') ELSE LyDoHoanHuy END
-                WHERE MaChuyenBay = @Ma;", conn))
+                    LyDoHoanHuy = CASE WHEN @TT = N'Đã hủy' THEN @LyDo ELSE LyDoHoanHuy END
+                WHERE MaChuyenBay = @Ma;", conn, tx))
             {
                 up.Parameters.AddWithValue("@TT", trangThaiMoi);
-                up.Parameters.AddWithValue("@LyDo", (object?)lyDo?.Trim() ?? DBNull.Value);
+                up.Parameters.AddWithValue("@LyDo", lyDoFull);
                 up.Parameters.AddWithValue("@Ma", ma);
                 await up.ExecuteNonQueryAsync();
             }
 
-            await audit.LogAsync("NV", maNV, tenNV,
-                trangThaiMoi == "Đã hủy" ? "CANCEL_FLIGHT" : "UPDATE_FLIGHT_STATUS",
-                "ChuyenBay", ma, new { TrangThai = oldStatus }, new { TrangThai = trangThaiMoi, lyDo }, ip);
-
             if (trangThaiMoi != "Đã hủy")
-                return (true, $"Đã đổi trạng thái chuyến {ma} sang '{trangThaiMoi}'.");
-
-            // Khi hủy chuyến: đếm vé bị ảnh hưởng & gửi thông báo tới khách hàng qua NotificationService có sẵn
-            var affectedCustomers = new List<string>();
-            int affectedTickets = 0;
-            using (var qAff = new SqlCommand(@"
-                SELECT COUNT(*) FROM dbo.VeMayBay
-                WHERE MaChuyenBay = @Ma AND TrangThai IN (N'Đã đặt chỗ', N'Đã xuất vé', N'Đã Check-in');", conn))
             {
-                qAff.Parameters.AddWithValue("@Ma", ma);
-                affectedTickets = Convert.ToInt32(await qAff.ExecuteScalarAsync());
+                tx.Commit();
+                await audit.LogAsync("NV", maNV, tenNV, "UPDATE_FLIGHT_STATUS", "ChuyenBay", ma,
+                    new { TrangThai = oldStatus }, new { TrangThai = trangThaiMoi }, ip);
+                return (true, $"Đã đổi trạng thái chuyến {ma} sang '{trangThaiMoi}'.", 0);
             }
 
-            if (affectedTickets > 0)
+            // HỦY CHUYẾN: trong CÙNG transaction, tự tạo yêu cầu hoàn tiền 100% cho mọi vé hợp lệ (chống trùng) và nhả ghế
+            var activeTickets = new List<(string MaVe, string MaDatCho, string MaKH, decimal GiaVe, int? MaGhe)>();
+            using (var qVe = new SqlCommand(@"
+                SELECT v.MaVe, v.MaDatCho, p.MaKH, v.GiaVe, v.MaGhe
+                FROM dbo.VeMayBay v WITH (UPDLOCK, HOLDLOCK)
+                JOIN dbo.PhieuDatCho p WITH (UPDLOCK, HOLDLOCK) ON v.MaDatCho = p.MaDatCho
+                WHERE v.MaChuyenBay = @Ma
+                  AND v.TrangThai IN (N'Đã xuất vé', N'Đã Check-in')
+                  AND p.TrangThai = N'Đã thanh toán';", conn, tx))
             {
-                using var qKh = new SqlCommand(@"
-                    SELECT DISTINCT p.MaKH
-                    FROM dbo.VeMayBay v
-                    JOIN dbo.PhieuDatCho p ON v.MaDatCho = p.MaDatCho
-                    WHERE v.MaChuyenBay = @Ma AND v.TrangThai IN (N'Đã đặt chỗ', N'Đã xuất vé', N'Đã Check-in');", conn);
-                qKh.Parameters.AddWithValue("@Ma", ma);
-                using var rd = await qKh.ExecuteReaderAsync();
-                while (await rd.ReadAsync()) affectedCustomers.Add(rd.GetString(0));
+                qVe.Parameters.AddWithValue("@Ma", ma);
+                using var rd = await qVe.ExecuteReaderAsync();
+                while (await rd.ReadAsync())
+                {
+                    activeTickets.Add((
+                        rd.GetString(0),
+                        rd.GetString(1),
+                        rd.GetString(2),
+                        rd.GetDecimal(3),
+                        rd.IsDBNull(4) ? null : rd.GetInt32(4)));
+                }
             }
 
-            foreach (var maKH in affectedCustomers)
+            // Tính thêm dịch vụ đã thanh toán theo từng PNR để hoàn 100% (giá vé + thuế phí + dịch vụ đã mua)
+            var pnrAddonMap = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pnr in activeTickets.Select(t => t.MaDatCho).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                await notif.GuiAsync("KH", maKH, "HUY_CHUYEN_BAY",
-                    $"Thông báo hủy chuyến bay {ma}",
-                    $"Chuyến bay {ma} đã bị hủy{(string.IsNullOrWhiteSpace(lyDo) ? "" : $" ({lyDo.Trim()})")}. Quý khách vui lòng vào Chuyến bay của tôi để gửi yêu cầu hoàn/đổi vé hoặc liên hệ CSKH.",
-                    "/Booking/MyBookings", ma, "Khẩn", guiEmail: true);
+                using var qDv = new SqlCommand(@"
+                    SELECT ISNULL(SUM(ThanhTien), 0)
+                    FROM dbo.ChiTietDichVuDatVe
+                    WHERE MaDatCho = @PNR AND TrangThaiThanhToan = N'Đã thanh toán';", conn, tx);
+                qDv.Parameters.AddWithValue("@PNR", pnr);
+                pnrAddonMap[pnr] = Convert.ToDecimal(await qDv.ExecuteScalarAsync());
             }
 
-            return (true, affectedTickets > 0
-                ? $"Đã hủy chuyến {ma} và gửi thông báo tới {affectedCustomers.Count} khách hàng. Có {affectedTickets} vé bị ảnh hưởng, xử lý hoàn tiền ở mục Yêu cầu."
-                : $"Đã hủy chuyến {ma} (không có vé bị ảnh hưởng).");
+            var createdList = new List<(int MaYC, string MaVe, string MaDatCho, string MaKH, decimal SoTienHoan)>();
+            var releasedSeats = new List<int>();
+
+            foreach (var grp in activeTickets.GroupBy(t => t.MaDatCho, StringComparer.OrdinalIgnoreCase))
+            {
+                var list = grp.ToList();
+                decimal totalAddon = pnrAddonMap.GetValueOrDefault(grp.Key, 0m);
+                decimal perTicketAddon = list.Count > 0 ? Math.Floor(totalAddon / list.Count) : 0m;
+                decimal remainderAddon = totalAddon - perTicketAddon * list.Count;
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var t = list[i];
+                    decimal addonShare = perTicketAddon + (i == list.Count - 1 ? remainderAddon : 0m);
+                    decimal refundAmount = t.GiaVe + addonShare;
+
+                    // Chống tạo trùng nếu bấm hủy nhiều lần hoặc đổi trạng thái qua lại
+                    using (var chkDup = new SqlCommand(@"
+                        SELECT COUNT(*) FROM dbo.YeuCauHuyDoiVe
+                        WHERE MaVe = @Ve AND LoaiYeuCau = N'Hủy vé' AND DoSuCoChuyenBay = 1
+                          AND TrangThai NOT IN (N'Bị từ chối', N'Khách đã hủy yêu cầu');", conn, tx))
+                    {
+                        chkDup.Parameters.AddWithValue("@Ve", t.MaVe);
+                        if (Convert.ToInt32(await chkDup.ExecuteScalarAsync()) > 0)
+                            continue;
+                    }
+
+                    int maYC;
+                    using (var insYc = new SqlCommand(@"
+                        INSERT INTO dbo.YeuCauHuyDoiVe
+                        (MaVe, LoaiYeuCau, NgayYeuCau, LyDo, DoSuCoChuyenBay, PhanTramHoan, SoTienGoc, PhiPhat, SoTienHoan, TrangThai, MaNVXuLy, GhiChu)
+                        OUTPUT INSERTED.MaYeuCau
+                        VALUES
+                        (@Ve, N'Hủy vé', GETDATE(), @LyDo, 1, 100, @Tien, 0, @Tien, N'Chờ tiếp nhận', @NV, N'[HÃNG HỦY CHUYẾN] Tự động tạo yêu cầu hoàn 100%');", conn, tx))
+                    {
+                        insYc.Parameters.AddWithValue("@Ve", t.MaVe);
+                        insYc.Parameters.AddWithValue("@LyDo", lyDoFull);
+                        insYc.Parameters.AddWithValue("@Tien", refundAmount);
+                        insYc.Parameters.AddWithValue("@NV", maNV);
+                        maYC = Convert.ToInt32(await insYc.ExecuteScalarAsync());
+                    }
+
+                    // Nhả ghế & đồng bộ trạng thái vé/PNR bằng trigger có sẵn (trg_CapNhatGheTrong & trg_CapNhatTongTienPhieuDatCho)
+                    using (var upVe = new SqlCommand("UPDATE dbo.VeMayBay SET TrangThai = N'Đã hủy' WHERE MaVe = @Ve;", conn, tx))
+                    {
+                        upVe.Parameters.AddWithValue("@Ve", t.MaVe);
+                        await upVe.ExecuteNonQueryAsync();
+                    }
+
+                    if (t.MaGhe.HasValue) releasedSeats.Add(t.MaGhe.Value);
+                    createdList.Add((maYC, t.MaVe, t.MaDatCho, t.MaKH, refundAmount));
+                }
+            }
+
+            tx.Commit();
+
+            if (releasedSeats.Count > 0)
+                await seatService.BroadcastSeatChangeAsync(ma, releasedSeats, false, "available", $"Giải phóng {releasedSeats.Count} ghế do hủy chuyến {ma}.");
+
+            await audit.LogAsync("NV", maNV, tenNV, "CANCEL_FLIGHT", "ChuyenBay", ma,
+                new { TrangThai = oldStatus }, new { TrangThai = "Đã hủy", lyDo = lyDoFull, SoYeuCauHoan = createdList.Count }, ip);
+
+            foreach (var c in createdList)
+            {
+                await timeline.AddAsync("HUY_DOI_VE", c.MaYC.ToString(), "NV", maNV, tenNV,
+                    $"Tự động tạo yêu cầu hoàn 100% do hãng hủy chuyến {ma}", "Chờ tiếp nhận",
+                    $"Số tiền hoàn: {c.SoTienHoan:N0}đ (Phí hủy: 0đ).", true);
+
+                await notif.GuiAsync("KH", c.MaKH, "HUY_CHUYEN_BAY",
+                    $"Chuyến bay {ma} bị hủy — Hoàn tiền 100% (#YC{c.MaYC})",
+                    $"Chuyến bay {ma} đã bị hủy. Hệ thống đã tự tạo yêu cầu hoàn 100% ({c.SoTienHoan:N0}đ, mã #{c.MaYC}) cho vé {c.MaVe}. Thời gian xử lý dự kiến trong vòng 24 giờ.",
+                    "/Booking/MyBookings", c.MaYC.ToString(), "Khẩn", guiEmail: true);
+            }
+
+            return (true, createdList.Count > 0
+                ? $"Đã hủy chuyến {ma} và tạo {createdList.Count} yêu cầu hoàn tiền 100%."
+                : $"Đã hủy chuyến {ma} (không phát sinh yêu cầu hoàn tiền mới).", createdList.Count);
+        }
+
+        public static async Task<(bool Ok, string Message)> BatchApproveAirlineCancelAsync(
+            string connStr, IAuditService audit, INotificationService notif, ITimelineService timeline,
+            string maChuyenBay, string maNV, string tenNV, string ip)
+        {
+            string ma = (maChuyenBay ?? "").Trim().ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(ma))
+                return (false, "Thiếu mã chuyến bay để duyệt hàng loạt.");
+
+            using var conn = new SqlConnection(connStr);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+
+            var pending = new List<(int MaYC, string MaVe, string MaDatCho, string MaKH, decimal SoTienHoan, string? TaiKhoan)>();
+            using (var q = new SqlCommand(@"
+                SELECT yc.MaYeuCau, yc.MaVe, v.MaDatCho, p.MaKH, yc.SoTienHoan, yc.TaiKhoanNhanHoan
+                FROM dbo.YeuCauHuyDoiVe yc WITH (UPDLOCK, HOLDLOCK)
+                JOIN dbo.VeMayBay v WITH (UPDLOCK, HOLDLOCK) ON yc.MaVe = v.MaVe
+                JOIN dbo.PhieuDatCho p WITH (UPDLOCK, HOLDLOCK) ON v.MaDatCho = p.MaDatCho
+                WHERE v.MaChuyenBay = @Ma
+                  AND yc.DoSuCoChuyenBay = 1
+                  AND yc.LoaiYeuCau = N'Hủy vé'
+                  AND yc.TrangThai IN (N'Chờ tiếp nhận', N'Đang thẩm định', N'Chờ duyệt', N'Chờ chi hoàn');", conn, tx))
+            {
+                q.Parameters.AddWithValue("@Ma", ma);
+                using var rd = await q.ExecuteReaderAsync();
+                while (await rd.ReadAsync())
+                {
+                    pending.Add((
+                        rd.GetInt32(0),
+                        rd.GetString(1),
+                        rd.GetString(2),
+                        rd.GetString(3),
+                        rd.GetDecimal(4),
+                        rd.IsDBNull(5) ? null : rd.GetString(5)));
+                }
+            }
+
+            if (pending.Count == 0)
+            {
+                tx.Rollback();
+                return (false, $"Không có yêu cầu hoàn tiền nào đang chờ duyệt cho chuyến {ma}.");
+            }
+
+            foreach (var item in pending)
+            {
+                // Đảm bảo vé đã ở trạng thái Hủy (kích hoạt trigger đồng bộ PNR nếu cần)
+                using (var upVe = new SqlCommand("UPDATE dbo.VeMayBay SET TrangThai = N'Đã hủy' WHERE MaVe = @Ve AND TrangThai <> N'Đã hủy';", conn, tx))
+                {
+                    upVe.Parameters.AddWithValue("@Ve", item.MaVe);
+                    await upVe.ExecuteNonQueryAsync();
+                }
+
+                // Duyệt gọn yêu cầu hoàn do hãng hủy chuyến -> Đã hoàn tất
+                using (var upYc = new SqlCommand(@"
+                    UPDATE dbo.YeuCauHuyDoiVe
+                    SET TrangThai = N'Đã hoàn tất',
+                        MaNVTiepNhan = ISNULL(MaNVTiepNhan, @NV),
+                        NgayTiepNhan = ISNULL(NgayTiepNhan, GETDATE()),
+                        MaNVDuyet = @NV, NgayDuyet = GETDATE(), NgayXuLy = GETDATE(),
+                        GhiChu = ISNULL(GhiChu, N'') + N' | Duyệt & chi hoàn hàng loạt (Hãng hủy chuyến)'
+                    WHERE MaYeuCau = @Id;", conn, tx))
+                {
+                    upYc.Parameters.AddWithValue("@NV", maNV);
+                    upYc.Parameters.AddWithValue("@Id", item.MaYC);
+                    await upYc.ExecuteNonQueryAsync();
+                }
+
+                // Ghi giao dịch hoàn tiền vào HoanTien (chống trùng)
+                using var chkHt = new SqlCommand("SELECT COUNT(*) FROM dbo.HoanTien WHERE MaYeuCau = @Id;", conn, tx);
+                chkHt.Parameters.AddWithValue("@Id", item.MaYC);
+                if (Convert.ToInt32(await chkHt.ExecuteScalarAsync()) == 0)
+                {
+                    using var insHt = new SqlCommand(@"
+                        INSERT INTO dbo.HoanTien
+                        (MaYeuCau, MaDatCho, MaVe, SoTienHoan, TaiKhoanNhan, TrangThai, PhuongThucHoan, MaGiaoDichChi, MaNVChi, NgayTao, NgayChi, GhiChu)
+                        VALUES
+                        (@Id, @PNR, @Ve, @Tien, @TK, N'Đã chi', N'Hoàn tự động (Hãng hủy chuyến)', @MaGD, @NV, GETDATE(), GETDATE(), N'Duyệt hàng loạt do hãng hủy chuyến');", conn, tx);
+                    insHt.Parameters.AddWithValue("@Id", item.MaYC);
+                    insHt.Parameters.AddWithValue("@PNR", item.MaDatCho);
+                    insHt.Parameters.AddWithValue("@Ve", item.MaVe);
+                    insHt.Parameters.AddWithValue("@Tien", item.SoTienHoan);
+                    insHt.Parameters.AddWithValue("@TK", (object?)item.TaiKhoan ?? DBNull.Value);
+                    insHt.Parameters.AddWithValue("@MaGD", $"REF_{ma}_{item.MaYC}");
+                    insHt.Parameters.AddWithValue("@NV", maNV);
+                    await insHt.ExecuteNonQueryAsync();
+                }
+                else
+                {
+                    using var upHt = new SqlCommand(@"
+                        UPDATE dbo.HoanTien
+                        SET TrangThai = N'Đã chi', PhuongThucHoan = N'Hoàn tự động (Hãng hủy chuyến)',
+                            MaGiaoDichChi = ISNULL(MaGiaoDichChi, @MaGD), MaNVChi = @NV, NgayChi = GETDATE()
+                        WHERE MaYeuCau = @Id AND TrangThai <> N'Đã chi';", conn, tx);
+                    upHt.Parameters.AddWithValue("@MaGD", $"REF_{ma}_{item.MaYC}");
+                    upHt.Parameters.AddWithValue("@NV", maNV);
+                    upHt.Parameters.AddWithValue("@Id", item.MaYC);
+                    await upHt.ExecuteNonQueryAsync();
+                }
+            }
+
+            tx.Commit();
+
+            decimal tongTien = pending.Sum(x => x.SoTienHoan);
+            await audit.LogAsync("NV", maNV, tenNV, "BATCH_APPROVE_AIRLINE_CANCEL", "ChuyenBay", ma,
+                null, new { SoYeuCau = pending.Count, TongTienHoan = tongTien }, ip);
+
+            foreach (var item in pending)
+            {
+                await timeline.AddAsync("HUY_DOI_VE", item.MaYC.ToString(), "NV", maNV, tenNV,
+                    $"Duyệt & chi hoàn 100% hàng loạt cho chuyến hủy {ma}", "Đã hoàn tất",
+                    $"Đã chi hoàn {item.SoTienHoan:N0}đ (Mã GD: REF_{ma}_{item.MaYC}).", true);
+
+                await notif.GuiAsync("KH", item.MaKH, "HOAN_TIEN_THANH_CONG",
+                    $"Đã hoàn tiền 100% vé {item.MaVe} (Chuyến {ma})",
+                    $"Yêu cầu hoàn tiền #{item.MaYC} do hủy chuyến {ma} đã hoàn tất. Số tiền {item.SoTienHoan:N0}đ đã được chi hoàn.",
+                    "/Booking/MyBookings", item.MaYC.ToString(), "Thông tin", guiEmail: true);
+            }
+
+            return (true, $"Đã duyệt và chi hoàn hàng loạt {pending.Count} yêu cầu của chuyến {ma} (tổng {tongTien:N0}đ).");
         }
     }
 }

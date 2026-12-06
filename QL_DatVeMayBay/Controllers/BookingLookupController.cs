@@ -67,7 +67,7 @@ namespace QL_DatVeMayBay.Controllers
                        ) THEN 1 ELSE 0 END AS DaKhoiHanh
                 FROM vw_LichSuDatVeKhachHang v
                 WHERE v.MaKH = @MaKH
-                ORDER BY v.NgayDat DESC;", conn))
+                ORDER BY v.NgayDat DESC, v.MaDatCho DESC;", conn))
             {
                 cmd.Parameters.AddWithValue("@MaKH", maKH);
                 using var rd = await cmd.ExecuteReaderAsync();

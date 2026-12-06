@@ -23,15 +23,18 @@ public sealed class AdminReportingService
         DatabaseHelper.ExecuteQuery("SELECT * FROM vw_BaoCaoDoanhThuTheoHang ORDER BY TongDoanhThuVe DESC"),
         DatabaseHelper.ExecuteQuery("SELECT * FROM vw_TopTuyenBayDatNhieuNhat"));
 
-    public PagedResult GetAuditLog(string? hanhDong, string? bang, string? tuKhoa, int page, int pageSize)
+    public PagedResult GetAuditLog(string? hanhDong, string? bang, string? tuKhoa, int page, int pageSize, string? sort = null)
     {
-        return DatabaseHelper.QueryPage(@"
+        string orderBy = StaffQueueService.NormalizeSort(sort) == "oldest"
+            ? "NgayTao ASC, MaNhatKy ASC"
+            : "NgayTao DESC, MaNhatKy DESC";
+        return DatabaseHelper.QueryPage($@"
                 SELECT *
                 FROM dbo.NhatKyHeThong
                 WHERE (@HD IS NULL OR @HD = '' OR HanhDong LIKE '%' + @HD + '%')
                   AND (@Bang IS NULL OR @Bang = '' OR BangTacDong = @Bang)
                   AND (@TK IS NULL OR @TK = '' OR MaNguoiThucHien LIKE '%' + @TK + '%' OR KhoaBanGhi LIKE '%' + @TK + '%' OR TenNguoiThucHien LIKE N'%' + @TK + N'%')
-                ORDER BY NgayTao DESC, MaNhatKy DESC", page, pageSize,
+                ORDER BY {orderBy}", page, pageSize,
                 new SqlParameter("@HD", string.IsNullOrWhiteSpace(hanhDong) ? DBNull.Value : hanhDong.Trim()),
                 new SqlParameter("@Bang", string.IsNullOrWhiteSpace(bang) ? DBNull.Value : bang.Trim()),
                 new SqlParameter("@TK", string.IsNullOrWhiteSpace(tuKhoa) ? DBNull.Value : tuKhoa.Trim()));

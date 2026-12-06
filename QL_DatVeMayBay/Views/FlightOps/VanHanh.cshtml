@@ -56,6 +56,19 @@
 
 <partial name="_PageHeader" />
 
+@if (TempData["CancelFlightCode"] is string cancelCode && TempData["CancelRefundCount"] is int refundCount && refundCount > 0)
+{
+    <div class="alert alert-warning rounded-4 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <i class="bi bi-cash-coin me-1 text-danger"></i>
+            <strong>Đã tạo @refundCount yêu cầu hoàn tiền 100%</strong> cho chuyến bay <strong>@cancelCode</strong>.
+        </div>
+        <a href="/Admin/YeuCau?chuyenBay=@Uri.EscapeDataString(cancelCode)" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+            Mở danh sách yêu cầu chuyến @cancelCode &amp; duyệt hàng loạt →
+        </a>
+    </div>
+}
+
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <ul class="nav nav-pills gap-2">
         <li class="nav-item">

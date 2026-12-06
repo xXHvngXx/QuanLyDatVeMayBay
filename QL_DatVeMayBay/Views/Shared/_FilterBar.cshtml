@@ -34,6 +34,18 @@
                 }
             </div>
         }
+        @if (ViewBag.EnableSort == true)
+        {
+            string curSort = (ViewBag.Sort as string) ?? Context.Request.Query["sort"].ToString();
+            <div class="col-sm-6 col-md-2">
+                <label for="flt_sort" class="form-label small fw-semibold mb-1">Sắp xếp</label>
+                <select id="flt_sort" name="sort" class="form-select form-select-sm">
+                    <option value="default" selected="@(string.IsNullOrEmpty(curSort) || curSort == "default")">Mặc định</option>
+                    <option value="newest" selected="@(curSort == "newest")">Mới nhất</option>
+                    <option value="oldest" selected="@(curSort == "oldest")">Cũ nhất</option>
+                </select>
+            </div>
+        }
         <div class="col-auto d-flex gap-2">
             <button type="submit" class="btn btn-danger btn-sm fw-semibold px-3">
                 <i class="bi bi-funnel me-1" aria-hidden="true"></i>@(string.IsNullOrWhiteSpace(cfg.SubmitLabel) ? "Lọc" : cfg.SubmitLabel)

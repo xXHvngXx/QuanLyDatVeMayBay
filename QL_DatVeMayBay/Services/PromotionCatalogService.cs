@@ -28,14 +28,22 @@ namespace QL_DatVeMayBay.Services
                 "SELECT * FROM dbo.KhuyenMai WHERE MaKM=@Ma;", CommandType.Text, new SqlParameter("@Ma", sua))
                 .AsEnumerable().FirstOrDefault();
 
-        public PagedResult GetAdminPromotions(string? q, int page, int pageSize) =>
-            DatabaseHelper.QueryPage(@"
+        public PagedResult GetAdminPromotions(string? q, int page, int pageSize, string? sort = null)
+        {
+            string orderBy = StaffQueueService.NormalizeSort(sort) switch
+            {
+                "newest" => "km.NgayBatDau DESC, km.MaKM DESC",
+                "oldest" => "km.NgayBatDau ASC, km.MaKM ASC",
+                _ => "km.TrangThai DESC, km.NgayKetThuc DESC, km.MaKM DESC"
+            };
+            return DatabaseHelper.QueryPage($@"
                 SELECT km.*,
                        ISNULL((SELECT SUM(ls.SoTienGiam) FROM dbo.LichSuDungKhuyenMai ls WHERE ls.MaKM = km.MaKM AND ls.TrangThai = N'Đã dùng'), 0) AS TongTienDaGiam,
                        ISNULL((SELECT SUM(pdc.TongTienSauGiam) FROM dbo.PhieuDatCho pdc WHERE pdc.MaKM = km.MaKM AND pdc.TrangThai = N'Đã thanh toán'), 0) AS DoanhThuPhatSinh
                 FROM dbo.KhuyenMai km
                  WHERE @Q IS NULL OR km.MaKM LIKE @Q OR km.TenKM LIKE @Q
-                ORDER BY km.TrangThai DESC, km.NgayKetThuc DESC, km.MaKM", page, pageSize, new SqlParameter("@Q", SqlDbType.NVarChar, 130) { Value = string.IsNullOrWhiteSpace(q) ? DBNull.Value : $"%{q.Trim()}%" });
+                ORDER BY {orderBy}", page, pageSize, new SqlParameter("@Q", SqlDbType.NVarChar, 130) { Value = string.IsNullOrWhiteSpace(q) ? DBNull.Value : $"%{q.Trim()}%" });
+        }
 
         public void SavePromotion(string code, string tenKM, string loaiKM, decimal phanTramGiam, decimal giaTriGiam, decimal giamToiDa, decimal donHangToiThieu, int soLuong, int gioiHanMoiKhach, DateTime ngayBatDau, DateTime ngayKetThuc, string? apDungChoTuyen, string? apDungChoHang, string? doiTuong, string? moTa) =>
             DatabaseHelper.ExecuteNonQuery(@"

@@ -120,3 +120,12 @@ Xem mục [Quyết định hợp nhất Codex và Gemini](#quyết-định-hợp
 2. **Giữ dữ liệu mẫu quốc tế.** BKK, SIN, ICN, các tuyến tương ứng và cấu hình thuế quốc tế phục vụ khả năng mở rộng. Phạm vi đồ án và danh mục tìm kiếm trên trang chủ là nội địa Việt Nam.
 3. **Dùng bản Word đồng bộ.** Nhom10_QLDatVeMayBay_DongBo.docx được tạo từ bản có đủ Chương 3–5 trong thư mục bài nộp. Bản đồng bộ sửa UC18, ghi rõ 46 bảng, sáu vai trò, ba hạng ghế và phạm vi VietQR, tiền mặt/POS và VNPay/MoMo mô phỏng trong Development.
 4. **Trình diễn có Internet.** Giữ cách nạp thư viện giao diện hiện tại qua CDN. Buổi trình diễn cần kết nối mạng để nạp đầy đủ thư viện và phông chữ. Chế độ offline là phương án dự phòng nếu địa điểm bảo vệ không có mạng.
+
+
+---
+
+## G2.1 — Hủy chuyến tự sinh hoàn tiền 100% & Sắp xếp thống nhất (06/12/2026)
+
+- **Luồng "Hãng hủy chuyến":** Khi Admin/Vận hành hủy chuyến chưa khởi hành tại `/Admin/VanHanh`, trong cùng 1 SQL Transaction (`SERIALIZABLE`), hệ thống đổi `ChuyenBay.TrangThai = N'Đã hủy'`, tự tạo yêu cầu hoàn 100% (giá vé + thuế phí + dịch vụ đã mua, `PhiPhat = 0`, `DoSuCoChuyenBay = 1`, `LyDo = N'Hãng huỷ chuyến <MaCB>'`, chống trùng), giải phóng ghế (`VeMayBay.TrangThai = N'Đã hủy'` kích hoạt trigger nhả ghế & đồng bộ PNR), gửi thông báo khách và hiện link sang `/Admin/YeuCau?chuyenBay=<MaCB>`.
+- **Duyệt hàng loạt 1 lần bấm:** Tại `/Admin/YeuCau`, nút **"Duyệt tất cả yêu cầu của chuyến X"** (`POST /Admin/YeuCau/BatchApproveFlightCancel`, policy `CSKH` gồm Admin/CSKH) duyệt gọn & ghi giao dịch hoàn `HoanTien` (`Đã chi`) + audit + timeline + thông báo khách. Luồng khách tự hủy vẫn giữ nguyên tách biệt người duyệt (CSKH) và người chi tiền (Thu ngân).
+- **Sắp xếp thống nhất:** `_FilterBar.cshtml` thêm chọn **Sắp xếp** (Mặc định / Mới nhất / Cũ nhất) bằng danh sách trắng (`StaffQueueService.NormalizeSort`), `_Pager.cshtml` giữ tham số khi chuyển trang; các hàng đợi công việc ưu tiên trạng thái khẩn cấp + thời gian mới nhất + ID giảm dần; chuyến bay ưu tiên chuyến sắp tới gần nhất.

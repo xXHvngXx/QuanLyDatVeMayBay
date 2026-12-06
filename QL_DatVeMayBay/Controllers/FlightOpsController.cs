@@ -10,12 +10,16 @@ namespace QL_DatVeMayBay.Controllers
         private readonly string _connStr;
         private readonly IAuditService _audit;
         private readonly INotificationService _notif;
+        private readonly ISeatService _seats;
+        private readonly ITimelineService _timeline;
 
-        public FlightOpsController(IConfiguration config, IAuditService audit, INotificationService notif)
+        public FlightOpsController(IConfiguration config, IAuditService audit, INotificationService notif, ISeatService seats, ITimelineService timeline)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _audit = audit;
             _notif = notif;
+            _seats = seats;
+            _timeline = timeline;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -37,14 +41,16 @@ namespace QL_DatVeMayBay.Controllers
 
         [Authorize(Policy = AuthPolicies.VanHanh)]
         [HttpGet("/Admin/VanHanh")]
-        public IActionResult VanHanh(DateTime? ngay = null, string? tuyen = null, string? trangThai = null, string tab = "chuyenbay", int page = 1, int pageSize = 15)
+        public IActionResult VanHanh(DateTime? ngay = null, string? tuyen = null, string? trangThai = null, string tab = "chuyenbay", string sort = "default", int page = 1, int pageSize = 15)
         {
             page = Math.Max(1, page);
             pageSize = pageSize is 10 or 15 or 20 or 50 ? pageSize : 15;
-            var (rows, total) = FlightOperationsQueries.GetAdminFlightsPaged(ngay, tuyen, trangThai, page, pageSize);
+            sort = sort is "newest" or "oldest" ? sort : "default";
+            var (rows, total) = FlightOperationsQueries.GetAdminFlightsPaged(ngay, tuyen, trangThai, sort, page, pageSize);
 
             ViewBag.Flights = rows;
             ViewBag.Total = total;
+            ViewBag.TotalRows = total;
             ViewBag.Page = page;
             ViewBag.PageSize = pageSize;
             ViewBag.TotalPages = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
@@ -52,6 +58,8 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.Tuyen = tuyen ?? "";
             ViewBag.TrangThai = trangThai ?? "";
             ViewBag.Tab = tab == "danhmuc" ? "danhmuc" : "chuyenbay";
+            ViewBag.Sort = sort;
+            ViewBag.EnableSort = true;
 
             ViewBag.TuyenBays = FlightOperationsQueries.GetRoutes();
             ViewBag.HangBays = FlightOperationsQueries.GetAirlines();
@@ -95,10 +103,15 @@ namespace QL_DatVeMayBay.Controllers
             string maChuyenBay, string trangThaiMoi, string? lyDo = null,
             string? returnNgay = null, string? returnTuyen = null, string? returnTrangThai = null)
         {
-            var (ok, msg) = await FlightOperationsQueries.UpdateFlightStatusAsync(
-                _connStr, _audit, _notif, maChuyenBay, trangThaiMoi, lyDo,
+            var (ok, msg, createdCount) = await FlightOperationsQueries.UpdateFlightStatusAsync(
+                _connStr, _audit, _notif, _seats, _timeline, maChuyenBay, trangThaiMoi, lyDo,
                 User.GetUserId()!, User.GetDisplayName(), ClientIp());
             TempData[ok ? "Success" : "Error"] = msg;
+            if (ok && trangThaiMoi == "Đã hủy" && createdCount > 0)
+            {
+                TempData["CancelFlightCode"] = maChuyenBay.Trim().ToUpperInvariant();
+                TempData["CancelRefundCount"] = createdCount;
+            }
             return RedirectToAction(nameof(VanHanh), new { ngay = returnNgay, tuyen = returnTuyen, trangThai = returnTrangThai });
         }
     }

@@ -75,11 +75,14 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpGet("/Admin/KhuyenMai")]
-        public IActionResult AdminIndex(string? q, string? sua, int page = 1, int pageSize = 20)
+        public IActionResult AdminIndex(string? q, string? sua, string sort = "default", int page = 1, int pageSize = 20)
         {
+            sort = StaffQueueService.NormalizeSort(sort);
             ViewBag.Query = q;
+            ViewBag.Sort = sort;
+            ViewBag.EnableSort = true;
             ViewBag.Edit = string.IsNullOrWhiteSpace(sua) ? null : _catalog.FindPromotion(sua);
-            ViewBag.Promos = this.ShowPage(_catalog.GetAdminPromotions(q, page, pageSize));
+            ViewBag.Promos = this.ShowPage(_catalog.GetAdminPromotions(q, page, pageSize, sort));
             return View();
         }
 

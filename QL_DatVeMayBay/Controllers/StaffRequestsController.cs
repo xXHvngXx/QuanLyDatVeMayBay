@@ -15,6 +15,9 @@ namespace QL_DatVeMayBay.Controllers
         private readonly ITimelineService _timeline;
         private readonly IPdfDocumentService _pdf;
         private readonly IBookingService _bookingService;
+        private readonly IAuditService _audit;
+        private readonly INotificationService _notif;
+        private readonly string _connStr;
 
         public StaffRequestsController(
             IRefundService refund,
@@ -22,7 +25,10 @@ namespace QL_DatVeMayBay.Controllers
             IStaffWorkflowService wf,
             ITimelineService timeline,
             IPdfDocumentService pdf,
-            IBookingService bookingService)
+            IBookingService bookingService,
+            IAuditService audit,
+            INotificationService notif,
+            IConfiguration config)
         {
             _refund = refund;
             this.queues = queues;
@@ -30,6 +36,9 @@ namespace QL_DatVeMayBay.Controllers
             _timeline = timeline;
             _pdf = pdf;
             _bookingService = bookingService;
+            _audit = audit;
+            _notif = notif;
+            _connStr = config.GetConnectionString("DefaultConnection")!;
         }
 
 
@@ -37,17 +46,35 @@ namespace QL_DatVeMayBay.Controllers
 
         [Authorize(Policy = AuthPolicies.CSKH)]
         [HttpGet("/Admin/YeuCau")]
-        public IActionResult YeuCau(string tab = "huydoi", string? trangThai = null, int page = 1, int pageSize = 20)
+        public IActionResult YeuCau(string tab = "huydoi", string? trangThai = null, string? chuyenBay = null, string sort = "default", int page = 1, int pageSize = 20)
         {
             tab = tab == "suathongtin" ? tab : "huydoi";
+            sort = StaffQueueService.NormalizeSort(sort);
             ViewBag.Tab = tab;
             ViewBag.TrangThai = trangThai ?? "";
+            ViewBag.ChuyenBay = chuyenBay?.Trim().ToUpperInvariant() ?? "";
+            ViewBag.Sort = sort;
+            ViewBag.EnableSort = true;
+            ViewBag.PendingRequestCount = queues.CountPendingTicketRequests();
+            ViewBag.PendingAirlineCancelFlights = FlightOperationsQueries.GetPendingAirlineCancelFlights();
 
             if (tab == "huydoi")
-                ViewBag.HuyDoiList = this.ShowPage(queues.GetTicketRequests(trangThai, page, pageSize));
+                ViewBag.HuyDoiList = this.ShowPage(queues.GetTicketRequests(trangThai, page, pageSize, chuyenBay, sort));
             else
-                ViewBag.SuaThongTinList = this.ShowPage(queues.GetInfoRequests(trangThai, page, pageSize));
+                ViewBag.SuaThongTinList = this.ShowPage(queues.GetInfoRequests(trangThai, page, pageSize, sort));
             return View("~/Views/StaffWorkflow/YeuCau.cshtml");
+        }
+
+        [Authorize(Policy = AuthPolicies.CSKH)]
+        [HttpPost("/Admin/YeuCau/BatchApproveFlightCancel")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> BatchApproveFlightCancel(string maChuyenBay)
+        {
+            var (ok, msg) = await FlightOperationsQueries.BatchApproveAirlineCancelAsync(
+                _connStr, _audit, _notif, _timeline, maChuyenBay,
+                User.GetUserId()!, User.GetDisplayName(), ClientIp());
+            TempData[ok ? "Success" : "Error"] = msg;
+            return RedirectToAction("YeuCau", new { tab = "huydoi", chuyenBay = maChuyenBay });
         }
 
         [Authorize(Policy = AuthPolicies.NhanVien)]

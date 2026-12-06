@@ -4,6 +4,9 @@
     ViewData["Title"] = "Yêu cầu Hủy / Đổi & Sửa vé";
     string tab = ViewBag.Tab ?? "huydoi";
     string trangThai = (string?)ViewBag.TrangThai ?? "";
+    string chuyenBay = (string?)ViewBag.ChuyenBay ?? "";
+    int pendingCount = ViewBag.PendingRequestCount ?? 0;
+    var pendingCancelFlights = ViewBag.PendingAirlineCancelFlights as DataTable;
     var hdList = ViewBag.HuyDoiList as DataTable;
     var sttList = ViewBag.SuaThongTinList as DataTable;
 
@@ -23,10 +26,16 @@
         ResetUrl: (string?)$"/Admin/YeuCau?tab={tab}",
         SubmitLabel: "Lọc",
         HiddenFields: new[] { ("tab", tab) },
-        Fields: new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
-        {
-            ("trangThai", "Trạng thái", "select", trangThai, null, "col-sm-6 col-md-3", statusOpts.ToArray())
-        }
+        Fields: tab == "huydoi"
+            ? new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+            {
+                ("trangThai", "Trạng thái", "select", trangThai, null, "col-sm-6 col-md-3", statusOpts.ToArray()),
+                ("chuyenBay", "Mã chuyến bay", "text", chuyenBay, "VD: VN101...", "col-sm-6 col-md-3", null)
+            }
+            : new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+            {
+                ("trangThai", "Trạng thái", "select", trangThai, null, "col-sm-6 col-md-3", statusOpts.ToArray())
+            }
     );
 }
 
@@ -35,11 +44,40 @@
 <nav class="sky-staff-tabs nav nav-tabs mb-3" aria-label="Loại yêu cầu hậu mãi">
     <a class="nav-link @(tab == "huydoi" ? "active" : "")" href="/Admin/YeuCau?tab=huydoi">
         <i class="bi bi-arrow-left-right me-1"></i>Hủy / Đổi vé
+        @if (pendingCount > 0)
+        {
+            <span class="badge bg-danger rounded-pill ms-1">@pendingCount chờ xử lý</span>
+        }
     </a>
     <a class="nav-link @(tab == "suathongtin" ? "active" : "")" href="/Admin/YeuCau?tab=suathongtin">
         <i class="bi bi-pencil-square me-1"></i>Sửa thông tin vé
     </a>
 </nav>
+
+@if (tab == "huydoi" && pendingCancelFlights != null && pendingCancelFlights.Rows.Count > 0)
+{
+    <div class="card border-warning bg-warning-subtle bg-opacity-25 rounded-4 p-3 mb-3">
+        <div class="fw-bold text-dark small mb-2">
+            <i class="bi bi-lightning-charge-fill text-danger me-1"></i>Yêu cầu hoàn tiền 100% do Hãng hủy chuyến (duyệt &amp; chi hoàn hàng loạt 1 lần bấm):
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (DataRow f in pendingCancelFlights.Rows)
+            {
+                string fCode = f["MaChuyenBay"].ToString()!;
+                int fCount = Convert.ToInt32(f["SoYeuCauCho"]);
+                decimal fSum = Convert.ToDecimal(f["TongTienHoan"]);
+                <form method="post" action="/Admin/YeuCau/BatchApproveFlightCancel" class="d-inline"
+                      onsubmit="return confirm('Xác nhận duyệt và chi hoàn 100% tất cả @fCount yêu cầu của chuyến @fCode (tổng @fSum.ToString("N0")đ)?');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="maChuyenBay" value="@fCode" />
+                    <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+                        <i class="bi bi-check2-all me-1"></i>Duyệt tất cả yêu cầu của chuyến @fCode (@fCount vé • @fSum.ToString("N0")đ)
+                    </button>
+                </form>
+            }
+        </div>
+    </div>
+}
 
 <partial name="_FilterBar" model="filterModel" />
 

@@ -108,17 +108,21 @@ namespace QL_DatVeMayBay.Controllers
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpGet("/Admin/ThuNgan")]
         public IActionResult ThuNgan(string tab = "hoantien", string? q = null, string? trangThai = null,
-            DateTime? tuNgay = null, DateTime? denNgay = null, int? trang = null, int? page = null, int pageSize = 20)
+            DateTime? tuNgay = null, DateTime? denNgay = null, string sort = "default", int? trang = null, int? page = null, int pageSize = 20)
         {
             tab = "hoantien";
+            sort = StaffQueueService.NormalizeSort(sort);
 
-            var rows = this.ShowPage(queues.GetRefundQueue(q, trangThai, tuNgay, denNgay, page ?? trang ?? 1, pageSize));
+            var rows = this.ShowPage(queues.GetRefundQueue(q, trangThai, tuNgay, denNgay, page ?? trang ?? 1, pageSize, sort));
 
             ViewBag.Tab = tab;
             ViewBag.Q = q;
             ViewBag.FilterState = trangThai;
             ViewBag.FromDate = tuNgay?.ToString("yyyy-MM-dd");
             ViewBag.ToDate = denNgay?.ToString("yyyy-MM-dd");
+            ViewBag.Sort = sort;
+            ViewBag.EnableSort = true;
+            ViewBag.PendingRefundCount = queues.CountPendingRefunds();
             ViewBag.RefundQueue = rows;
             return View();
         }
@@ -144,9 +148,12 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpGet("/Admin/NhanSu")]
-        public IActionResult NhanSu(string? q, int page = 1, int pageSize = 20)
+        public IActionResult NhanSu(string? q, string sort = "default", int page = 1, int pageSize = 20)
         {
-            ViewBag.Staff = this.ShowPage(queues.GetStaff(q, page, pageSize));
+            sort = StaffQueueService.NormalizeSort(sort);
+            ViewBag.Sort = sort;
+            ViewBag.EnableSort = true;
+            ViewBag.Staff = this.ShowPage(queues.GetStaff(q, page, pageSize, sort));
             ViewBag.Roles = StaffReportingQueries.GetRoles();
             return View();
         }
@@ -199,10 +206,13 @@ namespace QL_DatVeMayBay.Controllers
 
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpGet("/Admin/KhachHang")]
-        public IActionResult KhachHang(string? q = null, int page = 1, int pageSize = 10)
+        public IActionResult KhachHang(string? q = null, string sort = "default", int page = 1, int pageSize = 10)
         {
+            sort = StaffQueueService.NormalizeSort(sort);
             ViewBag.Q = q ?? "";
-            ViewBag.Customers = this.ShowPage(queues.GetCustomers(q, page, pageSize));
+            ViewBag.Sort = sort;
+            ViewBag.EnableSort = true;
+            ViewBag.Customers = this.ShowPage(queues.GetCustomers(q, page, pageSize, sort));
             return View();
         }
 
