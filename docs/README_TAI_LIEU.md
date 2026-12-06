@@ -36,3 +36,11 @@
 | `WORD_CODE_DELTA.md` | Lệch | Ghi 46 bảng (hiện là **45 bảng** sau khi bỏ `KhieuNai`, thêm `PaymentQrSession`), còn nhắc `/Admin/SuCo`, `/Admin/DanhMuc`, `/CheckIn`, `KetCa`. |
 | `PHAN_TICH_THAM_KHAO.md` | Tham khảo | Tài liệu phân tích tham khảo ban đầu, không chứa route bị gỡ. |
 | `TEST_DONG_THOI.md` | Tham khảo | Báo cáo kiểm thử tranh chấp ghế đồng thời (cơ chế `SERIALIZABLE` + `UPDLOCK` vẫn giữ nguyên). |
+
+## 4. Kết Quả Đối Chiếu Tự Động (`docs/BAO_VE/` vs Code & CSDL)
+
+- **Route:** 38/38 route hoạt động đều khớp `Controllers/*.cs` và `Program.cs` (`/CheckIn` chỉ xuất hiện ở mục "Phạm vi không làm" và Câu 23 giải thích lý do lược bỏ).
+- **Phân hệ đã gỡ:** 0 lần nhắc nhầm như tính năng đang hoạt động (`KetCa`, `KhieuNai`, `EmailQueue`, `/Admin/SuCo`, `/Admin/DanhMuc`, `Gantt`).
+- **CSDL:** 45/45 bảng trong `05_TU_DIEN_DU_LIEU.md` và 24/24 thực thể trong `04_SO_DO.md` khớp 100% `QL_DatVeMayBay/Database/QL_DatVeMayBay.sql`.
+- **Dữ liệu & Tài khoản demo:** 11/11 mã (`DEMO_FULL1`, `DEMO_FULL2`, `DEMO_CANCEL`, `PNRDM_CANC`, `PNRDM_PART`, `DEMO_OFF26`, `HDDM_M1`..`HDDM_M5`) khớp `Seed_DemoBoSung.sql`; 6 tài khoản nhân viên (`admin`, `cskh`, `thungan`, `vanhanh`, `banve`, `sanbay`) + `duyenan@gmail.com` khớp `TAI_KHOAN_DEMO.md` và CSDL.
+- **Chưa tự kiểm tra bằng máy:** Các sơ đồ Mermaid trong `02_USE_CASE.md` và `04_SO_DO.md` đã rà cú pháp thủ công nhưng chưa xuất ảnh vì máy chưa cài `mermaid-cli`.
