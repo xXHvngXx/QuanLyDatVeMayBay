@@ -1195,3 +1195,94 @@ body.sky-page-leaving .sky-staff-main {
 .card-modern:hover {
     box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08) !important;
 }
+
+
+/* =========================================================================
+   G3 NHÓM B: RESPONSIVE CHUẨN 390px / 768px / 1366px (CHỐNG TRÀN NGANG)
+   ========================================================================= */
+html, body {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
+.sky-staff-main,
+.sky-staff-main .card,
+.table-responsive {
+    max-width: 100%;
+}
+
+.table-responsive {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Khung sơ đồ ghế cuộn ngang độc lập, không làm vỡ trang */
+.aircraft-cabin,
+.cabin-wrap,
+.seat-map-wrapper,
+#seatMapContainer {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767.98px) {
+    /* Nút thao tác chính tối thiểu 40px chiều cao để bấm dễ bằng ngón tay */
+    .btn:not(.btn-close):not(.py-0),
+    .form-control,
+    .form-select {
+        min-height: 40px;
+    }
+
+    .sky-mybooking-actions {
+        width: 100%;
+    }
+    .sky-mybooking-actions > .btn,
+    .sky-mybooking-actions > a.btn {
+        flex: 1 1 calc(50% - 0.5rem);
+        text-align: center;
+    }
+
+    /* Sơ đồ ghế thao tác dễ bằng ngón tay */
+    .seat-btn,
+    .seat-item {
+        min-width: 36px;
+        min-height: 36px;
+        font-size: 0.78rem;
+    }
+
+    /* Bảng lịch giá 7 cột gọn trên 390px */
+    .fare-calendar-grid,
+    #fareCalendarDays {
+        gap: 4px !important;
+    }
+    #fareCalendarDays .btn,
+    #fareCalendarDays button {
+        padding: 4px 2px !important;
+        font-size: 0.72rem !important;
+    }
+}
+
+@media (max-width: 575.98px) {
+    /* Trang thanh toán QR: QR lớn rõ, nhóm nút dưới QR xếp dọc gọn */
+    #mobileQrImg {
+        width: min(260px, 72vw) !important;
+        height: auto !important;
+    }
+    #mobileQrImg ~ .d-flex,
+    .col-md-5:has(#mobileQrImg) .d-flex.justify-content-center {
+        flex-direction: column !important;
+        align-items: stretch !important;
+    }
+    .col-md-5:has(#mobileQrImg) .d-flex.justify-content-center > .btn,
+    .col-md-5:has(#mobileQrImg) .d-flex.justify-content-center > a.btn {
+        width: 100%;
+    }
+
+    /* Hóa đơn / biểu mẫu không tràn ngang */
+    .invoice-paper,
+    .card-modern {
+        padding-left: 0.85rem !important;
+        padding-right: 0.85rem !important;
+    }
+}
