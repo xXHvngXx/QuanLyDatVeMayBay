@@ -17,7 +17,7 @@ body {
     font-family: 'Be Vietnam Pro', sans-serif;
     background-color: #ffffff;
     color: var(--vj-text-dark);
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* 1. CHUYỂN ĐỘNG FADE MƯỢT MÀ */
@@ -781,10 +781,55 @@ main.sky-main-leaving {
     background: var(--sky-surface);
 }
 
-/* 5. Touch target >= 44px trên di động & Tôn trọng reduced-motion */
+/* 5. Touch target >= 44px trên di động & Responsive 390px / 1366px */
 @media (max-width: 767.98px) {
-    .btn, .nav-link, .sky-action-card {
+    .btn:not(.btn-link):not(.btn-close),
+    .nav-link,
+    .sky-action-card {
         min-height: 44px;
+    }
+
+    .btn:not(.btn-link):not(.btn-close) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .sky-home-search-lift {
+        margin-top: -2.25rem;
+    }
+
+    .sky-pax-menu {
+        min-width: min(280px, 88vw);
+    }
+
+    .sky-ticket-menu {
+        min-width: min(250px, 84vw);
+    }
+
+    .sky-sidebar-sticky {
+        position: static !important;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .cal-grid {
+        gap: 3px;
+    }
+
+    .cal-day {
+        padding: 4px 2px;
+        font-size: 0.7rem;
+    }
+
+    .fare-cell {
+        padding: 8px 4px;
+        font-size: 0.82rem;
+        min-height: 68px;
+    }
+
+    .sky-chart-box {
+        height: 220px;
     }
 }
 

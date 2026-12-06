@@ -78,7 +78,7 @@
                 </div>
             }
 
-            <div class="p-3 rounded-4 mb-4 d-flex justify-content-between align-items-center" style="background:#fef2f2; border: 1px solid #fecaca;">
+            <div class="p-3 rounded-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2" style="background:#fef2f2; border: 1px solid #fecaca;">
                 <div>
                     <div class="fw-bold text-dark">Tổng số tiền cần chuyển khoản:</div>
                     <small class="text-muted">Bằng chữ: <em>@VietnameseCurrencyHelper.NumberToVietnameseWords(tongTien)</em></small>
@@ -90,7 +90,7 @@
             {
                 <div class="border rounded-4 p-3 mb-3">
                     <label for="paymentVoucher" class="form-label fw-semibold">Voucher</label>
-                    <form method="post" asp-controller="Payment" asp-action="ChangeVoucher" class="d-flex gap-2">
+                    <form method="post" asp-controller="Payment" asp-action="ChangeVoucher" class="d-flex flex-wrap flex-sm-nowrap gap-2">
                         <input type="hidden" name="maDatCho" value="@txn!.MaDatCho" />
                         <input type="hidden" name="maGiaoDich" value="@txn.MaGiaoDich" />
                         <input id="paymentVoucher" name="maKM" maxlength="20" class="form-control"
@@ -146,7 +146,7 @@
                         <div class="bg-white border rounded-3 p-3 lh-lg">
                             <div>Ngân hàng thụ hưởng: <strong>MB Bank (Ngân hàng Quân Đội)</strong></div>
                             <div>Chủ tài khoản: <strong>CONG TY HANG KHONG SKYVN AIR</strong></div>
-                            <div class="d-flex align-items-center gap-2">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
                                 <span>Số tài khoản: <strong class="text-danger fs-6">0901234567</strong></span>
                                 <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="copyText('0901234567', this)">Copy STK</button>
                             </div>
