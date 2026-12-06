@@ -1,250 +1,465 @@
 @using System.Data
 @{
     Layout = "_StaffLayout";
-    ViewData["Title"] = "Điều hành Chuyến bay (OCC)";
+    ViewData["Title"] = "Quản lý Chuyến bay";
     var flights = ViewBag.Flights as DataTable;
-    var tbs = ViewBag.TuyenBays as DataTable;
-    var mbs = ViewBag.MayBays as DataTable;
-    var hist = ViewBag.RecentHistory as DataTable;
-    var stops = (DataTable)ViewBag.Stops;
+    var tuyenBays = ViewBag.TuyenBays as DataTable;
+    var hangBays = ViewBag.HangBays as DataTable;
+    var mayBays = ViewBag.MayBays as DataTable;
+    var sanBaysFull = ViewBag.SanBaysFull as DataTable;
+
+    string ngay = ViewBag.Ngay ?? "";
+    string tuyen = ViewBag.Tuyen ?? "";
+    string trangThai = ViewBag.TrangThai ?? "";
+    string tab = ViewBag.Tab ?? "chuyenbay";
+    int total = ViewBag.Total ?? 0;
+
+    ViewData["HeaderTitle"] = "Quản lý Chuyến bay";
+    ViewData["HeaderIcon"] = "bi-airplane-engines-fill";
+    ViewData["HeaderSubtitle"] = "Thêm chuyến bay mới, điều chỉnh giờ/giá chuyến chưa có vé, đổi trạng thái hoặc hủy chuyến và tra cứu danh mục.";
+
+    var routeOpts = new List<(string Value, string Text, bool Selected)> { ("", "Tất cả tuyến bay", string.IsNullOrEmpty(tuyen)) };
+    if (tuyenBays != null)
+    {
+        foreach (DataRow r in tuyenBays.Rows)
+        {
+            string id = r["MaTuyenBay"].ToString()!;
+            routeOpts.Add((id, $"{r["MaSanBayDi"]} → {r["MaSanBayDen"]} ({r["ThanhPhoDi"]} - {r["ThanhPhoDen"]})", tuyen == id));
+        }
+    }
+
+    var statusOpts = new (string Value, string Text, bool Selected)[]
+    {
+        ("", "Tất cả trạng thái", string.IsNullOrEmpty(trangThai)),
+        ("Đang mở bán", "Mở bán", trangThai == "Đang mở bán"),
+        ("Hết vé", "Đã đầy", trangThai == "Hết vé"),
+        ("Đã cất cánh", "Đã khởi hành", trangThai == "Đã cất cánh"),
+        ("Đã hủy", "Đã hủy", trangThai == "Đã hủy")
+    };
+
+    var filterModel = (
+        Action: "/Admin/VanHanh",
+        ResetUrl: (string?)"/Admin/VanHanh",
+        SubmitLabel: "Lọc chuyến",
+        HiddenFields: ((string, string)[]?)null,
+        Fields: new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+        {
+            ("ngay", "Ngày khởi hành", "date", ngay, null, "col-sm-6 col-md-3", null),
+            ("tuyen", "Tuyến bay", "select", tuyen, null, "col-sm-6 col-md-4", routeOpts.ToArray()),
+            ("trangThai", "Trạng thái", "select", trangThai, null, "col-sm-6 col-md-3", statusOpts)
+        }
+    );
+
+    string defaultDep = DateTime.Now.AddDays(2).Date.AddHours(8).ToString("yyyy-MM-ddTHH:mm");
+    string defaultArr = DateTime.Now.AddDays(2).Date.AddHours(10).ToString("yyyy-MM-ddTHH:mm");
 }
-<div class="container-fluid my-4 px-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+
+<partial name="_PageHeader" />
+
+@if (TempData["CancelFlightCode"] is string cancelCode && TempData["CancelRefundCount"] is int refundCount && refundCount > 0)
+{
+    <div class="alert alert-warning rounded-4 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-            <h4 class="fw-bold mb-0"><i class="bi bi-radar text-danger me-2"></i>Bàn làm việc Quản lý Vận hành &amp; Điều hành Bay (OCC)</h4>
-            <div class="text-muted small">Kiểm tra xung đột tàu bay (quay đầu ≥ 45 phút), Gantt lịch khai thác theo tàu bay, chuyển trạng thái vận hành &amp; tích điểm SkyMiles.</div>
+            <i class="bi bi-cash-coin me-1 text-danger"></i>
+            <strong>Đã tạo @refundCount yêu cầu hoàn tiền 100%</strong> cho chuyến bay <strong>@cancelCode</strong>.
         </div>
-        <div class="d-flex gap-2">
-            <a href="/Admin/SuCo" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-exclamation-triangle me-1"></i>Xử lý Hoãn / Hủy chuyến</a>
-            <a href="/Admin/DanhMuc" class="btn btn-outline-primary btn-sm fw-semibold"><i class="bi bi-database-gear me-1"></i>CRUD 10 Danh mục</a>
-            <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-outline-secondary btn-sm">← Dashboard</a>
-        </div>
+        <a href="/Admin/YeuCau?chuyenBay=@Uri.EscapeDataString(cancelCode)" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+            Mở danh sách yêu cầu chuyến @cancelCode &amp; duyệt hàng loạt →
+        </a>
     </div>
+}
 
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <ul class="nav nav-pills gap-2">
+        <li class="nav-item">
+            <a class="nav-link rounded-pill @(tab == "chuyenbay" ? "active bg-danger" : "bg-white border text-dark")"
+               href="/Admin/VanHanh?tab=chuyenbay">
+                <i class="bi bi-airplane me-1"></i>Danh sách chuyến bay (@total)
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link rounded-pill @(tab == "danhmuc" ? "active bg-danger" : "bg-white border text-dark")"
+               href="/Admin/VanHanh?tab=danhmuc">
+                <i class="bi bi-book me-1"></i>Danh mục Sân bay / Hãng / Máy bay (Chỉ xem)
+            </a>
+        </li>
+    </ul>
+    @if (tab == "chuyenbay")
+    {
+        <button type="button" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#createFlightModal">
+            <i class="bi bi-plus-lg me-1"></i>Thêm chuyến bay
+        </button>
+    }
+</div>
 
-    <div class="row g-3 mb-4">
-        <!-- Form thêm chuyến bay có kiểm tra xung đột -->
-        <div class="col-lg-5">
-            <div class="card card-modern p-3 h-100">
-                <h6 class="fw-bold text-danger mb-3"><i class="bi bi-plus-circle me-1"></i>Lập lịch Chuyến bay mới (Tự kiểm tra xung đột)</h6>
-                <form method="post" action="/Admin/VanHanh/CreateFlight" class="row g-2 small">
-                    @Html.AntiForgeryToken()
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">Mã chuyến bay *</label>
-                        <input type="text" name="maChuyenBay" class="form-control form-control-sm text-uppercase" placeholder="VN188-261205" required />
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">Tuyến bay *</label>
-                        <select name="maTuyenBay" class="form-select form-select-sm" required>
-                            @if (tbs != null) { foreach (DataRow t in tbs.Rows) { <option value="@t["MaTuyenBay"]">@t["MaTuyenBay"]</option> } }
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">Tàu bay *</label>
-                        <select name="maMayBay" class="form-select form-select-sm" required>
-                            @if (mbs != null) { foreach (DataRow m in mbs.Rows) { <option value="@m["MaMayBay"]">@m["MaMayBay"] (@m["TrangThai"])</option> } }
-                        </select>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label fw-semibold">Giờ cất cánh *</label>
-                        <input type="datetime-local" name="ngayGioBay" class="form-control form-control-sm" value="@DateTime.Today.AddDays(4).AddHours(8).ToString("yyyy-MM-ddTHH:mm")" required />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label fw-semibold">Giờ hạ cánh dự kiến *</label>
-                        <input type="datetime-local" name="ngayGioDenDK" class="form-control form-control-sm" value="@DateTime.Today.AddDays(4).AddHours(10).ToString("yyyy-MM-ddTHH:mm")" required />
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">Giá cơ bản (VNĐ) *</label>
-                        <input type="number" name="giaVeCoBan" class="form-control form-control-sm" value="1250000" min="390000" step="10000" required />
-                    </div>
-                    <div class="col-md-2">
-                        <label class="form-label fw-semibold">Ga đi</label>
-                        <input type="text" name="nhaGaDi" class="form-control form-control-sm" value="T1" />
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-semibold">Quầy</label>
-                        <input type="text" name="quayCheckIn" class="form-control form-control-sm" value="C01–C06" />
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-semibold">Cổng</label>
-                        <input type="text" name="congRaTau" class="form-control form-control-sm" value="G12" />
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label w-100">Điểm dừng (mỗi dòng một mã và số phút, ví dụ DAD 60)
-                            <textarea name="diemDung" rows="2" class="form-control form-control-sm"></textarea>
-                        </label>
-                        <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
-                        <input type="hidden" name="locTau" value="@ViewBag.MaMayBay" />
-                    </div>
-                    <div class="col-12 mt-2">
-                        <button type="submit" class="btn btn-vj-red btn-sm w-100 fw-bold">Kiểm tra xung đột &amp; Lưu lịch bay</button>
-                    </div>
-                </form>
-            </div>
-        </div>
+@if (tab == "chuyenbay")
+{
+    <partial name="_FilterBar" model="filterModel" />
 
-        <!-- Lọc ngày + Gantt trực quan theo tàu bay -->
-        <div class="col-lg-7">
-            <div class="card card-modern p-3 h-100">
-                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                    <h6 class="fw-bold mb-0"><i class="bi bi-bar-chart-steps text-primary me-1"></i>Biểu đồ Gantt khai thác tàu bay ngày @ViewBag.Ngay</h6>
-                    <form method="get" class="d-flex gap-2">
-                        <input type="date" name="ngay" value="@ViewBag.Ngay" class="form-control form-control-sm" />
-                        <select name="maMayBay" class="form-select form-select-sm" aria-label="Lọc tàu bay">
-                            <option value="">Tất cả tàu</option>
-                            @if (mbs != null) { foreach (DataRow m in mbs.Rows) {
-                                <option value="@m["MaMayBay"]" selected="@(Equals(m["MaMayBay"], (object?)ViewBag.MaMayBay))">@m["MaMayBay"]</option>
-                            } }
-                        </select>
-                        <button type="submit" class="btn btn-sm btn-outline-danger">Xem</button>
-                    </form>
-                </div>
-                <div style="max-height: 230px; overflow-y: auto;" class="small">
-                    @if (flights != null && flights.Rows.Count > 0)
-                    {
-                        var grouped = flights.AsEnumerable().GroupBy(r => r["MaMayBay"].ToString()!);
-                        foreach (var g in grouped)
-                        {
-                            <div class="d-flex align-items-center mb-2">
-                                <div style="width: 90px;" class="fw-bold text-nowrap">@g.Key</div>
-                                <div class="flex-grow-1 position-relative bg-light border rounded" style="height: 26px;">
-                                    @foreach (var f in g)
-                                    {
-                                        var dep = Convert.ToDateTime(f["NgayGioBay"]);
-                                        var arr = Convert.ToDateTime(f["NgayGioDenDK"]);
-                                        double leftPct = (dep.Hour * 60 + dep.Minute) / 1440.0 * 100.0;
-                                        double widthPct = Math.Max(6, (arr - dep).TotalMinutes / 1440.0 * 100.0);
-                                        string st = f["TrangThaiChuyenBay"].ToString()!;
-                                        string bg = st == "Đã hủy" ? "#dc2626" : st == "Hoãn chuyến" ? "#f59e0b" : st == "Đã hạ cánh" ? "#2563eb" : "#16a34a";
-                                        <div title="@f["MaChuyenBay"]: @f["MaTuyenBay"] (@dep.ToString("HH:mm")-@arr.ToString("HH:mm")) [@st]"
-                                             style="position:absolute; left:@leftPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%; width:@widthPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%; top:2px; bottom:2px; background:@bg; color:#fff; font-size:0.68rem; border-radius:4px; padding:2px 4px; overflow:hidden; white-space:nowrap;">
-                                            @f["MaChuyenBay"]
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                        }
-                    }
-                    else
-                    {
-                        <div class="text-muted text-center py-4">Không có chuyến bay trong ngày đã chọn.</div>
-                    }
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Bảng điều hành trạng thái vận hành chuyến bay -->
-    <div class="card card-modern p-3 table-responsive mb-4">
-        <h6 class="fw-bold mb-3">Danh sách Chuyến bay ngày @ViewBag.Ngay (Chuyển mốc vận hành &amp; Nhân bản tuần)</h6>
-        <table class="table table-sm table-hover align-middle small">
-            <thead class="table-light">
-                <tr>
-                    <th>Mã CB</th>
-                    <th>Tuyến &amp; Tàu</th>
-                    <th>Giờ bay</th>
-                    <th>Ghế trống</th>
-                    <th>Cổng / Quầy</th>
-                    <th>Trạng thái</th>
-                    <th>Điều hành nhanh</th>
-                </tr>
-            </thead>
-            <tbody>
-                @if (flights != null)
-                {
-                    foreach (DataRow r in flights.Rows)
-                    {
+    <div class="card card-modern p-3">
+        @if (flights == null || flights.Rows.Count == 0)
+        {
+            <partial name="_EmptyState" model='("Không tìm thấy chuyến bay phù hợp.", "Thử đổi bộ lọc ngày/tuyến/trạng thái hoặc thêm chuyến bay mới.", "bi-airplane")' />
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle sky-staff-table mb-0 small">
+                    <thead class="table-light">
                         <tr>
-                            <td class="fw-bold text-danger">@r["MaChuyenBay"]</td>
-                            <td>@r["MaTuyenBay"] <div class="text-muted">@r["MaMayBay"]</div></td>
-                            <td>@Convert.ToDateTime(r["NgayGioBay"]).ToString("HH:mm") → @Convert.ToDateTime(r["NgayGioDenDK"]).ToString("HH:mm")</td>
-                            <td><strong>@r["SoGheTrong"]</strong>/@r["TongSoGhe"]</td>
-                            <td>Cổng <strong>@r["CongRaTau"]</strong> • Quầy @r["QuayCheckIn"]</td>
-                            <td><span class="badge bg-dark">@r["TrangThaiChuyenBay"]</span></td>
-                            <td>
-                                <form method="post" action="/Admin/VanHanh/UpdateStatus" class="d-inline-flex gap-1 align-items-center">
-                                    @Html.AntiForgeryToken()
-                                    <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
-                                    <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
-                                    <input type="hidden" name="maMayBay" value="@ViewBag.MaMayBay" />
-                                    <select name="trangThaiMoi" class="form-select form-select-sm" style="width:140px;">
-                                        @foreach (var s in new[] { "Đang mở bán", "Mở check-in", "Đóng check-in", "Đang lên tàu", "Đã đóng cửa", "Đã cất cánh", "Đã hạ cánh" })
-                                        {
-                                            <option value="@s" selected="@(r["TrangThaiChuyenBay"].ToString() == s)">@s</option>
-                                        }
-                                    </select>
-                                    <input type="text" name="congRaTau" value="@r["CongRaTau"]" class="form-control form-control-sm" style="width:65px;" placeholder="Cổng" />
-                                    <button type="submit" class="btn btn-sm btn-primary">Lưu</button>
-                                </form>
-                                <form method="post" action="/Admin/VanHanh/CloneWeekly" class="d-inline ms-1">
-                                    @Html.AntiForgeryToken()
-                                    <input type="hidden" name="sourceMaCB" value="@r["MaChuyenBay"]" />
-                                    <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
-                                    <input type="hidden" name="maMayBay" value="@ViewBag.MaMayBay" />
-                                    <input type="hidden" name="soTuan" value="2" />
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary" title="Nhân bản 2 tuần kế tiếp">+2 tuần</button>
-                                </form>
-                                @{
-                                    var flightStops = stops.Rows.Cast<DataRow>().Where(s => Equals(s["MaChuyenBay"], r["MaChuyenBay"]));
-                                    string stopsText = string.Join("\n", flightStops.Select(s => $"{s["MaSanBayTG"]} {s["ThoiGianDung"]}"));
-                                }
-                                @if (!Convert.ToBoolean(r["CoVe"]) && r["TrangThaiChuyenBay"].ToString() == "Đang mở bán" &&
-                                    Convert.ToDateTime(r["NgayGioBay"]) > DateTime.Now)
-                                {
-                                    <details class="mt-2">
-                                        <summary>Chỉnh lịch và điểm dừng</summary>
-                                        <form method="post" action="/Admin/VanHanh/EditFlight" class="row g-2 mt-1">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
-                                            <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
-                                            <input type="hidden" name="locTau" value="@ViewBag.MaMayBay" />
-                                            <label class="col-md-6 small">Tuyến
-                                                <select name="maTuyenBay" class="form-select form-select-sm">
-                                                    @if (tbs != null) { foreach (DataRow t in tbs.Rows) {
-                                                        <option value="@t["MaTuyenBay"]" selected="@(Equals(t["MaTuyenBay"], r["MaTuyenBay"]))">@t["MaTuyenBay"]</option>
-                                                    } }
-                                                </select>
-                                            </label>
-                                            <label class="col-md-6 small">Tàu bay
-                                                <select name="maMayBay" class="form-select form-select-sm">
-                                                    @if (mbs != null) { foreach (DataRow m in mbs.Rows) {
-                                                        <option value="@m["MaMayBay"]" selected="@(Equals(m["MaMayBay"], r["MaMayBay"]))">@m["MaMayBay"]</option>
-                                                    } }
-                                                </select>
-                                            </label>
-                                            <label class="col-md-6 small">Giờ đi
-                                                <input name="ngayGioBay" type="datetime-local" class="form-control form-control-sm" value="@Convert.ToDateTime(r["NgayGioBay"]).ToString("yyyy-MM-ddTHH:mm")" required />
-                                            </label>
-                                            <label class="col-md-6 small">Giờ đến
-                                                <input name="ngayGioDenDK" type="datetime-local" class="form-control form-control-sm" value="@Convert.ToDateTime(r["NgayGioDenDK"]).ToString("yyyy-MM-ddTHH:mm")" required />
-                                            </label>
-                                            <label class="col-md-6 small">Giá cơ bản
-                                                <input name="giaVeCoBan" type="number" step="1" min="1" class="form-control form-control-sm" value="@Convert.ToInt64(r["GiaVeCoBan"])" required />
-                                            </label>
-                                            <label class="col-md-6 small">Điểm dừng, ví dụ DAD 60
-                                                <textarea name="diemDung" class="form-control form-control-sm" rows="2">@stopsText</textarea>
-                                            </label>
-                                            <div><button type="submit" class="btn btn-sm btn-primary">Lưu lịch</button></div>
-                                        </form>
-                                        <form method="post" action="/Admin/VanHanh/DeleteFlight" class="mt-2"
-                                              onsubmit="return confirm('Xóa lịch chưa phát sinh vé?')">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="maChuyenBay" value="@r["MaChuyenBay"]" />
-                                            <input type="hidden" name="ngay" value="@ViewBag.Ngay" />
-                                            <input type="hidden" name="maMayBay" value="@ViewBag.MaMayBay" />
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Xóa lịch</button>
-                                        </form>
-                                    </details>
-                                }
-                                else if (!string.IsNullOrEmpty(stopsText))
-                                {
-                                    <div class="small mt-2">Điểm dừng: @stopsText.Replace("\n", " · ")</div>
-                                }
-                            </td>
+                            <th>Mã chuyến</th>
+                            <th>Tuyến bay</th>
+                            <th>Hãng &amp; Máy bay</th>
+                            <th>Giờ đi → Giờ đến</th>
+                            <th>Giá theo hạng (VNĐ)</th>
+                            <th class="text-center">Ghế còn / Đã đặt</th>
+                            <th>Trạng thái</th>
+                            <th class="text-end" style="min-width:210px;">Thao tác</th>
                         </tr>
-                    }
-                }
-            </tbody>
-        </table>
+                    </thead>
+                    <tbody>
+                        @foreach (DataRow r in flights.Rows)
+                        {
+                            string maCB = r["MaChuyenBay"].ToString()!;
+                            string tt = r["TrangThai"].ToString()!;
+                            DateTime gioDi = Convert.ToDateTime(r["NgayGioBay"]);
+                            DateTime gioDen = Convert.ToDateTime(r["NgayGioDenDK"]);
+                            decimal giaCoBan = Convert.ToDecimal(r["GiaVeCoBan"]);
+                            decimal giaEco = Convert.ToDecimal(r["GiaECO"]);
+                            decimal giaBus = Convert.ToDecimal(r["GiaBUS"]);
+                            decimal giaFir = Convert.ToDecimal(r["GiaFIR"]);
+                            int gheTrong = Convert.ToInt32(r["SoGheTrong"]);
+                            int tongGhe = Convert.ToInt32(r["TongSoGhe"]);
+                            int daDat = Convert.ToInt32(r["SoVeDaDat"]);
+                            string badgeCls = tt switch
+                            {
+                                "Đang mở bán" => "bg-success",
+                                "Hết vé" => "bg-warning text-dark",
+                                "Đã hủy" => "bg-danger",
+                                "Đã cất cánh" or "Đã hạ cánh" => "bg-secondary",
+                                _ => "bg-info text-dark"
+                            };
+                            string ttLabel = tt switch
+                            {
+                                "Đang mở bán" => "Mở bán",
+                                "Hết vé" => "Đã đầy",
+                                "Đã cất cánh" => "Đã khởi hành",
+                                _ => tt
+                            };
+                            <tr>
+                                <td class="fw-bold text-danger">@maCB</td>
+                                <td>
+                                    <div class="fw-semibold">@r["MaSanBayDi"] → @r["MaSanBayDen"]</div>
+                                    <div class="text-muted" style="font-size:0.75rem;">@r["ThanhPhoDi"] → @r["ThanhPhoDen"]</div>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold">@r["TenHangHangKhong"]</div>
+                                    <div class="text-muted" style="font-size:0.75rem;">@r["MaMayBay"] (@r["TenMayBay"])</div>
+                                </td>
+                                <td>
+                                    <div><strong>@gioDi.ToString("dd/MM/yyyy HH:mm")</strong></div>
+                                    <div class="text-muted" style="font-size:0.75rem;">→ @gioDen.ToString("dd/MM/yyyy HH:mm")</div>
+                                </td>
+                                <td>
+                                    <div>ECO: <strong>@giaEco.ToString("N0")đ</strong></div>
+                                    <div class="text-muted" style="font-size:0.74rem;">BUS: @giaBus.ToString("N0")đ • FIR: @giaFir.ToString("N0")đ</div>
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge bg-light text-dark border">@gheTrong / @tongGhe</span>
+                                    <div class="text-muted" style="font-size:0.73rem;">@daDat vé đặt</div>
+                                </td>
+                                <td><span class="badge @badgeCls">@ttLabel</span></td>
+                                <td class="text-end">
+                                    <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                        @if (daDat == 0 && tt != "Đã hủy")
+                                        {
+                                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2"
+                                                    onclick="openEditFlightModal('@maCB', '@gioDi.ToString("yyyy-MM-ddTHH:mm")', '@gioDen.ToString("yyyy-MM-ddTHH:mm")', '@Math.Round(giaCoBan, 0)')">
+                                                <i class="bi bi-pencil-square me-1"></i>Sửa
+                                            </button>
+                                        }
+                                        else if (daDat > 0)
+                                        {
+                                            <span class="badge bg-light text-muted border align-self-center" title="Đã có vé đặt: chỉ được đổi trạng thái">Đã có vé</span>
+                                        }
+
+                                        <form method="post" action="/Admin/VanHanh/UpdateStatus" class="d-inline-flex gap-1 align-items-center">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maChuyenBay" value="@maCB" />
+                                            <input type="hidden" name="returnNgay" value="@ngay" />
+                                            <input type="hidden" name="returnTuyen" value="@tuyen" />
+                                            <input type="hidden" name="returnTrangThai" value="@trangThai" />
+                                            <select name="trangThaiMoi" class="form-select form-select-sm py-0" style="width:auto;font-size:0.76rem;">
+                                                <option value="Đang mở bán" selected="@(tt == "Đang mở bán")">Mở bán</option>
+                                                <option value="Hết vé" selected="@(tt == "Hết vé")">Đã đầy</option>
+                                                <option value="Đã cất cánh" selected="@(tt == "Đã cất cánh")">Đã khởi hành</option>
+                                            </select>
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">Lưu</button>
+                                        </form>
+
+                                        @if (tt != "Đã hủy")
+                                        {
+                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2"
+                                                    onclick="openCancelFlightModal('@maCB', @daDat)">
+                                                Hủy
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <partial name="_Pager" />
+        }
+    </div>
+}
+else
+{
+    <!-- TAB DANH MỤC (CHỈ XEM) -->
+    <div class="row g-3 small">
+        <div class="col-lg-4">
+            <div class="card card-modern p-3 h-100">
+                <h6 class="fw-bold text-danger mb-2"><i class="bi bi-building me-1"></i>Hãng hàng không (@(hangBays?.Rows.Count ?? 0))</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0">
+                        <thead class="table-light"><tr><th>Mã</th><th>Tên hãng</th></tr></thead>
+                        <tbody>
+                            @if (hangBays != null)
+                            {
+                                foreach (DataRow h in hangBays.Rows)
+                                {
+                                    <tr><td class="fw-bold">@h["MaHang"]</td><td>@h["TenHang"]</td></tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <div class="card card-modern p-3 h-100">
+                <h6 class="fw-bold text-danger mb-2"><i class="bi bi-airplane me-1"></i>Đội máy bay (@(mayBays?.Rows.Count ?? 0))</h6>
+                <div class="table-responsive" style="max-height:280px;overflow-y:auto;">
+                    <table class="table table-sm mb-0">
+                        <thead class="table-light"><tr><th>Mã tàu bay</th><th>Tên máy bay</th><th>Hãng</th><th>Số ghế</th><th>Trạng thái</th></tr></thead>
+                        <tbody>
+                            @if (mayBays != null)
+                            {
+                                foreach (DataRow m in mayBays.Rows)
+                                {
+                                    <tr>
+                                        <td class="fw-bold">@m["MaMayBay"]</td>
+                                        <td>@m["TenMayBay"]</td>
+                                        <td>@m["TenHang"]</td>
+                                        <td>@m["TongSoGhe"]</td>
+                                        <td><span class="badge bg-success-subtle text-success">@m["TrangThai"]</span></td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-12">
+            <div class="card card-modern p-3">
+                <h6 class="fw-bold text-danger mb-2"><i class="bi bi-geo-alt-fill me-1"></i>Danh mục Sân bay (@(sanBaysFull?.Rows.Count ?? 0))</h6>
+                <div class="table-responsive" style="max-height:300px;overflow-y:auto;">
+                    <table class="table table-sm mb-0">
+                        <thead class="table-light"><tr><th>Mã IATA</th><th>Tên sân bay</th><th>Thành phố</th><th>Quốc gia</th><th>Trạng thái</th></tr></thead>
+                        <tbody>
+                            @if (sanBaysFull != null)
+                            {
+                                foreach (DataRow s in sanBaysFull.Rows)
+                                {
+                                    <tr>
+                                        <td class="fw-bold text-danger">@s["MaSanBay"]</td>
+                                        <td>@s["TenSanBay"]</td>
+                                        <td>@s["ThanhPho"]</td>
+                                        <td>@s["QuocGia"]</td>
+                                        <td>@(Convert.ToBoolean(s["TrangThai"]) ? "Hoạt động" : "Tạm ngưng")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL THÊM CHUYẾN BAY -->
+<div class="modal fade" id="createFlightModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form method="post" action="/Admin/VanHanh/CreateFlight" class="modal-content rounded-4">
+            @Html.AntiForgeryToken()
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle text-danger me-2"></i>Thêm chuyến bay mới</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body row g-3 small">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">Mã chuyến bay *</label>
+                    <input type="text" name="maChuyenBay" class="form-control text-uppercase" maxlength="20" required placeholder="VD: VN901" />
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold">Tuyến bay *</label>
+                    <select name="maTuyenBay" class="form-select" required>
+                        @if (tuyenBays != null)
+                        {
+                            foreach (DataRow r in tuyenBays.Rows)
+                            {
+                                <option value="@r["MaTuyenBay"]">@r["MaSanBayDi"] → @r["MaSanBayDen"] (@r["ThanhPhoDi"] → @r["ThanhPhoDen"])</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label fw-semibold">Lọc theo Hãng bay</label>
+                    <select id="createAirlineFilter" class="form-select" onchange="filterAircraftByAirline()">
+                        <option value="">-- Tất cả hãng --</option>
+                        @if (hangBays != null)
+                        {
+                            foreach (DataRow h in hangBays.Rows)
+                            {
+                                <option value="@h["MaHang"]">@h["TenHang"] (@h["MaHang"])</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label fw-semibold">Máy bay *</label>
+                    <select name="maMayBay" id="createAircraftSelect" class="form-select" required>
+                        @if (mayBays != null)
+                        {
+                            foreach (DataRow m in mayBays.Rows)
+                            {
+                                <option value="@m["MaMayBay"]" data-hang="@m["MaHang"]">@m["MaMayBay"] — @m["TenMayBay"] (@m["TenHang"], @m["TongSoGhe"] ghế)</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">Giờ khởi hành *</label>
+                    <input type="datetime-local" name="ngayGioBay" value="@defaultDep" class="form-control" required />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">Giờ đến dự kiến *</label>
+                    <input type="datetime-local" name="ngayGioDenDK" value="@defaultArr" class="form-control" required />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">Giá vé cơ bản (VNĐ) *</label>
+                    <input type="number" name="giaVeCoBan" value="1200000" min="100000" step="10000" class="form-control" required />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light rounded-pill" data-bs-dismiss="modal">Đóng</button>
+                <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">Tạo chuyến bay</button>
+            </div>
+        </form>
     </div>
 </div>
+
+<!-- MODAL SỬA GIỜ / GIÁ (CHỈ CHUYẾN CHƯA CÓ VÉ) -->
+<div class="modal fade" id="editFlightModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="/Admin/VanHanh/EditFlight" class="modal-content rounded-4">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="maChuyenBay" id="editMaCB" />
+            <input type="hidden" name="returnNgay" value="@ngay" />
+            <input type="hidden" name="returnTuyen" value="@tuyen" />
+            <input type="hidden" name="returnTrangThai" value="@trangThai" />
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Sửa giờ &amp; giá chuyến <span id="editMaCBLabel" class="text-danger"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Giờ khởi hành mới *</label>
+                    <input type="datetime-local" name="ngayGioBay" id="editGioDi" class="form-control" required />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Giờ đến dự kiến mới *</label>
+                    <input type="datetime-local" name="ngayGioDenDK" id="editGioDen" class="form-control" required />
+                </div>
+                <div class="mb-0">
+                    <label class="form-label fw-semibold">Giá vé cơ bản mới (VNĐ) *</label>
+                    <input type="number" name="giaVeCoBan" id="editGia" min="100000" step="10000" class="form-control" required />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light rounded-pill" data-bs-dismiss="modal">Đóng</button>
+                <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">Lưu thay đổi</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL XÁC NHẬN HỦY CHUYẾN -->
+<div class="modal fade" id="cancelFlightModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="/Admin/VanHanh/UpdateStatus" class="modal-content rounded-4">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="maChuyenBay" id="cancelMaCB" />
+            <input type="hidden" name="trangThaiMoi" value="Đã hủy" />
+            <input type="hidden" name="returnNgay" value="@ngay" />
+            <input type="hidden" name="returnTuyen" value="@tuyen" />
+            <input type="hidden" name="returnTrangThai" value="@trangThai" />
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title fw-bold"><i class="bi bi-exclamation-triangle-fill me-2"></i>Xác nhận hủy chuyến <span id="cancelMaCBLabel"></span></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body small">
+                <div id="cancelAffectedAlert" class="alert alert-warning d-none mb-3"></div>
+                <label class="form-label fw-semibold">Lý do hủy chuyến</label>
+                <input type="text" name="lyDo" class="form-control" maxlength="250" placeholder="VD: Thời tiết xấu / Điều chỉnh lịch bay..." required />
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light rounded-pill" data-bs-dismiss="modal">Không hủy</button>
+                <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">Xác nhận hủy chuyến</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    function filterAircraftByAirline() {
+        const hang = document.getElementById('createAirlineFilter')?.value || '';
+        const sel = document.getElementById('createAircraftSelect');
+        if (!sel) return;
+        let firstVisible = null;
+        Array.from(sel.options).forEach(opt => {
+            const match = !hang || opt.dataset.hang === hang;
+            opt.hidden = !match;
+            if (match && !firstVisible) firstVisible = opt;
+        });
+        if (firstVisible) sel.value = firstVisible.value;
+    }
+
+    function openEditFlightModal(ma, gioDi, gioDen, gia) {
+        document.getElementById('editMaCB').value = ma;
+        document.getElementById('editMaCBLabel').textContent = ma;
+        document.getElementById('editGioDi').value = gioDi;
+        document.getElementById('editGioDen').value = gioDen;
+        document.getElementById('editGia').value = gia;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('editFlightModal')).show();
+    }
+
+    function openCancelFlightModal(ma, affectedCount) {
+        document.getElementById('cancelMaCB').value = ma;
+        document.getElementById('cancelMaCBLabel').textContent = ma;
+        const alertBox = document.getElementById('cancelAffectedAlert');
+        if (affectedCount > 0) {
+            alertBox.textContent = `Cảnh báo: Có ${affectedCount} vé bị ảnh hưởng. Hệ thống sẽ gửi thông báo cho hành khách; vui lòng xử lý hoàn tiền ở mục Yêu cầu.`;
+            alertBox.classList.remove('d-none');
+        } else {
+            alertBox.classList.add('d-none');
+        }
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('cancelFlightModal')).show();
+    }
+</script>
+}

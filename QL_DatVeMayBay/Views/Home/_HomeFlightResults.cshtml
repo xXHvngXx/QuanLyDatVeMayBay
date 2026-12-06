@@ -1,0 +1,339 @@
+@using System.Globalization
+@{
+    var lichBay = ViewBag.LichChuyenBay as List<Dictionary<string, object>> ?? new();
+    var quaCanhDi = ViewBag.ChuyenQuaCanhDi as List<Dictionary<string, object>> ?? new();
+    var lichBayVe = ViewBag.LichChuyenBayVe as List<Dictionary<string, object>> ?? new();
+    var quaCanhVe = ViewBag.ChuyenQuaCanhVe as List<Dictionary<string, object>> ?? new();
+    var destInfo = ViewBag.DestinationInfo as Dictionary<string, object>;
+    var origInfo = ViewBag.OriginInfo as Dictionary<string, object>;
+    bool isRoundTrip = ViewBag.LoaiHanhTrinh == "KHU_HOI";
+    int nguoiLon = ViewBag.NguoiLon ?? 1;
+    int treEm = ViewBag.TreEm ?? 0;
+    int emBe = ViewBag.EmBe ?? 0;
+    int soGheCanDat = ViewBag.SoGheCanDat ?? 1;
+    string fareFilter = (ViewBag.FareFilter as string ?? "").ToLowerInvariant();
+    string filterCls = fareFilter is "eco" or "bus" or "fir" ? $"sky-fare-filter-{fareFilter}" : "";
+    string JsAmount(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+}
+
+<div class="container pb-4 @filterCls">
+    <div class="vj-step-header p-3 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm">
+        <div>
+            <div class="fw-bold small text-uppercase text-dark">
+                @(isRoundTrip ? "CHUYẾN BAY KHỨ HỒI" : "CHUYẾN BAY MỘT CHIỀU") | @nguoiLon Người lớn @(treEm > 0 ? $"• {treEm} Trẻ em" : "") @(emBe > 0 ? $"• {emBe} Em bé" : "")
+            </div>
+            <div class="fw-bold text-danger fs-5">
+                <i class="bi bi-geo-alt-fill me-1"></i>@(origInfo?["ThanhPho"] ?? ViewBag.MaSanBayDi) (@ViewBag.MaSanBayDi)
+                <span class="mx-2 text-dark">→</span>
+                @(destInfo?["ThanhPho"] ?? ViewBag.MaSanBayDen) (@ViewBag.MaSanBayDen)
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <span class="vj-step-dot active" title="1. Chọn chuyến bay"><i class="bi bi-airplane-fill"></i></span>
+            <span class="vj-step-dot" title="2. Thông tin hành khách"><i class="bi bi-person-fill"></i></span>
+            <span class="vj-step-dot" title="3. Chọn ghế & Dịch vụ"><i class="bi bi-cart-fill"></i></span>
+            <span class="vj-step-dot" title="4. Thanh toán QR"><i class="bi bi-qr-code"></i></span>
+        </div>
+    </div>
+
+    @if (destInfo != null)
+    {
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-4">
+            <div class="row g-0 align-items-center bg-dark text-white">
+                <div class="col-md-3 sky-dest-banner-img">
+                    <img src="@destInfo["HinhAnhUrl"]" onerror="this.src='/images/destinations/@(ViewBag.MaSanBayDen).svg'" class="w-100 h-100 object-fit-cover" alt="@destInfo["ThanhPho"]" />
+                </div>
+                <div class="col-md-9 p-3">
+                    <span class="badge bg-warning text-dark mb-1">Điểm đến @destInfo["ThanhPho"] (@destInfo["MaSanBay"])</span>
+                    <p class="mb-0 small opacity-90">@destInfo["MoTaDiemDen"] — Chọn 1 ô hạng vé <strong>Hạng Nhất / Thương Gia / Phổ Thông</strong> bên dưới để tiếp tục.</p>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <h5 class="fw-bold mb-2 text-danger">1. Lượt đi (@ViewBag.MaSanBayDi → @ViewBag.MaSanBayDen • @Convert.ToDateTime((string)ViewBag.NgayDi).ToString("dd/MM/yyyy"))</h5>
+
+            <div class="row g-2 text-center fw-bold small mb-2 px-2 d-none d-md-flex">
+                <div class="col-md-4 text-start text-muted">CHUYẾN BAY &amp; GIỜ</div>
+                <div class="col-md-2"><span class="badge w-100 py-2 bg-warning text-dark">HẠNG NHẤT (FIR)</span></div>
+                <div class="col-md-3"><span class="badge w-100 py-2 bg-danger">THƯƠNG GIA (BUS)</span></div>
+                <div class="col-md-3"><span class="badge w-100 py-2 bg-success">PHỔ THÔNG (ECO)</span></div>
+            </div>
+
+            @if (lichBay.Count == 0 && quaCanhDi.Count == 0)
+            {
+                <div class="alert alert-warning rounded-4">Không tìm thấy chuyến bay lượt đi vào ngày này. Hãy chọn ngày khác trên Lịch giá rẻ ở trên.</div>
+                @if (ViewBag.NearbyDeparture is List<string> nearDays && nearDays.Count > 0)
+                {
+                    <div class="d-flex gap-2 flex-wrap mb-3" aria-label="Ngày bay lân cận">
+                        @foreach (var day in nearDays)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="selectNearbyDate('ngayDiInput', '@day')">@day</button>
+                        }
+                    </div>
+                }
+            }
+
+            @foreach (var item in lichBay)
+            {
+                string maCB = item["MaChuyenBay"].ToString()!;
+                decimal pEco = Convert.ToDecimal(item["GiaECO"]);
+                decimal pBus = Convert.ToDecimal(item["GiaBUS"]);
+                decimal pFir = Convert.ToDecimal(item["GiaFIR"]);
+                int gEco = Convert.ToInt32(item["GheECO"]);
+                int gBus = Convert.ToInt32(item["GheBUS"]);
+
+                <div class="card border-0 shadow-sm rounded-4 mb-3 overflow-hidden">
+                    <div class="row g-2 p-2 align-items-center">
+                        <div class="col-md-4">
+                            <div class="p-2 rounded-3 h-100 sky-leg-card-out">
+                                <div class="d-flex align-items-center justify-content-between mb-1">
+                                    <span class="badge bg-dark">@maCB</span>
+                                    <small class="fw-semibold text-muted">@item["TenHangHangKhong"]</small>
+                                </div>
+                                <div class="fs-5 fw-bold text-dark">
+                                    @Convert.ToDateTime(item["NgayGioBay"]).ToString("HH:mm") <span class="text-muted fs-6">→</span> @Convert.ToDateTime(item["NgayGioDenDK"]).ToString("HH:mm")
+                                </div>
+                                <div class="small text-muted">@item["ThoiGianBay"] phút • @(Convert.ToInt32(item["LaChuyenQuaCanh"]) == 1 ? item["ThongTinQuaCanh"] : "Bay thẳng")</div>
+                                <div class="small text-success fw-semibold mt-1">Tổng trống: @(gEco + gBus) ghế</div>
+                            </div>
+                        </div>
+
+                        <div class="col-4 col-md-2">
+                            <div class="fare-cell tier-fir @(gBus < soGheCanDat ? "soldout" : "")" data-dir="DI"
+                                 onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(Convert.ToDecimal(item["AdultTax"]))},{JsAmount(Convert.ToDecimal(item["ChildFIR"]))},{JsAmount(Convert.ToDecimal(item["Infant"]))},{JsAmount(Convert.ToDecimal(item["ChildTax"]))},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                @if (gBus >= soGheCanDat)
+                                {
+                                    <div class="fw-bold text-dark">@((pFir / 1000m).ToString("N0"))k</div>
+                                    <small class="text-muted sky-fare-sub">FIR • 40kg</small>
+                                }
+                                else { <small>Hết chỗ</small> }
+                            </div>
+                        </div>
+
+                        <div class="col-4 col-md-3">
+                            <div class="fare-cell tier-bus @(gBus < soGheCanDat ? "soldout" : "")" data-dir="DI"
+                                 onclick="@(gBus >= soGheCanDat ? $"pickFare('DI','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(Convert.ToDecimal(item["AdultTax"]))},{JsAmount(Convert.ToDecimal(item["ChildBUS"]))},{JsAmount(Convert.ToDecimal(item["Infant"]))},{JsAmount(Convert.ToDecimal(item["ChildTax"]))},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                @if (gBus >= soGheCanDat)
+                                {
+                                    <div class="fw-bold text-danger">@pBus.ToString("N0")đ</div>
+                                    <small class="text-muted sky-fare-sub">BUS • Còn @gBus</small>
+                                }
+                                else { <small>Hết chỗ BUS</small> }
+                            </div>
+                        </div>
+
+                        <div class="col-4 col-md-3">
+                            <div class="fare-cell tier-eco @(gEco < soGheCanDat ? "soldout" : "")" data-dir="DI"
+                                 onclick="@(gEco >= soGheCanDat ? $"pickFare('DI','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(Convert.ToDecimal(item["AdultTax"]))},{JsAmount(Convert.ToDecimal(item["ChildECO"]))},{JsAmount(Convert.ToDecimal(item["Infant"]))},{JsAmount(Convert.ToDecimal(item["ChildTax"]))},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                @if (gEco >= soGheCanDat)
+                                {
+                                    <div class="fw-bold text-success">@pEco.ToString("N0")đ</div>
+                                    <small class="text-muted sky-fare-sub">ECO • Còn @gEco</small>
+                                }
+                                else { <small>Hết chỗ ECO</small> }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-3 pb-2 small text-muted bg-light border-top d-none perk-drawer" id="perk_DI_@maCB"></div>
+                </div>
+            }
+
+            @foreach (var tc in quaCanhDi)
+            {
+                string c1 = tc["Chuyen1_Ma"].ToString()!;
+                string c2 = tc["Chuyen2_Ma"].ToString()!;
+                <div class="card border-warning shadow-sm rounded-4 mb-3 p-3 bg-white">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-6">
+                            <span class="badge bg-warning text-dark">Nối chuyến tại @tc["Hub_ThanhPho"] (chờ @tc["ThoiGianNoiChuyenPhut"]p)</span>
+                            <div class="fw-bold mt-1">@c1 + @c2 • @Convert.ToDateTime(tc["Chuyen1_GioDi"]).ToString("HH:mm") → @Convert.ToDateTime(tc["Chuyen2_GioDen"]).ToString("HH:mm")</div>
+                        </div>
+                        @foreach (var tier in new[] { "FIR", "BUS", "ECO" })
+                        {
+                            decimal fare = Convert.ToDecimal(tc["Gia" + tier]);
+                            int seats = Convert.ToInt32(tc[tier == "ECO" ? "GheECO" : "GheBUS"]);
+                            string click = seats >= soGheCanDat
+                                ? $"pickFare('DI','{c1}','{c2}','{tier}',{JsAmount(fare)},{JsAmount(Convert.ToDecimal(tc["AdultTax"]))},{JsAmount(Convert.ToDecimal(tc["Child" + tier]))},{JsAmount(Convert.ToDecimal(tc["Infant"]))},{JsAmount(Convert.ToDecimal(tc["ChildTax"]))},'{tc["MaSanBayDi"]}','{tc["MaSanBayDen"]}','{Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm}',this)"
+                                : "";
+                            <div class="col-4 col-md-2">
+                                <div class="fare-cell tier-@tier.ToLowerInvariant() @(seats < soGheCanDat ? "soldout" : "")" data-dir="DI" onclick="@click">
+                                    <strong class="d-block small">@tier · @fare.ToString("N0")đ</strong>
+                                    <small class="sky-fare-sub">@(seats < soGheCanDat ? "Hết ghế" : $"Còn {seats}")</small>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (isRoundTrip)
+            {
+                <h5 class="fw-bold mt-4 mb-2 text-primary">2. Lượt về (@ViewBag.MaSanBayDen → @ViewBag.MaSanBayDi • @Convert.ToDateTime((string)ViewBag.NgayVe).ToString("dd/MM/yyyy"))</h5>
+
+                <div class="row g-2 text-center fw-bold small mb-2 px-2 d-none d-md-flex">
+                    <div class="col-md-4 text-start text-muted">CHUYẾN BAY &amp; GIỜ</div>
+                    <div class="col-md-2"><span class="badge w-100 py-2 bg-warning text-dark">HẠNG NHẤT (FIR)</span></div>
+                    <div class="col-md-3"><span class="badge w-100 py-2 bg-danger">THƯƠNG GIA (BUS)</span></div>
+                    <div class="col-md-3"><span class="badge w-100 py-2 bg-success">PHỔ THÔNG (ECO)</span></div>
+                </div>
+
+                @if (lichBayVe.Count == 0 && quaCanhVe.Count == 0)
+                {
+                    <div class="alert alert-warning rounded-4">Không tìm thấy chuyến bay lượt về vào ngày này. Hãy chọn ngày về khác hoặc chọn "Tất cả hãng".</div>
+                    @if (ViewBag.NearbyReturn is List<string> nearDays && nearDays.Count > 0)
+                    {
+                        <div class="d-flex gap-2 flex-wrap mb-3" aria-label="Ngày bay lân cận">
+                            @foreach (var day in nearDays)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="selectNearbyDate('ngayVeInput', '@day')">@day</button>
+                            }
+                        </div>
+                    }
+                }
+
+                @foreach (var item in lichBayVe)
+                {
+                    string maCB = item["MaChuyenBay"].ToString()!;
+                    decimal pEco = Convert.ToDecimal(item["GiaECO"]);
+                    decimal pBus = Convert.ToDecimal(item["GiaBUS"]);
+                    decimal pFir = Convert.ToDecimal(item["GiaFIR"]);
+                    int gEco = Convert.ToInt32(item["GheECO"]);
+                    int gBus = Convert.ToInt32(item["GheBUS"]);
+
+                    <div class="card border-0 shadow-sm rounded-4 mb-3 overflow-hidden">
+                        <div class="row g-2 p-2 align-items-center">
+                            <div class="col-md-4">
+                                <div class="p-2 rounded-3 h-100 sky-leg-card-ret">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="badge bg-primary">@maCB</span>
+                                        <small class="fw-semibold text-muted">@item["TenHangHangKhong"]</small>
+                                    </div>
+                                    <div class="fs-5 fw-bold text-dark">
+                                        @Convert.ToDateTime(item["NgayGioBay"]).ToString("HH:mm") <span class="text-muted fs-6">→</span> @Convert.ToDateTime(item["NgayGioDenDK"]).ToString("HH:mm")
+                                    </div>
+                                    <div class="small text-muted">@item["ThoiGianBay"] phút • @(Convert.ToInt32(item["LaChuyenQuaCanh"]) == 1 ? item["ThongTinQuaCanh"] : "Bay thẳng")</div>
+                                    <div class="small text-success fw-semibold mt-1">Tổng trống: @(gEco + gBus) ghế</div>
+                                </div>
+                            </div>
+
+                            <div class="col-4 col-md-2">
+                                <div class="fare-cell tier-fir @(gBus < soGheCanDat ? "soldout" : "")" data-dir="VE"
+                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','FIR',{JsAmount(pFir)},{JsAmount(Convert.ToDecimal(item["AdultTax"]))},{JsAmount(Convert.ToDecimal(item["ChildFIR"]))},{JsAmount(Convert.ToDecimal(item["Infant"]))},{JsAmount(Convert.ToDecimal(item["ChildTax"]))},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                    @if (gBus >= soGheCanDat)
+                                    {
+                                        <div class="fw-bold text-dark">@((pFir / 1000m).ToString("N0"))k</div>
+                                        <small class="text-muted sky-fare-sub">FIR • 40kg</small>
+                                    }
+                                    else { <small>Hết chỗ</small> }
+                                </div>
+                            </div>
+
+                            <div class="col-4 col-md-3">
+                                <div class="fare-cell tier-bus @(gBus < soGheCanDat ? "soldout" : "")" data-dir="VE"
+                                     onclick="@(gBus >= soGheCanDat ? $"pickFare('VE','{maCB}','','BUS',{JsAmount(pBus)},{JsAmount(Convert.ToDecimal(item["AdultTax"]))},{JsAmount(Convert.ToDecimal(item["ChildBUS"]))},{JsAmount(Convert.ToDecimal(item["Infant"]))},{JsAmount(Convert.ToDecimal(item["ChildTax"]))},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                    @if (gBus >= soGheCanDat)
+                                    {
+                                        <div class="fw-bold text-danger">@pBus.ToString("N0")đ</div>
+                                        <small class="text-muted sky-fare-sub">BUS • Còn @gBus</small>
+                                    }
+                                    else { <small>Hết chỗ BUS</small> }
+                                </div>
+                            </div>
+
+                            <div class="col-4 col-md-3">
+                                <div class="fare-cell tier-eco @(gEco < soGheCanDat ? "soldout" : "")" data-dir="VE"
+                                     onclick="@(gEco >= soGheCanDat ? $"pickFare('VE','{maCB}','','ECO',{JsAmount(pEco)},{JsAmount(Convert.ToDecimal(item["AdultTax"]))},{JsAmount(Convert.ToDecimal(item["ChildECO"]))},{JsAmount(Convert.ToDecimal(item["Infant"]))},{JsAmount(Convert.ToDecimal(item["ChildTax"]))},'{item["MaSanBayDi"]}','{item["MaSanBayDen"]}','{Convert.ToDateTime(item["NgayGioBay"]):dd/MM HH:mm}',this)" : "")">
+                                    @if (gEco >= soGheCanDat)
+                                    {
+                                        <div class="fw-bold text-success">@pEco.ToString("N0")đ</div>
+                                        <small class="text-muted sky-fare-sub">ECO • Còn @gEco</small>
+                                    }
+                                    else { <small>Hết chỗ ECO</small> }
+                                </div>
+                            </div>
+                        </div>
+                        <div class="px-3 pb-2 small text-muted bg-light border-top d-none perk-drawer" id="perk_VE_@maCB"></div>
+                    </div>
+                }
+
+                @foreach (var tc in quaCanhVe)
+                {
+                    string c1 = tc["Chuyen1_Ma"].ToString()!;
+                    string c2 = tc["Chuyen2_Ma"].ToString()!;
+                    <div class="card border-primary shadow-sm rounded-4 mb-3 p-3 bg-white">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-6">
+                                <span class="badge bg-primary">Nối chuyến tại @tc["Hub_ThanhPho"] (chờ @tc["ThoiGianNoiChuyenPhut"]p)</span>
+                                <div class="fw-bold mt-1">@c1 + @c2 • @Convert.ToDateTime(tc["Chuyen1_GioDi"]).ToString("HH:mm") → @Convert.ToDateTime(tc["Chuyen2_GioDen"]).ToString("HH:mm")</div>
+                            </div>
+                            @foreach (var tier in new[] { "FIR", "BUS", "ECO" })
+                            {
+                                decimal fare = Convert.ToDecimal(tc["Gia" + tier]);
+                                int seats = Convert.ToInt32(tc[tier == "ECO" ? "GheECO" : "GheBUS"]);
+                                string click = seats >= soGheCanDat
+                                    ? $"pickFare('VE','{c1}','{c2}','{tier}',{JsAmount(fare)},{JsAmount(Convert.ToDecimal(tc["AdultTax"]))},{JsAmount(Convert.ToDecimal(tc["Child" + tier]))},{JsAmount(Convert.ToDecimal(tc["Infant"]))},{JsAmount(Convert.ToDecimal(tc["ChildTax"]))},'{tc["MaSanBayDi"]}','{tc["MaSanBayDen"]}','{Convert.ToDateTime(tc["Chuyen1_GioDi"]):dd/MM HH:mm}',this)"
+                                    : "";
+                                <div class="col-4 col-md-2">
+                                    <div class="fare-cell tier-@tier.ToLowerInvariant() @(seats < soGheCanDat ? "soldout" : "")" data-dir="VE" onclick="@click">
+                                        <strong class="d-block small">@tier · @fare.ToString("N0")đ</strong>
+                                        <small class="sky-fare-sub">@(seats < soGheCanDat ? "Hết ghế" : $"Còn {seats}")</small>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-lg rounded-4 overflow-hidden sticky-top sky-sidebar-sticky">
+                <div class="bg-danger text-white p-3 fw-bold">
+                    <i class="bi bi-ticket-detailed-fill me-2"></i>THÔNG TIN ĐẶT CHỖ
+                </div>
+                <div class="card-body bg-white p-3 small">
+                    <div class="p-2 rounded bg-info-subtle mb-2" id="boxOutSummary">
+                        <div class="fw-bold">Chuyến đi</div>
+                        <div class="text-muted">Vui lòng chọn hạng vé từ danh sách...</div>
+                    </div>
+                    @if (isRoundTrip)
+                    {
+                        <div class="p-2 rounded bg-primary-subtle mb-2" id="boxRetSummary">
+                            <div class="fw-bold">Chuyến về</div>
+                            <div class="text-muted">Vui lòng chọn hạng vé lượt về...</div>
+                        </div>
+                    }
+                    <hr />
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>Giá vé (@nguoiLon NL, @treEm TE, @emBe EB):</span>
+                        <strong id="sideFare">0 VNĐ</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>Thuế, phí sân bay:</span>
+                        <strong id="sideTax">0 VNĐ</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Dịch vụ (Ghế, Hành lý, Suất ăn):</span>
+                        <strong>0 VNĐ</strong>
+                    </div>
+                </div>
+                <div class="bg-danger text-white p-3 d-flex justify-content-between align-items-center">
+                    <span class="fw-bold">Tổng tiền</span>
+                    <span class="fs-5 fw-bold" id="sideTotal">0 VNĐ</span>
+                </div>
+                <div class="p-3 bg-light d-grid gap-1">
+                    <button type="button" class="btn btn-warning btn-lg fw-bold rounded-pill shadow-sm" id="btnNextPassengers" disabled onclick="goToPassengers()">
+                        Đi tiếp (Nhập hành khách) →
+                    </button>
+                    <div id="btnNextHint" class="sky-disabled-hint justify-content-center text-center fw-semibold">
+                        <i class="bi bi-info-circle-fill"></i>
+                        <span>@(isRoundTrip ? "Hãy chọn chuyến chiều đi và chiều về" : "Hãy chọn hạng vé chuyến chiều đi")</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

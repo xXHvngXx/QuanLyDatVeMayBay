@@ -110,15 +110,10 @@ namespace QL_DatVeMayBay.Services
 
     public static class FlightPricingHelper
     {
-        public const decimal DomesticAdultTax = 220000m;
-        public const decimal InternationalAdultTax = 550000m;
-        public const decimal EcoRescheduleFee = 350000m;
         public const decimal DomesticMinBaseFare = 390000m;
         public const decimal InternationalMinBaseFare = 1200000m;
         public const decimal MaxBaseFare = 25000000m;
 
-        public static decimal AdultTax(bool isIntl) => isIntl ? InternationalAdultTax : DomesticAdultTax;
-        public static decimal ChildTax(bool isIntl) => Math.Round(AdultTax(isIntl) * 0.50m / 1000m, 0) * 1000m;
         public static decimal ChildFare(decimal classFare) => Math.Round(classFare * 0.90m, MidpointRounding.AwayFromZero);
         public static decimal InfantFare(decimal baseFare) => Math.Round(baseFare * 0.10m, MidpointRounding.AwayFromZero);
     }

@@ -1,0 +1,107 @@
+@{
+    var flipDests = new[]
+    {
+        ("HAN", "Hà Nội", "790.000đ", "2g 10p", "Thu (Thg 9–11)"),
+        ("DAD", "Đà Nẵng", "690.000đ", "1g 20p", "Hè (Thg 4–8)"),
+        ("PQC", "Phú Quốc", "650.000đ", "1g 05p", "Khô (Thg 11–4)"),
+        ("DLI", "Đà Lạt", "620.000đ", "55 phút", "Quanh năm"),
+        ("CXR", "Nha Trang", "760.000đ", "1g 05p", "Nắng (Thg 3–9)"),
+        ("VCS", "Côn Đảo", "1.650.000đ", "55 phút", "Biển êm (Thg 3–9)")
+    };
+}
+<div class="container">
+    <section class="my-5 reveal-on-scroll">
+        <div class="row g-4 align-items-stretch">
+            <div class="col-lg-5">
+                <div class="card card-modern h-100 p-4 border-0 shadow-sm text-white sky-map-panel">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div>
+                            <span class="badge bg-warning text-dark fw-bold">MẠNG BAY NỘI ĐỊA</span>
+                            <h5 class="fw-bold mt-1 mb-0">Bản đồ Đường bay SkyVN Air</h5>
+                        </div>
+                        <small class="opacity-75">Bấm điểm để chọn</small>
+                    </div>
+                    <div id="mapHoverTooltip" class="small text-warning fw-semibold mb-2">Di chuột vào sân bay để xem giá từ rẻ nhất</div>
+                    <div class="text-center flex-grow-1 d-flex align-items-center justify-content-center">
+                        <svg viewBox="0 0 260 410" class="sky-vn-svg" aria-label="Bản đồ đường bay nội địa Việt Nam">
+                            <path d="M92,25 C120,20 155,40 162,72 C152,95 142,115 152,145 C165,175 188,200 194,242 C198,275 186,310 158,338 C138,358 118,378 108,392 C98,375 102,350 112,332 C126,310 142,292 146,262 C150,228 134,196 122,165 C108,132 82,102 74,66 C70,48 78,30 92,25 Z"
+                                  fill="rgba(255,255,255,0.08)" stroke="rgba(250,204,21,0.45)" stroke-width="2" />
+                            <path class="sky-vn-map-arc" d="M126,70 Q188,195 148,318" />
+                            <path class="sky-vn-map-arc" d="M126,70 Q176,125 162,188" />
+                            <path class="sky-vn-map-arc" d="M162,188 Q186,252 148,318" />
+                            <path class="sky-vn-map-arc" d="M148,318 Q112,340 94,352" />
+                            <path class="sky-vn-map-arc" d="M148,318 Q174,296 178,272" />
+                            <g class="sky-airport-pin" onclick="pickMapDest('HAN')" onmouseenter="showMapTip('Hà Nội (HAN) — Giá từ 790k')">
+                                <circle cx="126" cy="70" r="5.5" fill="#ef4444" stroke="#fff" stroke-width="2" />
+                                <text x="136" y="74" fill="#fff" font-size="11" font-weight="700">HAN</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('HPH')" onmouseenter="showMapTip('Hải Phòng (HPH) — Giá từ 1.050k')">
+                                <circle cx="148" cy="80" r="4.5" fill="#facc15" stroke="#fff" stroke-width="1.5" />
+                                <text x="156" y="84" fill="#fde68a" font-size="9.5">HPH</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('DAD')" onmouseenter="showMapTip('Đà Nẵng (DAD) — Giá từ 690k')">
+                                <circle cx="162" cy="188" r="5.5" fill="#ef4444" stroke="#fff" stroke-width="2" />
+                                <text x="172" y="192" fill="#fff" font-size="11" font-weight="700">DAD</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('CXR')" onmouseenter="showMapTip('Nha Trang (CXR) — Giá từ 760k')">
+                                <circle cx="182" cy="264" r="4.5" fill="#facc15" stroke="#fff" stroke-width="1.5" />
+                                <text x="190" y="268" fill="#fde68a" font-size="9.5">CXR</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('DLI')" onmouseenter="showMapTip('Đà Lạt (DLI) — Giá từ 620k')">
+                                <circle cx="164" cy="282" r="4.5" fill="#facc15" stroke="#fff" stroke-width="1.5" />
+                                <text x="128" y="286" fill="#fde68a" font-size="9.5">DLI</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('SGN')" onmouseenter="showMapTip('TP. Hồ Chí Minh (SGN) — Trung tâm kết nối')">
+                                <circle cx="148" cy="318" r="6" fill="#ef4444" stroke="#fff" stroke-width="2" />
+                                <text x="158" y="322" fill="#fff" font-size="11" font-weight="700">SGN</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('PQC')" onmouseenter="showMapTip('Phú Quốc (PQC) — Giá từ 650k')">
+                                <circle cx="94" cy="352" r="5" fill="#facc15" stroke="#fff" stroke-width="1.5" />
+                                <text x="58" y="356" fill="#fde68a" font-size="10" font-weight="700">PQC</text>
+                            </g>
+                            <g class="sky-airport-pin" onclick="pickMapDest('VCS')" onmouseenter="showMapTip('Côn Đảo (VCS) — Giá từ 1.650k')">
+                                <circle cx="164" cy="366" r="4.5" fill="#facc15" stroke="#fff" stroke-width="1.5" />
+                                <text x="172" y="370" fill="#fde68a" font-size="9.5">VCS</text>
+                            </g>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-7">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-compass-fill text-danger me-2"></i>Điểm đến Nổi bật (Di chuột để lật thẻ)</h5>
+                    <a href="/UuDai" class="small text-danger fw-semibold text-decoration-none">Xem tất cả ưu đãi →</a>
+                </div>
+                <div class="row g-3">
+                    @foreach (var d in flipDests)
+                    {
+                        <div class="col-md-4 col-6">
+                            <div class="sky-flip-card" tabindex="0">
+                                <div class="sky-flip-inner">
+                                    <div class="sky-flip-front">
+                                        <img src="/images/destinations/@(d.Item1).jpg" alt="@d.Item2" loading="lazy" />
+                                        <div class="sky-flip-overlay">
+                                            <span class="badge bg-danger align-self-start mb-1">@d.Item1</span>
+                                            <div class="fw-bold fs-6">@d.Item2</div>
+                                            <div class="small text-warning fw-bold">Từ @d.Item3</div>
+                                        </div>
+                                    </div>
+                                    <div class="sky-flip-back">
+                                        <div>
+                                            <div class="badge bg-warning text-dark mb-1">@d.Item1 • @d.Item2</div>
+                                            <div class="small mt-2"><i class="bi bi-clock me-1"></i>Bay: <strong>@d.Item4</strong></div>
+                                            <div class="small"><i class="bi bi-sun me-1"></i>Mùa đẹp: <strong>@d.Item5</strong></div>
+                                            <div class="small"><i class="bi bi-tag me-1"></i>Giá từ: <strong class="text-warning">@d.Item3</strong></div>
+                                        </div>
+                                        <button type="button" class="btn btn-warning btn-sm rounded-pill fw-bold w-100" onclick="pickMapDest('@d.Item1')">Đặt ngay →</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </section>
+</div>

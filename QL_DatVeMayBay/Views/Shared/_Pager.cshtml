@@ -1,0 +1,84 @@
+@using Microsoft.AspNetCore.Http
+@{
+    int current = ViewBag.Page ?? 1;
+    int total = Math.Max(1, (int)(ViewBag.TotalPages ?? 1));
+    int size = ViewBag.PageSize ?? 20;
+    int totalRows = ViewBag.TotalRows ?? 0;
+
+    string PageUrl(int page, int pageSize)
+    {
+        var parameters = Context.Request.Query
+            .Where(pair => !new[] { "page", "pageSize", "trang" }.Contains(pair.Key, StringComparer.OrdinalIgnoreCase))
+            .SelectMany(pair => pair.Value.Select(value => new KeyValuePair<string, string?>(pair.Key, value)))
+            .ToList();
+        parameters.Add(new("page", page.ToString()));
+        parameters.Add(new("pageSize", pageSize.ToString()));
+        return Context.Request.PathBase + Context.Request.Path + QueryString.Create(parameters);
+    }
+
+    int windowStart = Math.Max(1, current - 2);
+    int windowEnd = Math.Min(total, current + 2);
+}
+<nav aria-label="Phân trang" class="sky-pager d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 px-1">
+    <div class="small text-muted">
+        Trang <strong class="text-body">@current</strong> / <strong class="text-body">@total</strong>
+        <span class="mx-1">•</span>
+        Tổng <strong class="text-body">@totalRows.ToString("N0")</strong> mục
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <div class="d-inline-flex align-items-center gap-1 small text-muted">
+            <span>Hiển thị:</span>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Số dòng mỗi trang">
+                @foreach (int option in new[] { 10, 20, 50 })
+                {
+                    <a href="@PageUrl(1, option)"
+                       class="btn @(option == size ? "btn-danger fw-semibold" : "btn-outline-secondary")"
+                       aria-current="@(option == size ? "true" : null)">@option</a>
+                }
+            </div>
+        </div>
+
+        @if (total > 1)
+        {
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item @(current <= 1 ? "disabled" : "")">
+                    <a class="page-link" href="@(current > 1 ? PageUrl(current - 1, size) : "#")" aria-label="Trang trước">
+                        <i class="bi bi-chevron-left"></i>
+                    </a>
+                </li>
+
+                @if (windowStart > 1)
+                {
+                    <li class="page-item"><a class="page-link" href="@PageUrl(1, size)">1</a></li>
+                    if (windowStart > 2)
+                    {
+                        <li class="page-item disabled"><span class="page-link">…</span></li>
+                    }
+                }
+
+                @for (int p = windowStart; p <= windowEnd; p++)
+                {
+                    <li class="page-item @(p == current ? "active" : "")">
+                        <a class="page-link" href="@PageUrl(p, size)" aria-current="@(p == current ? "page" : null)">@p</a>
+                    </li>
+                }
+
+                @if (windowEnd < total)
+                {
+                    if (windowEnd < total - 1)
+                    {
+                        <li class="page-item disabled"><span class="page-link">…</span></li>
+                    }
+                    <li class="page-item"><a class="page-link" href="@PageUrl(total, size)">@total</a></li>
+                }
+
+                <li class="page-item @(current >= total ? "disabled" : "")">
+                    <a class="page-link" href="@(current < total ? PageUrl(current + 1, size) : "#")" aria-label="Trang sau">
+                        <i class="bi bi-chevron-right"></i>
+                    </a>
+                </li>
+            </ul>
+        }
+    </div>
+</nav>

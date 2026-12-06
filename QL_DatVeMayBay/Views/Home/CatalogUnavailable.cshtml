@@ -1,0 +1,20 @@
+@model string
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@using Microsoft.Extensions.Hosting
+@{
+    ViewData["Title"] = "Tra cứu chuyến bay";
+}
+
+<div class="container py-5">
+    <div class="card card-modern mx-auto p-4 p-md-5 text-center" style="max-width: 38rem;" id="flightCatalogUnavailable">
+        <h1 class="h4 fw-bold">Tạm thời chưa tải được dữ liệu chuyến bay</h1>
+        <p class="text-muted mb-3">Vui lòng thử lại sau để xem lịch và giá vé.</p>
+        @if (HostEnvironment.IsDevelopment())
+        {
+            <p class="small text-muted mb-3">@Model</p>
+        }
+        <div>
+            <a asp-action="Index" class="btn btn-vj-red rounded-pill px-4">Thử lại</a>
+        </div>
+    </div>
+</div>

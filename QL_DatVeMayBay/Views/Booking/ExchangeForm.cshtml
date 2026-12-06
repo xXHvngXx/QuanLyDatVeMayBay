@@ -7,8 +7,8 @@
     decimal giaCu = Convert.ToDecimal(r["GiaVeCu"]);
     decimal giaMoi = Convert.ToDecimal(r["GiaVeMoi"]);
     decimal chenhLech = Convert.ToDecimal(r!["PhiChenhLech"]);
-    decimal phiDichVuCoDinh = Convert.ToDecimal(r["TongThuThem"]);
-    decimal tongThuThem = chenhLech + phiDichVuCoDinh;
+    decimal phiDichVuCoDinh = Convert.ToDecimal(r["PhiDoi"]);
+    decimal tongThuThem = ViewBag.ExchangeTotal;
     bool completed = r["TrangThaiYeuCau"].ToString() == "Đã hoàn tất";
     string pnr = r["MaDatCho"].ToString()!;
     DateTime ngayXL = r["NgayXuLy"] != DBNull.Value ? Convert.ToDateTime(r["NgayXuLy"]) : Convert.ToDateTime(r["NgayYeuCau"]);
@@ -16,16 +16,18 @@
 
 <div class="container my-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print" style="max-width:920px;margin:0 auto;">
-        <a asp-action="ExchangeForm" asp-route-maYeuCau="@maYC" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
-        <a asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+        <a asp-controller="Document" asp-action="ExchangeForm" asp-route-maYeuCau="@maYC" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
+        <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
             <i class="bi bi-arrow-left me-1"></i>Quay lại hồ sơ PNR
         </a>
         @if (User.IsCustomer() && r["TrangThaiYeuCau"].ToString() == "Chờ thanh toán thêm" && r["MaGiaoDichThuThem"] != DBNull.Value)
         {
-            <a asp-action="Payment" asp-route-maDatCho="@pnr" asp-route-maGD="@r["MaGiaoDichThuThem"]"
-               class="btn btn-primary btn-sm">Thanh toán phụ phí đổi vé</a>
+            <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" asp-route-maGD="@r["MaGiaoDichThuThem"]"
+               class="btn btn-danger btn-sm rounded-pill px-3 fw-bold shadow-sm">
+                <i class="bi bi-qr-code-scan me-1"></i>Quét mã QR thanh toán phí đổi vé (@tongThuThem.ToString("N0")đ) →
+            </a>
         }
-        <a asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
+        <a asp-controller="Document" asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
             <i class="bi bi-file-earmark-text me-1"></i>Xem &amp; In Lịch trình bay mới
         </a>
     </div>

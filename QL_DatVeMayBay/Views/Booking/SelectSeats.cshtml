@@ -1,4 +1,4 @@
-﻿@{
+@{
     ViewData["Title"] = "Chọn Ghế & Nhập Hành Khách";
     var legs = ViewBag.Legs as List<Dictionary<string, object>> ?? new();
     var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
@@ -8,8 +8,8 @@
     int soGheCanChon = ViewBag.SoGheCanChon ?? 1;
     int tongHK = ViewBag.TongHanhKhach ?? 1;
     bool isIntl = ViewBag.IsInternational == true;
-    decimal taxPerPax = ViewBag.TaxPerSeatedPax ?? 220000m;
-    decimal taxPerChild = ViewBag.TaxPerChildPax ?? 110000m;
+    decimal taxPerPax = ViewBag.TaxPerSeatedPax;
+    decimal taxPerChild = ViewBag.TaxPerChildPax;
 
     var paxTypes = new List<string>();
     for (int i = 0; i < nguoiLon; i++) paxTypes.Add("Người lớn");
@@ -279,7 +279,7 @@
     </form>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+@section Scripts {
 <script>
     const legGroups = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(legs.Select(l => l["MaChuyenBay"].ToString()).Distinct()));
     const nlCount = @nguoiLon;
@@ -410,3 +410,4 @@
         recalcSummary();
     });
 </script>
+}

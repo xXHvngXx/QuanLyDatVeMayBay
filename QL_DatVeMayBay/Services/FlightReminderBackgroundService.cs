@@ -86,9 +86,9 @@ namespace QL_DatVeMayBay.Services
                 if (d.LoaiNhac == "24H")
                 {
                     await notif.GuiAsync("KH", d.MaKH, "NHAC_CHUYEN_BAY_24H",
-                        $"Đã mở Check-in online cho chuyến {d.MaCB}!",
-                        $"Chuyến bay {d.MaCB} khởi hành lúc {d.GioBay:HH:mm dd/MM/yyyy} (Nhà ga {d.NhaGa}). Quý khách có thể làm thủ tục Check-in trực tuyến và chọn thẻ lên tàu ngay bây giờ.",
-                        $"/CheckIn?maDatCho={d.MaDatCho}", d.MaVe, "Thông tin", guiEmail: true);
+                        $"Nhắc lịch bay: Chuyến {d.MaCB} khởi hành sau 24 giờ",
+                        $"Chuyến bay {d.MaCB} khởi hành lúc {d.GioBay:HH:mm dd/MM/yyyy} (Nhà ga {d.NhaGa}). Quý khách vui lòng chuẩn bị bản gốc CCCD/Hộ chiếu và có mặt tại quầy thủ tục sân bay trước giờ bay 90 phút.",
+                        $"/Booking/MyBookings", d.MaVe, "Thông tin", guiEmail: true);
                 }
                 else
                 {

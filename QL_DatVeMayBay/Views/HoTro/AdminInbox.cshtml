@@ -11,19 +11,32 @@
     var custBookings = ViewBag.CustomerBookings as DataTable;
     var stats = ViewBag.SupportStats as DataTable;
     string filter = ViewBag.Filter ?? "ALL";
+
+    ViewData["HeaderTitle"] = "Hộp thư Hỗ trợ Khách hàng (CSKH Realtime)";
+    ViewData["HeaderIcon"] = "bi-chat-square-heart-fill";
+    ViewData["HeaderSubtitle"] = "Trả lời tin nhắn khách hàng theo thời gian thực, dùng câu trả lời mẫu và tiếp quản phòng hỗ trợ.";
+    ViewData["HeaderActions"] = new (string, string, string, string?)[]
+    {
+        ("Tất cả", "/Admin/HoTro?filter=ALL", filter == "ALL" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Của tôi", "/Admin/HoTro?filter=MINE", filter == "MINE" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Chưa phân công", "/Admin/HoTro?filter=UNASSIGNED", filter == "UNASSIGNED" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Chờ khách", "/Admin/HoTro?filter=WAITING", filter == "WAITING" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Đã giải quyết", "/Admin/HoTro?filter=RESOLVED", filter == "RESOLVED" ? "btn-danger fw-semibold" : "btn-outline-secondary", null)
+    };
 }
-<div class="container-fluid my-3 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="fw-bold mb-0"><i class="bi bi-chat-square-heart-fill text-danger me-2"></i>Hộp thư Hỗ trợ Khách hàng (CSKH Realtime)</h4>
-        <div class="d-flex gap-1 small">
-            <a href="/Admin/HoTro?filter=ALL" class="btn btn-sm @(filter=="ALL"?"btn-danger":"btn-outline-secondary")">Tất cả</a>
-            <a href="/Admin/HoTro?filter=MINE" class="btn btn-sm @(filter=="MINE"?"btn-danger":"btn-outline-secondary")">Của tôi</a>
-            <a href="/Admin/HoTro?filter=UNASSIGNED" class="btn btn-sm @(filter=="UNASSIGNED"?"btn-danger":"btn-outline-secondary")">Chưa phân công</a>
-            <a href="/Admin/HoTro?filter=WAITING" class="btn btn-sm @(filter=="WAITING"?"btn-danger":"btn-outline-secondary")">Chờ khách</a>
-            <a href="/Admin/HoTro?filter=RESOLVED" class="btn btn-sm @(filter=="RESOLVED"?"btn-danger":"btn-outline-secondary")">Đã giải quyết</a>
-            <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-sm btn-outline-dark ms-2">← Dashboard</a>
-        </div>
-    </div>
+<partial name="_PageHeader" />
+
+<form method="get" action="/Admin/HoTro" class="d-flex justify-content-end align-items-center gap-2 mb-2 small">
+    <input type="hidden" name="filter" value="@filter" />
+    @if (active != null) { <input type="hidden" name="maPhong" value="@active.MaPhong" /> }
+    <label for="ht_sort" class="fw-semibold text-muted mb-0">Sắp xếp:</label>
+    <select id="ht_sort" name="sort" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        @{ string curSort = (ViewBag.Sort as string) ?? "default"; }
+        <option value="default" selected="@(curSort == "default")">Mặc định (Chờ xử lý trước)</option>
+        <option value="newest" selected="@(curSort == "newest")">Mới nhất</option>
+        <option value="oldest" selected="@(curSort == "oldest")">Cũ nhất</option>
+    </select>
+</form>
 
 
     <div class="row g-3">
@@ -38,7 +51,7 @@
                     @foreach (var r in rooms)
                     {
                         bool isSelected = active != null && active.MaPhong == r.MaPhong;
-                        <a href="/Admin/HoTro?maPhong=@r.MaPhong&filter=@filter"
+                        <a href="/Admin/HoTro?maPhong=@r.MaPhong&filter=@filter&sort=@((ViewBag.Sort as string) ?? "default")"
                            class="list-group-item list-group-item-action @(isSelected ? "active bg-danger border-danger" : "")">
                             <div class="d-flex justify-content-between align-items-center">
                                 <strong class="text-truncate">@r.TenKH</strong>
@@ -154,7 +167,7 @@
                     @if (!string.IsNullOrEmpty(active.MaDatChoLienQuan))
                     {
                         <div class="mt-2">
-                            PNR đang hỏi: <a asp-controller="Booking" asp-action="Lookup" asp-route-maDatCho="@active.MaDatChoLienQuan" class="fw-bold text-danger">@active.MaDatChoLienQuan</a>
+                            PNR đang hỏi: <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@active.MaDatChoLienQuan" class="fw-bold text-danger">@active.MaDatChoLienQuan</a>
                         </div>
                     }
                     <hr class="my-2" />
@@ -164,7 +177,7 @@
                         foreach (DataRow b in custBookings.Rows)
                         {
                             <div class="d-flex justify-content-between py-1 border-bottom">
-                                <a asp-controller="Booking" asp-action="Lookup" asp-route-maDatCho="@b["MaDatCho"]" class="fw-semibold text-decoration-none">@b["MaDatCho"]</a>
+                                <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@b["MaDatCho"]" class="fw-semibold text-decoration-none">@b["MaDatCho"]</a>
                                 <span class="text-muted">@b["TrangThaiDonHang"]</span>
                             </div>
                         }
@@ -204,7 +217,6 @@
             </div>
         </div>
     </div>
-</div>
 
 @if (active != null)
 {

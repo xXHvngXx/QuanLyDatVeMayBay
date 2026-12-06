@@ -1,4 +1,4 @@
-﻿@using System.Data
+@using System.Data
 @using QL_DatVeMayBay.Services
 @{
     ViewData["Title"] = "Hóa đơn Giá trị Gia tăng Điện tử";
@@ -21,11 +21,11 @@
     <!-- Thanh thao tác (ẩn khi in / xuất PDF) -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print" style="max-width:920px;margin:0 auto;">
         <div class="d-flex gap-2">
-            <a asp-action="Invoice" asp-route-maDatCho="@pnr" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
-        <a asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+            <a asp-controller="Document" asp-action="Invoice" asp-route-maDatCho="@pnr" asp-route-pdf="true" class="btn btn-sm btn-outline-primary">Tải PDF</a>
+        <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
                 <i class="bi bi-arrow-left me-1"></i>Quay lại hồ sơ PNR
             </a>
-            <a asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+            <a asp-controller="Document" asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3">
                 <i class="bi bi-file-earmark-text me-1"></i>Xác nhận đặt chỗ
             </a>
         </div>
@@ -45,7 +45,7 @@
     @if (within72h)
     {
         <div class="collapse mb-3 no-print" id="vatEditBox" style="max-width:920px;margin:0 auto;">
-            <form method="post" asp-action="RequestVatInvoice" class="card card-body border-success shadow-sm">
+            <form method="post" asp-controller="Document" asp-action="RequestVatInvoice" class="card card-body border-success shadow-sm">
                 <input type="hidden" name="maDatCho" value="@pnr" />
                 <div class="row g-2 align-items-end">
                     <div class="col-md-3">

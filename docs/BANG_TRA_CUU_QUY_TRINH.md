@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # BẢNG TRA CỨU TỔNG HỢP 10 QUY TRÌNH NGHIỆP VỤ — SKYVN AIR V3
 
 > **Mục tiêu nghiệm thu hội đồng:** Mọi quy trình có nhân viên tham gia đều trả lời đầy đủ **5 câu hỏi cốt lõi**:

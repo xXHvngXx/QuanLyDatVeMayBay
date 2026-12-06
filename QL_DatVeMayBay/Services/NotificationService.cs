@@ -51,23 +51,16 @@ namespace QL_DatVeMayBay.Services
     public class NotificationService : INotificationService
     {
         private readonly string _connStr;
-        private readonly string _publicBaseUrl;
-        private readonly IHttpContextAccessor _http;
         private readonly IHubContext<NotificationHub> _hubContext;
-        private readonly IEmailQueueService _emailQueue;
         private readonly ILogger<NotificationService> _logger;
 
         public NotificationService(
             IConfiguration config,
             IHubContext<NotificationHub> hubContext,
-            IEmailQueueService emailQueue,
-            ILogger<NotificationService> logger, IHttpContextAccessor http)
+            ILogger<NotificationService> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
-            _publicBaseUrl = config["App:PublicBaseUrl"]?.TrimEnd('/') ?? "";
-            _http = http;
             _hubContext = hubContext;
-            _emailQueue = emailQueue;
             _logger = logger;
         }
 
@@ -124,47 +117,7 @@ namespace QL_DatVeMayBay.Services
                     unreadCount
                 });
 
-                if (guiEmail)
-                {
-                    string? targetEmail = emailOverride;
-                    if (string.IsNullOrWhiteSpace(targetEmail))
-                    {
-                        string qEmail = loaiNguoiNhan == "KH"
-                            ? "SELECT Email FROM dbo.KhachHang WHERE MaKH = @Id"
-                            : "SELECT Email FROM dbo.NhanVien WHERE MaNV = @Id";
-                        using var cmdE = new SqlCommand(qEmail, conn);
-                        cmdE.Parameters.AddWithValue("@Id", maNguoiNhan);
-                        targetEmail = (await cmdE.ExecuteScalarAsync())?.ToString();
-                    }
 
-                    if (!string.IsNullOrWhiteSpace(targetEmail))
-                    {
-                        var request = _http.HttpContext?.Request;
-                        string baseUrl = _publicBaseUrl.Length != 0 ? _publicBaseUrl :
-                            request == null ? "" : $"{request.Scheme}://{request.Host}";
-                        string linkHtml = string.IsNullOrWhiteSpace(duongDan) ? "" :
-                            $"<p><a href='{System.Net.WebUtility.HtmlEncode(baseUrl + duongDan)}'>Mở hồ sơ SkyVN Air</a></p>";
-                        if (loaiThongBao == "THANH_TOAN_THANH_CONG" && !string.IsNullOrWhiteSpace(maThamChieu))
-                        {
-                            string pnr = Uri.EscapeDataString(maThamChieu);
-                            string root = System.Net.WebUtility.HtmlEncode(baseUrl);
-                            linkHtml += $"<p><a href='{root}/Booking/ExportETicketPdf?maDatCho={pnr}'>Tải vé điện tử</a> · " +
-                                $"<a href='{root}/Booking/Invoice?maDatCho={pnr}&amp;pdf=true'>Tải hóa đơn PDF</a></p>";
-                        }
-                        string html = $@"
-                            <div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden'>
-                                <div style='background:#d71920;color:#fff;padding:16px 20px'><h2 style='margin:0'>SkyVN Air — Thông báo</h2></div>
-                                <div style='padding:20px'>
-                                    <h3 style='margin-top:0;color:#111827'>{System.Net.WebUtility.HtmlEncode(tieuDe)}</h3>
-                                    <p style='color:#374151;line-height:1.6'>{System.Net.WebUtility.HtmlEncode(noiDung)}</p>
-                                    {linkHtml}
-                                    <hr style='border:none;border-top:1px solid #e5e7eb;margin:20px 0'/>
-                                    <small style='color:#6b7280'>Email được gửi tự động từ hệ thống SkyVN Air (1900 1008).</small>
-                                </div>
-                            </div>";
-                        await _emailQueue.EnqueueAsync(targetEmail, $"[SkyVN Air] {tieuDe}", html);
-                    }
-                }
             }
             catch (Exception ex)
             {

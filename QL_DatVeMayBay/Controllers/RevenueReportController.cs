@@ -46,6 +46,9 @@ public sealed class RevenueReportController : Controller
 
         maHang = string.IsNullOrWhiteSpace(maHang) ? null : maHang.Trim();
         maTuyen = string.IsNullOrWhiteSpace(maTuyen) ? null : maTuyen.Trim();
+        if (tai == "hoadon")
+            return File(ExportInvoices(from, through.AddDays(1), maHang, maTuyen),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"HoaDon_{from:yyyyMMdd}_{through:yyyyMMdd}.xlsx");
         var lines = ReadLines(from, through.AddDays(1), maHang, maTuyen);
         var report = new RevenueReport(from, through, period, maHang, maTuyen, lines);
         string filename = $"DoanhThu_{from:yyyyMMdd}_{through:yyyyMMdd}";
@@ -57,6 +60,25 @@ public sealed class RevenueReportController : Controller
         ViewBag.Airlines = Choices("SELECT MaHang, TenHang FROM dbo.HangHangKhong ORDER BY MaHang", maHang);
         ViewBag.Routes = Choices("SELECT MaTuyenBay, MaSanBayDi + ' → ' + MaSanBayDen FROM dbo.TuyenBay ORDER BY MaSanBayDi, MaSanBayDen", maTuyen);
         return View("~/Views/Admin/RevenueReport.cshtml", report);
+    }
+
+    private static byte[] ExportInvoices(DateTime from, DateTime until, string? airline, string? route)
+    {
+        var rows = DatabaseHelper.ExecuteQuery("""
+            SELECT h.MaHD AS [Mã hóa đơn], h.MaDatCho AS [Mã đặt chỗ], h.NgayThanhToan AS [Ngày thanh toán],
+                h.PhuongThuc AS [Phương thức], h.TongTien AS [Tổng hóa đơn], h.TrangThai AS [Trạng thái]
+            FROM dbo.HoaDon h WHERE h.NgayThanhToan >= @From AND h.NgayThanhToan < @Until
+              AND ((@Airline IS NULL AND @Route IS NULL) OR EXISTS (SELECT 1 FROM dbo.VeMayBay v
+                    JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay JOIN dbo.MayBay mb ON mb.MaMayBay=cb.MaMayBay
+                    WHERE v.MaDatCho=h.MaDatCho AND (@Airline IS NULL OR mb.MaHang=@Airline) AND (@Route IS NULL OR cb.MaTuyenBay=@Route)))
+            ORDER BY h.NgayThanhToan,h.MaHD;
+            """, CommandType.Text, new SqlParameter("@From", from), new SqlParameter("@Until", until),
+            new SqlParameter("@Airline", (object?)airline ?? DBNull.Value), new SqlParameter("@Route", (object?)route ?? DBNull.Value));
+        using var workbook = new XLWorkbook();
+        workbook.Worksheets.Add(rows, "Hóa đơn");
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
     }
 
     private static (DateTime From, DateTime Through) Quarter(DateTime anchor)

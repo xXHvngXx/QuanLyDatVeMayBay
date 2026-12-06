@@ -56,6 +56,7 @@
         </div>
     </div>
 
+    @await Html.PartialAsync("_BookingStepper", 3)
     <div id="realtimeAlert" class="alert alert-info d-none fw-semibold rounded-4"></div>
 
     <form method="post" asp-action="ConfirmServicesAndHold" id="servicesForm">
@@ -66,7 +67,7 @@
                 <p class="fw-semibold text-success mb-3">Đừng quên mua hành lý, suất ăn, chọn chỗ ngồi yêu thích...</p>
 
                 <!-- 1. CHỌN CHỖ NGỒI YÊU THÍCH (MỞ NGĂN KÉO MÔ HÌNH MÁY BAY BÊN PHẢI GIỐNG VIETJET) -->
-                <div class="vj-svc-row p-3 mb-3 d-flex justify-content-between align-items-center" style="cursor:pointer;"
+                <div class="vj-svc-row p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style="cursor:pointer;"
                      data-bs-toggle="offcanvas" data-bs-target="#seatOffcanvas">
                     <div class="d-flex align-items-center gap-3">
                         <div class="rounded-3 bg-warning-subtle text-danger p-3 fs-3"><i class="bi bi-grid-3x3-gap-fill"></i></div>
@@ -154,6 +155,7 @@
                              <input class="form-control" id="voucherInput" value="@draft.MaKM" maxlength="20" />
                              <button type="button" id="applyVoucher" class="btn btn-outline-primary">Áp dụng</button>
                          </div>
+                         <partial name="_SavedVouchers" model='"voucherInput"' />
                          <input type="hidden" name="appliedVoucher" id="appliedVoucher" />
                          <div class="small mt-1" id="voucherStatus" role="status"></div>
                          <div class="d-flex justify-content-between mb-1"><span>Giảm giá:</span><strong id="voucherDiscount">0 VNĐ</strong></div>
@@ -270,7 +272,7 @@
     </form>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+@section Scripts {
 <script>
     const baseAndTax = @((estFare + estTax).ToString(CultureInfo.InvariantCulture));
     const seatedPassengerTypes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(draft!.Passengers
@@ -447,3 +449,4 @@
         });
     }
 </script>
+}
