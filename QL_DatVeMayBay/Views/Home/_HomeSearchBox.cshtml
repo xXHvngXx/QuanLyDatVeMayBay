@@ -1,0 +1,196 @@
+@{
+    var sanBays = ViewBag.SanBays as List<Dictionary<string, object>> ?? new();
+    var hangs = ViewBag.Hangs as List<Dictionary<string, object>> ?? new();
+    bool isRoundTrip = ViewBag.LoaiHanhTrinh == "KHU_HOI";
+    bool daLoc = ViewBag.DaLoc == true;
+    int nguoiLon = ViewBag.NguoiLon ?? 1;
+    int treEm = ViewBag.TreEm ?? 0;
+    int emBe = ViewBag.EmBe ?? 0;
+    string heroDest = ViewBag.MaSanBayDen?.ToString() ?? "HAN";
+}
+
+@if (!daLoc)
+{
+    <div id="skyDynamicHero" class="vj-hero sky-home-hero text-white py-5 pb-5 mb-4 position-relative overflow-hidden"
+         style="background-image: linear-gradient(120deg, rgba(185,28,28,0.82) 0%, rgba(23,50,86,0.72) 100%), url('/images/destinations/@(heroDest).jpg');">
+        <div class="container position-relative py-2">
+            <div class="text-center mb-3 animate-fade-up">
+                <span class="badge bg-warning text-dark fw-bold rounded-pill px-3 py-1 mb-2">SKYVN AIR • MẠNG BAY NỘI ĐỊA VIỆT NAM</span>
+                <h1 class="fw-bold display-6 mb-2">Bay Khắp Việt Nam Cùng SkyVN Air</h1>
+                <p class="small opacity-90 mb-0">Tìm chuyến nhanh • Lịch giá rẻ theo tháng • Giữ chỗ 15 phút thời gian thực • Hỗ trợ CSKH 24/7</p>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="container @(daLoc ? "py-3" : "sky-home-search-lift")">
+    @if (ViewBag.SearchWarning != null)
+    {
+        <div class="alert alert-warning rounded-4">@ViewBag.SearchWarning</div>
+    }
+
+    <div class="card shadow-lg border-0 rounded-4 overflow-hidden mb-4">
+        <div class="card-header bg-danger text-white py-2 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="btn-group" role="group">
+                <input type="radio" class="btn-check" name="tripRadio" id="radOneWay" @(!isRoundTrip ? "checked" : "") onclick="toggleRoundTrip(false)">
+                <label class="btn btn-outline-light btn-sm fw-bold rounded-pill px-3 me-1" for="radOneWay">Một chiều</label>
+
+                <input type="radio" class="btn-check" name="tripRadio" id="radRoundTrip" @(isRoundTrip ? "checked" : "") onclick="toggleRoundTrip(true)">
+                <label class="btn btn-outline-light btn-sm fw-bold rounded-pill px-3" for="radRoundTrip">Khứ hồi</label>
+            </div>
+            <div class="small opacity-75">
+                <i class="bi bi-tag-fill me-1"></i>Mã khuyến mãi áp dụng khi đặt vé
+            </div>
+        </div>
+
+        <form method="get" asp-action="Index" class="card-body p-3 p-md-4 bg-white" id="searchForm">
+            <input type="hidden" name="loaiHanhTrinh" id="loaiHanhTrinhInput" value="@ViewBag.LoaiHanhTrinh" />
+            <input type="hidden" name="nguoiLon" id="nlInput" value="@nguoiLon" />
+            <input type="hidden" name="treEm" id="teInput" value="@treEm" />
+            <input type="hidden" name="emBe" id="ebInput" value="@emBe" />
+
+            <div class="row g-2 align-items-end">
+                <div class="col-lg-3 col-md-5">
+                    <label class="form-label small fw-bold text-muted mb-1" for="sbDiSelect">TỪ (ĐIỂM KHỞI HÀNH)</label>
+                    <select name="maSanBayDi" id="sbDiSelect" class="form-select" onchange="syncAirportOptions(); loadFareCalendar();">
+                        @foreach (var sb in sanBays)
+                        {
+                            <option value="@sb["MaSanBay"]" selected="@(sb["MaSanBay"].ToString() == (string)ViewBag.MaSanBayDi)">
+                                @sb["ThanhPho"] (@sb["MaSanBay"])
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-auto text-center">
+                    <button type="button" class="btn btn-outline-danger rounded-circle px-2 py-1" title="Đảo chiều sân bay" aria-label="Đảo chiều sân bay" onclick="swapAirports()">
+                        <i class="bi bi-arrow-left-right"></i>
+                    </button>
+                </div>
+
+                <div class="col-lg-3 col-md-5">
+                    <label class="form-label small fw-bold text-muted mb-1" for="sbDenSelect">ĐẾN (ĐIỂM ĐẾN)</label>
+                    <select name="maSanBayDen" id="sbDenSelect" class="form-select" onchange="syncAirportOptions(); loadFareCalendar();">
+                        @foreach (var sb in sanBays)
+                        {
+                            <option value="@sb["MaSanBay"]" selected="@(sb["MaSanBay"].ToString() == (string)ViewBag.MaSanBayDen)">
+                                @sb["ThanhPho"] (@sb["MaSanBay"])
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-6">
+                    <label class="form-label small fw-bold text-muted mb-1" for="ngayDiInput">NGÀY ĐI</label>
+                    <input type="date" name="ngayDi" id="ngayDiInput" value="@ViewBag.NgayDi" min="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" onchange="syncReturnMinDate()" />
+                </div>
+
+                <div class="col-lg-2 col-6 @(isRoundTrip ? "" : "d-none")" id="ngayVeCol">
+                    <label class="form-label small fw-bold text-muted mb-1" for="ngayVeInput">NGÀY VỀ</label>
+                    <input type="date" name="ngayVe" id="ngayVeInput" value="@ViewBag.NgayVe" min="@ViewBag.NgayDi" class="form-control" />
+                </div>
+
+                <div class="col-lg-2 col-md-6 dropdown">
+                    <label class="form-label small fw-bold text-muted mb-1" for="paxDropdownBtn">HÀNH KHÁCH</label>
+                    <button class="btn btn-outline-secondary w-100 text-start d-flex justify-content-between align-items-center" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="paxDropdownBtn">
+                        <span class="text-truncate small fw-semibold" id="paxSummaryLabel">@nguoiLon NL, @treEm TE, @emBe EB</span>
+                        <i class="bi bi-chevron-down"></i>
+                    </button>
+                    <div class="dropdown-menu p-3 shadow-lg border-0 rounded-4 sky-pax-menu">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div><div class="fw-bold small">Người lớn</div><small class="text-muted">12 tuổi trở lên</small></div>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary" onclick="stepPax('nl', -1)">-</button>
+                                <span class="btn btn-light fw-bold" id="nlDisp">@nguoiLon</span>
+                                <button type="button" class="btn btn-outline-danger" onclick="stepPax('nl', 1)">+</button>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div><div class="fw-bold small">Trẻ em</div><small class="text-muted">2 – 11 tuổi (90%)</small></div>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary" onclick="stepPax('te', -1)">-</button>
+                                <span class="btn btn-light fw-bold" id="teDisp">@treEm</span>
+                                <button type="button" class="btn btn-outline-danger" onclick="stepPax('te', 1)">+</button>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div><div class="fw-bold small">Em bé</div><small class="text-muted">Dưới 2 tuổi (≤ NL)</small></div>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary" onclick="stepPax('eb', -1)">-</button>
+                                <span class="btn btn-light fw-bold" id="ebDisp">@emBe</span>
+                                <button type="button" class="btn btn-outline-danger" onclick="stepPax('eb', 1)">+</button>
+                            </div>
+                        </div>
+                        <hr class="my-2" />
+                        <small class="text-muted d-block">Tổng tối đa 9 hành khách. Em bé ngồi cùng người lớn.</small>
+                    </div>
+                </div>
+
+                <div class="col-lg col-md-6 d-grid">
+                    <button type="submit" class="btn btn-warning fw-bold shadow-sm">
+                        Tìm chuyến bay →
+                    </button>
+                </div>
+            </div>
+
+            <div class="row g-2 mt-2 pt-2 border-top align-items-center small">
+                <div class="col-6 col-md-2">
+                    <label class="visually-hidden" for="fareClassFilter">Hạng vé</label>
+                    <select id="fareClassFilter" name="hangGhe" class="form-select form-select-sm" onchange="loadFareCalendar()">
+                        <option value="">Tất cả hạng</option>
+                        @foreach (var code in new[] { "ECO", "BUS", "FIR" })
+                        {
+                            <option value="@code" selected="@((string)ViewBag.FareFilter == code)">@code</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <input type="text" name="maKM" value="@ViewBag.MaKM" class="form-control form-control-sm text-uppercase" placeholder="Mã KM (VD: HE2026)..." />
+                </div>
+                <div class="col-6 col-md-2">
+                    <select name="cheDoBay" class="form-select form-select-sm" aria-label="Chế độ bay">
+                        <option value="ALL" selected="@(ViewBag.CheDoBay == "ALL")">Thẳng &amp; Nối chuyến</option>
+                        <option value="THANG" selected="@(ViewBag.CheDoBay == "THANG")">Chỉ bay thẳng</option>
+                        <option value="QUA_CANH" selected="@(ViewBag.CheDoBay == "QUA_CANH")">Ưu tiên nối chuyến</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <select name="maHang" class="form-select form-select-sm" aria-label="Hãng hàng không">
+                        <option value="">Tất cả hãng</option>
+                        @foreach (var h in hangs)
+                        {
+                            <option value="@h["MaHang"]" selected="@(h["MaHang"].ToString() == (string)ViewBag.MaHang)">@h["TenHang"]</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <select name="sortBy" class="form-select form-select-sm" aria-label="Sắp xếp kết quả">
+                        <option value="GIO_ASC" selected="@(ViewBag.SortBy == "GIO_ASC")">Giờ khởi hành sớm</option>
+                        <option value="GIA_ASC" selected="@(ViewBag.SortBy == "GIA_ASC")">Giá vé rẻ nhất</option>
+                        <option value="THOI_GIAN_ASC" selected="@(ViewBag.SortBy == "THOI_GIAN_ASC")">Thời gian bay ngắn</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-auto ms-md-auto">
+                    <button type="button" class="btn btn-outline-success btn-sm rounded-pill fw-semibold w-100" data-bs-toggle="collapse" data-bs-target="#fareCalendarDrawer" onclick="loadFareCalendar()">
+                        <i class="bi bi-calendar3 me-1"></i>Lịch giá rẻ
+                    </button>
+                </div>
+            </div>
+
+            <div class="collapse mt-3 @(daLoc ? "show" : "")" id="fareCalendarDrawer">
+                <div class="border rounded-4 p-3 bg-light">
+                    <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="shiftCalendarMonth(-1)">‹ Trước</button>
+                        <strong id="calMonthTitle" class="text-danger text-center small">Đang tải lịch giá...</strong>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="shiftCalendarMonth(1)">Sau ›</button>
+                    </div>
+                    <div class="row text-center fw-bold small text-muted mb-1 g-0">
+                        <div class="col">T2</div><div class="col">T3</div><div class="col">T4</div>
+                        <div class="col">T5</div><div class="col">T6</div><div class="col">T7</div><div class="col">CN</div>
+                    </div>
+                    <div class="cal-grid" id="fareCalGrid"></div>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>

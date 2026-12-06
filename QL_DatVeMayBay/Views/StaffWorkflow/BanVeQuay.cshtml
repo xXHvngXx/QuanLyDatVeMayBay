@@ -86,10 +86,10 @@
     </div>
 
     <div class="col-lg-6">
-        <div class="card card-modern p-3 mb-3 small">
+        <div class="card card-modern p-3 mb-3 small table-responsive">
             <h6 class="fw-bold mb-2">Doanh số theo Nhân viên Bán vé</h6>
-            <table class="table table-sm mb-0">
-                <thead><tr><th>Nhân viên</th><th>Số đơn xuất</th><th>Doanh số (VNĐ)</th></tr></thead>
+            <table class="table table-sm table-hover align-middle mb-0 sky-staff-table">
+                <thead class="table-light"><tr><th>Nhân viên</th><th>Số đơn xuất</th><th class="text-end">Doanh số (VNĐ)</th></tr></thead>
                 <tbody>
                     @if (byStaff != null)
                     {
@@ -104,8 +104,8 @@
 
         <div class="card card-modern p-3 small table-responsive">
             <h6 class="fw-bold mb-2">Đơn bán tại quầy gần nhất</h6>
-            <table class="table table-sm mb-0">
-                <thead><tr><th>PNR</th><th>Khách</th><th>NV lập</th><th>Tổng</th><th>Chứng từ</th></tr></thead>
+            <table class="table table-sm table-hover align-middle mb-0 sky-staff-table">
+                <thead class="table-light"><tr><th>PNR</th><th>Khách</th><th>NV lập</th><th>Tổng</th><th>Chứng từ</th></tr></thead>
                 <tbody>
                     @if (sales != null)
                     {

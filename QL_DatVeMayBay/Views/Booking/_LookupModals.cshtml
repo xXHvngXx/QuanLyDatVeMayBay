@@ -1,0 +1,83 @@
+@using System.Data
+@{
+    var don = (DataRow)ViewBag.DonDatCho;
+    var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
+    string pnr = don["MaDatCho"].ToString()!;
+}
+<div class="modal fade" id="lookupAddonModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="post" asp-controller="BookingLookup" asp-action="BuyAddonAfterBooking" class="modal-content rounded-4" data-sky-lock-submit="Đang tạo giao dịch...">
+            @Html.AntiForgeryToken()
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Mua thêm dịch vụ cho hồ sơ @pnr (trước giờ bay ≥ 3 giờ)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="maDatCho" value="@pnr" />
+                <input type="hidden" name="returnUrl" value="Lookup" />
+                <div class="row g-2">
+                    @foreach (var dv in dichVus)
+                    {
+                        <div class="col-md-6">
+                            <div class="form-check border rounded-3 p-2 ps-4">
+                                <input class="form-check-input" type="checkbox" name="serviceIds" value="@dv["MaDV"]" id="lk_@dv["MaDV"]">
+                                <label class="form-check-label w-100" for="lk_@dv["MaDV"]">
+                                    <strong>@dv["TenDV"]</strong> (+@Convert.ToDecimal(dv["DonGia"]).ToString("N0")đ)
+                                    <small class="d-block text-muted">@dv["LoaiDV"]</small>
+                                </label>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Hủy</button>
+                <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Thanh toán VietQR →</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="vatModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="post" asp-controller="Document" asp-action="RequestVatInvoice" class="modal-content rounded-4" data-sky-lock-submit="Đang xuất hóa đơn...">
+            @Html.AntiForgeryToken()
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Xuất Hóa đơn VAT điện tử (Hạn 72 giờ)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="maDatCho" value="@pnr" />
+                <div class="mb-3">
+                    <label class="form-label small fw-bold" for="vatTypeSelect">Đối tượng xuất hóa đơn</label>
+                    <select name="loaiHoaDonVAT" class="form-select" id="vatTypeSelect">
+                        <option value="Cá nhân">Cá nhân (Mặc định theo hồ sơ)</option>
+                        <option value="Doanh nghiệp">Doanh nghiệp / Tổ chức (Có Mã số thuế)</option>
+                    </select>
+                </div>
+                <div id="corpVatFields" class="d-none">
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Tên công ty *</label>
+                        <input type="text" name="tenCongTyVAT" class="form-control" placeholder="VD: CÔNG TY TNHH ABC" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Mã số thuế (10 hoặc 13 chữ số) *</label>
+                        <input type="text" name="maSoThueVAT" class="form-control" placeholder="VD: 0312345678" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Địa chỉ công ty *</label>
+                        <input type="text" name="diaChiCongTyVAT" class="form-control" placeholder="Số nhà, đường, quận/huyện, tỉnh/TP..." />
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">Email nhận hóa đơn điện tử</label>
+                    <input type="email" name="emailNhanHoaDon" class="form-control" value="@don["Email"]" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
+                <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">Xác nhận &amp; Xuất VAT</button>
+            </div>
+        </form>
+    </div>
+</div>

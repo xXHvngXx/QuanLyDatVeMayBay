@@ -270,7 +270,7 @@
     </form>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+@section Scripts {
 <script>
     const baseAndTax = @((estFare + estTax).ToString(CultureInfo.InvariantCulture));
     const seatedPassengerTypes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(draft!.Passengers
@@ -447,3 +447,4 @@
         });
     }
 </script>
+}

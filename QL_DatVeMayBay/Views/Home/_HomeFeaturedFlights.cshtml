@@ -1,0 +1,46 @@
+@{
+    var lichBay = ViewBag.LichChuyenBay as List<Dictionary<string, object>> ?? new();
+    int nguoiLon = ViewBag.NguoiLon ?? 1;
+    int treEm = ViewBag.TreEm ?? 0;
+    int emBe = ViewBag.EmBe ?? 0;
+}
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h4 class="fw-bold mb-0"><i class="bi bi-compass-fill text-danger me-2"></i>Chuyến bay nổi bật theo điểm đến</h4>
+        <small class="text-muted">Chọn chặng để mở bảng giá hạng vé (ECO / BUS / FIR)</small>
+    </div>
+
+    <div class="row g-4 mb-5">
+        @foreach (var item in lichBay)
+        {
+            decimal giaEco = Convert.ToDecimal(item["GiaECO"]);
+            <div class="col-md-6 col-lg-4">
+                <div class="card h-100 shadow-sm border-0 rounded-4 overflow-hidden">
+                    <div class="position-relative sky-dest-card-img">
+                        <img src="@item["HinhAnhDiemDen"]" onerror="this.src='/images/destinations/@(item["MaSanBayDen"]).svg'" class="w-100 h-100 object-fit-cover" alt="@item["ThanhPhoDen"]" loading="lazy" />
+                        <span class="position-absolute top-0 start-0 m-2 badge bg-dark bg-opacity-75">@item["MaChuyenBay"] • @item["TenHangHangKhong"]</span>
+                        <span class="position-absolute top-0 end-0 m-2 badge bg-success">Còn @item["SoGheTrong"] ghế</span>
+                        <div class="position-absolute bottom-0 start-0 end-0 p-2 text-white sky-dest-card-grad">
+                            <div class="fw-bold">@item["ThanhPhoDi"] (@item["MaSanBayDi"]) → @item["ThanhPhoDen"] (@item["MaSanBayDen"])</div>
+                            <small class="opacity-75">@item["MoTaDiemDen"]</small>
+                        </div>
+                    </div>
+                    <div class="card-body d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="small text-muted">@Convert.ToDateTime(item["NgayGioBay"]).ToString("dd/MM/yyyy HH:mm")</div>
+                            <div class="fs-5 fw-bold text-danger">Từ @giaEco.ToString("N0")đ</div>
+                        </div>
+                        <a asp-action="Index"
+                           asp-route-maSanBayDi="@item["MaSanBayDi"]"
+                           asp-route-maSanBayDen="@item["MaSanBayDen"]"
+                           asp-route-ngayDi="@Convert.ToDateTime(item["NgayGioBay"]).ToString("yyyy-MM-dd")"
+                           asp-route-nguoiLon="@nguoiLon"
+                           asp-route-treEm="@treEm"
+                           asp-route-emBe="@emBe"
+                           class="btn btn-warning fw-bold rounded-pill px-3 text-nowrap">Chọn vé →</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>

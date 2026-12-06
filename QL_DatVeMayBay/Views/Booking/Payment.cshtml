@@ -237,7 +237,7 @@
     </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+@section Scripts {
 <script>
     const isPendingApproval = @(isPendingApproval ? "true" : "false");
     let remain = @remainingSec;
@@ -306,3 +306,4 @@
         payConn.start().then(joinPayment).catch(() => {});
     }
 </script>
+}
