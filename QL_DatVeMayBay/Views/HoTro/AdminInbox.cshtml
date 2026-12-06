@@ -1,0 +1,261 @@
+@using System.Data
+@using QL_DatVeMayBay.Services
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Hộp thư CSKH Hỗ trợ Trực tuyến";
+    var rooms = ViewBag.Rooms as List<ChatRoomInfo> ?? new();
+    var active = ViewBag.ActiveRoom as ChatRoomInfo;
+    var msgs = ViewBag.Messages as List<ChatMessageDto> ?? new();
+    var quickReplies = ViewBag.QuickReplies as DataTable;
+    var custInfo = ViewBag.CustomerInfo as DataTable;
+    var custBookings = ViewBag.CustomerBookings as DataTable;
+    var stats = ViewBag.SupportStats as DataTable;
+    string filter = ViewBag.Filter ?? "ALL";
+}
+<div class="container-fluid my-3 px-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h4 class="fw-bold mb-0"><i class="bi bi-chat-square-heart-fill text-danger me-2"></i>Hộp thư Hỗ trợ Khách hàng (CSKH Realtime)</h4>
+        <div class="d-flex gap-1 small">
+            <a href="/Admin/HoTro?filter=ALL" class="btn btn-sm @(filter=="ALL"?"btn-danger":"btn-outline-secondary")">Tất cả</a>
+            <a href="/Admin/HoTro?filter=MINE" class="btn btn-sm @(filter=="MINE"?"btn-danger":"btn-outline-secondary")">Của tôi</a>
+            <a href="/Admin/HoTro?filter=UNASSIGNED" class="btn btn-sm @(filter=="UNASSIGNED"?"btn-danger":"btn-outline-secondary")">Chưa phân công</a>
+            <a href="/Admin/HoTro?filter=WAITING" class="btn btn-sm @(filter=="WAITING"?"btn-danger":"btn-outline-secondary")">Chờ khách</a>
+            <a href="/Admin/HoTro?filter=RESOLVED" class="btn btn-sm @(filter=="RESOLVED"?"btn-danger":"btn-outline-secondary")">Đã giải quyết</a>
+            <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-sm btn-outline-dark ms-2">← Dashboard</a>
+        </div>
+    </div>
+
+
+    <div class="row g-3">
+        <!-- Cột trái: Danh sách phòng chat -->
+        <div class="col-lg-3">
+            <div class="card card-modern overflow-auto" style="height: 620px;">
+                <div class="list-group list-group-flush small">
+                    @if (rooms.Count == 0)
+                    {
+                        <div class="p-4 text-center text-muted">Chưa có phòng chat nào.</div>
+                    }
+                    @foreach (var r in rooms)
+                    {
+                        bool isSelected = active != null && active.MaPhong == r.MaPhong;
+                        <a href="/Admin/HoTro?maPhong=@r.MaPhong&filter=@filter"
+                           class="list-group-item list-group-item-action @(isSelected ? "active bg-danger border-danger" : "")">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <strong class="text-truncate">@r.TenKH</strong>
+                                @if (r.SoChuaDocNV > 0)
+                                {
+                                    <span class="badge @(isSelected ? "bg-warning text-dark" : "bg-danger") rounded-pill">@r.SoChuaDocNV</span>
+                                }
+                            </div>
+                            <div class="text-truncate opacity-75" style="font-size:0.76rem;">@(r.TinNhanCuoiNoiDung ?? "Chưa có tin nhắn")</div>
+                            <div class="d-flex justify-content-between mt-1" style="font-size:0.7rem;">
+                                <span>#@r.MaPhong • @(string.IsNullOrEmpty(r.TenNVPhuTrach) ? "Chưa gán" : r.TenNVPhuTrach)</span>
+                                <span>@r.TrangThai</span>
+                            </div>
+                        </a>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Cột giữa: Khung hội thoại -->
+        <div class="col-lg-6">
+            @if (active == null)
+            {
+                <div class="card card-modern p-5 text-center text-muted" style="height: 620px;">Chọn một phòng chat bên trái để bắt đầu hỗ trợ khách hàng.</div>
+            }
+            else
+            {
+                <div class="card card-modern d-flex flex-column" style="height: 620px;">
+                    <div class="px-3 py-2 border-bottom bg-light d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <strong class="text-danger">@active.TenKH (@active.MaKH)</strong>
+                            <span class="badge bg-dark ms-1">#@active.MaPhong</span>
+                            <span class="badge bg-info text-dark ms-1">@active.TrangThai</span>
+                            <div class="small text-muted">Phụ trách: <strong>@(string.IsNullOrEmpty(active.TenNVPhuTrach) ? "Chưa phân công" : active.TenNVPhuTrach)</strong></div>
+                        </div>
+                        <div class="d-flex gap-1">
+                            <form method="post" action="/Admin/HoTro/UpdateStatus" class="d-inline-flex gap-1">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="maPhong" value="@active.MaPhong" />
+                                <select name="trangThai" class="form-select form-select-sm" style="width:130px;">
+                                    @foreach (var s in new[] { "Đang xử lý", "Chờ khách", "Đã giải quyết" })
+                                    {
+                                        <option value="@s" selected="@(active.TrangThai == s)">@s</option>
+                                    }
+                                </select>
+                                <button type="submit" class="btn btn-sm btn-outline-primary">Lưu</button>
+                            </form>
+                            <a href="/Admin/HoTro/ExportPdf/@active.MaPhong" class="btn btn-sm btn-outline-danger" title="Xuất biên bản PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+                        </div>
+                    </div>
+
+                    <div id="staffChatBox" class="flex-grow-1 p-3 overflow-auto" style="background:#f8fafc;">
+                        @foreach (var m in msgs)
+                        {
+                            bool isStaff = m.NguoiGuiLoai == "NV";
+                            bool isSys = m.NguoiGuiLoai == "HE_THONG";
+                            <div class="d-flex mb-2 @(isSys ? "justify-content-center" : isStaff ? "justify-content-end" : "justify-content-start")" data-matin="@m.MaTin">
+                                @if (isSys)
+                                {
+                                    <div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2">@m.NoiDung</div>
+                                }
+                                else
+                                {
+                                    <div class="p-2 px-3 rounded-4 shadow-sm @(isStaff ? "bg-primary text-white" : "bg-white border")" style="max-width:78%;">
+                                        <div class="fw-bold" style="font-size:0.74rem;">@m.TenNguoiGui</div>
+                                        <div class="small" style="white-space:pre-wrap;">@m.NoiDung</div>
+                                        @if (!string.IsNullOrEmpty(m.TepDinhKemUrl))
+                                        {
+                                            <a href="@m.TepDinhKemUrl" target="_blank"><img src="@m.TepDinhKemUrl" class="img-fluid rounded mt-1" style="max-height:160px;" /></a>
+                                        }
+                                        <div class="text-end opacity-75 mt-1" style="font-size:0.68rem;">@m.NgayGui.ToString("HH:mm dd/MM")</div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Tin nhắn mẫu CSKH -->
+                    <div class="px-2 py-1 border-top bg-light d-flex gap-1 overflow-auto">
+                        @if (quickReplies != null)
+                        {
+                            foreach (DataRow qr in quickReplies.Rows)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" style="font-size:0.72rem;"
+                                        onclick="document.getElementById('staffChatInput').value = this.dataset.content" data-content="@qr["NoiDung"]">
+                                    @qr["TieuDe"]
+                                </button>
+                            }
+                        }
+                    </div>
+
+                    <div class="p-2 border-top bg-white">
+                        <form id="staffChatForm" class="d-flex gap-2">
+                            @Html.AntiForgeryToken()
+                            <input type="text" id="staffChatInput" class="form-control form-control-sm" maxlength="2000" placeholder="Nhập phản hồi cho @active.TenKH..." autocomplete="off" />
+                            <button type="submit" class="btn btn-primary btn-sm px-3 fw-bold">Gửi</button>
+                        </form>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Cột phải: Thẻ ngữ cảnh khách hàng & Tiếp quản -->
+        <div class="col-lg-3">
+            @if (active != null && custInfo != null && custInfo.Rows.Count > 0)
+            {
+                var c = custInfo.Rows[0];
+                <div class="card card-modern p-3 mb-3 small">
+                    <h6 class="fw-bold text-danger mb-2">Hồ sơ khách hàng</h6>
+                    <div><strong>@c["TenKH"]</strong> (@c["MaKH"])</div>
+                    <div>SĐT: @c["SDT"] • Email: @c["Email"]</div>
+                    <div class="mt-1">Hạng: <span class="badge bg-warning text-dark">@c["HangThanhVien"]</span> • Điểm: <strong>@Convert.ToInt32(c["TongDiem"]).ToString("N0")</strong></div>
+                    @if (!string.IsNullOrEmpty(active.MaDatChoLienQuan))
+                    {
+                        <div class="mt-2">
+                            PNR đang hỏi: <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@active.MaDatChoLienQuan" class="fw-bold text-danger">@active.MaDatChoLienQuan</a>
+                        </div>
+                    }
+                    <hr class="my-2" />
+                    <div class="fw-semibold mb-1">Đơn đặt chỗ gần đây:</div>
+                    @if (custBookings != null)
+                    {
+                        foreach (DataRow b in custBookings.Rows)
+                        {
+                            <div class="d-flex justify-content-between py-1 border-bottom">
+                                <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@b["MaDatCho"]" class="fw-semibold text-decoration-none">@b["MaDatCho"]</a>
+                                <span class="text-muted">@b["TrangThaiDonHang"]</span>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <div class="card card-modern p-3 mb-3 small">
+                    <h6 class="fw-bold mb-2">Tiếp quản phòng chat</h6>
+                    <form method="post" action="/Admin/HoTro/TakeOver">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="maPhong" value="@active.MaPhong" />
+                        <input type="text" name="lyDo" class="form-control form-control-sm mb-2" placeholder="Lý do tiếp quản bắt buộc..." required />
+                        <button type="submit" class="btn btn-outline-danger btn-sm w-100 fw-bold">Tiếp quản hỗ trợ</button>
+                    </form>
+                </div>
+            }
+
+            <div class="card card-modern p-3 small">
+                <h6 class="fw-bold mb-2">Hiệu suất hỗ trợ CSKH</h6>
+                <table class="table table-sm mb-0" style="font-size:0.75rem;">
+                    <thead><tr><th>NV</th><th>Phòng</th><th>TB (p)</th><th>Sao</th></tr></thead>
+                    <tbody>
+                        @if (stats != null)
+                        {
+                            foreach (DataRow st in stats.Rows)
+                            {
+                                <tr>
+                                    <td>@st["TenNV"]</td>
+                                    <td>@st["SoPhongPhuTrach"]</td>
+                                    <td>@(st["PhutPhanHoiTB"] == DBNull.Value ? "—" : Convert.ToDouble(st["PhutPhanHoiTB"]).ToString("0.0"))</td>
+                                    <td>@(st["DiemHaiLongTB"] == DBNull.Value ? "—" : Convert.ToDouble(st["DiemHaiLongTB"]).ToString("0.0") + "★")</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (active != null)
+{
+@section Scripts {
+<script>
+    (function () {
+        const maPhong = @active.MaPhong;
+        const box = document.getElementById('staffChatBox');
+        const input = document.getElementById('staffChatInput');
+        const form = document.getElementById('staffChatForm');
+        if (box) box.scrollTop = box.scrollHeight;
+
+        function appendMsg(m) {
+            if (document.querySelector(`[data-matin="${m.maTin}"]`)) return;
+            const div = document.createElement('div');
+            div.dataset.matin = m.maTin;
+            if (m.nguoiGuiLoai === 'HE_THONG') {
+                div.className = 'd-flex mb-2 justify-content-center';
+                div.innerHTML = `<div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2">${escapeHtml(m.noiDung)}</div>`;
+            } else {
+                const isStaff = m.nguoiGuiLoai === 'NV';
+                div.className = `d-flex mb-2 ${isStaff ? 'justify-content-end' : 'justify-content-start'}`;
+                div.innerHTML = `<div class="p-2 px-3 rounded-4 shadow-sm ${isStaff ? 'bg-primary text-white' : 'bg-white border'}" style="max-width:78%;">
+                    <div class="fw-bold" style="font-size:0.74rem;">${escapeHtml(m.tenNguoiGui)}</div>
+                    <div class="small" style="white-space:pre-wrap;">${escapeHtml(m.noiDung)}</div>
+                    <div class="text-end opacity-75 mt-1" style="font-size:0.68rem;">${escapeHtml(m.ngayGui)}</div>
+                </div>`;
+            }
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        const conn = new signalR.HubConnectionBuilder().withUrl('/chatHub').withAutomaticReconnect().build();
+        conn.on('ReceiveMessage', m => { if (m.maPhong === maPhong) appendMsg(m); });
+        conn.onreconnected(() => conn.invoke('JoinStaffRoom', maPhong).catch(e => console.warn('[StaffChat] Rejoin:', e)));
+        conn.start()
+            .then(() => conn.invoke('JoinStaffRoom', maPhong))
+            .catch(err => {
+                console.warn('[StaffChat] Start error:', err);
+                window.skyShowToast('Cảnh báo kết nối Chat', 'Đang mất kết nối thời gian thực. Vui lòng tải lại trang nếu tin nhắn không tự cập nhật.', 'Cảnh báo');
+            });
+
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const txt = input.value.trim();
+            if (!txt) return;
+            input.value = '';
+            try { await conn.invoke('SendStaffMessage', maPhong, txt, null, null); }
+            catch (err) { window.skyShowToast('Lỗi gửi tin', err.message || 'Không thể gửi.', 'Khẩn'); }
+        });
+    })();
+</script>
+}
+}

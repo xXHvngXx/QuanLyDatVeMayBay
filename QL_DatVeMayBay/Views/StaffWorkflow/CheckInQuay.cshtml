@@ -1,0 +1,97 @@
+@using System.Data
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Check-in Quầy Sân bay & Cổng lên tàu";
+    var flights = ViewBag.Flights as DataTable;
+    var pax = ViewBag.Passengers as DataTable;
+    string maCB = ViewBag.MaChuyenBay ?? "";
+    string tuKhoa = ViewBag.TuKhoa ?? "";
+}
+<h4 class="fw-bold mb-3"><i class="bi bi-qr-code-scan text-danger me-2"></i>Bàn làm việc Nhân viên Sân bay — Check-in Quầy &amp; Boarding</h4>
+
+<div class="card card-modern p-3 mb-3">
+    <form method="get" class="row g-2 align-items-end small">
+        <div class="col-md-4">
+            <label class="form-label fw-semibold">Chọn chuyến bay (Mở/Đóng quầy)</label>
+            <select name="maChuyenBay" class="form-select form-select-sm">
+                <option value="">-- Tất cả chuyến --</option>
+                @if (flights != null)
+                {
+                    foreach (DataRow f in flights.Rows)
+                    {
+                        <option value="@f["MaChuyenBay"]" selected="@(maCB == f["MaChuyenBay"].ToString())">@f["MaChuyenBay"] (@f["MaTuyenBay"]) • @Convert.ToDateTime(f["NgayGioBay"]).ToString("dd/MM HH:mm") [@f["TrangThai"]]</option>
+                    }
+                }
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label fw-semibold">Quét / Nhập PNR, Mã vé, CCCD, Tên HK</label>
+            <input type="text" name="tuKhoa" value="@tuKhoa" class="form-control form-control-sm" placeholder="VD: PNR00001, NGUYEN..." />
+        </div>
+        <div class="col-md-2 d-grid">
+            <button type="submit" class="btn btn-danger btn-sm fw-bold">Tra cứu hành khách</button>
+        </div>
+    </form>
+
+    @if (!string.IsNullOrEmpty(maCB))
+    {
+        <div class="border-top pt-2 mt-3 d-flex flex-wrap gap-2 align-items-center small">
+            <span class="fw-bold">Điều hành cổng chuyến @maCB:</span>
+            @foreach (var act in new[] { ("Mở check-in", "btn-outline-success"), ("Đóng check-in", "btn-outline-warning text-dark"), ("Đang lên tàu", "btn-danger"), ("Đã đóng cửa", "btn-dark") })
+            {
+                <form method="post" action="/Admin/CheckInQuay/FlightGateAction" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="maChuyenBay" value="@maCB" />
+                    <input type="hidden" name="trangThaiMoi" value="@act.Item1" />
+                    <button type="submit" class="btn btn-sm @act.Item2 fw-semibold">@act.Item1</button>
+                </form>
+            }
+        </div>
+    }
+</div>
+
+@if (pax != null)
+{
+    <div class="card card-modern p-3 table-responsive">
+        <table class="table table-sm table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr><th>Mã vé / PNR</th><th>Hành khách / Giấy tờ</th><th>Chuyến / Ghế</th><th>Trạng thái</th><th>Check-in quầy &amp; Hành lý ký gửi</th></tr>
+            </thead>
+            <tbody>
+                @foreach (DataRow v in pax.Rows)
+                {
+                    string st = v["TrangThaiVe"].ToString()!;
+                    <tr>
+                        <td><strong>@v["MaVe"]</strong><div class="text-muted">@v["MaDatCho"]</div></td>
+                        <td><strong>@v["TenHanhKhach"]</strong><div class="text-muted">@v["LoaiGiayTo"]: @v["SoGiayTo"]</div></td>
+                        <td><strong class="text-danger">@v["MaChuyenBay"]</strong> • Ghế <strong>@v["SoGhe"]</strong> (@v["MaHangGhe"])</td>
+                        <td><span class="badge @(st=="Đã Check-in"?"bg-success":"bg-primary")">@st</span></td>
+                        <td>
+                            @if (st == "Đã xuất vé")
+                            {
+                                <form method="post" action="/Admin/CheckInQuay/Process" class="d-flex gap-1 align-items-center">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="maVe" value="@v["MaVe"]" />
+                                    <input type="hidden" name="maChuyenBay" value="@maCB" />
+                                    <input type="hidden" name="tuKhoa" value="@tuKhoa" />
+                                    <input type="number" step="0.5" name="hanhLyKg" class="form-control form-control-sm" style="width:85px;" placeholder="Kg gửi" value="15" />
+                                    <input type="number" step="10000" name="phiQuaCuoc" class="form-control form-control-sm" style="width:100px;" placeholder="Phí QC" value="0" />
+                                    <button type="submit" class="btn btn-sm btn-success fw-bold text-nowrap">Check-in &amp; Cấp thẻ</button>
+                                </form>
+                            }
+                            else if (st == "Đã Check-in")
+                            {
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="text-muted">HL: @(v["HanhLyKyGuiThucTeKg"] == DBNull.Value ? "0" : v["HanhLyKyGuiThucTeKg"])kg • NV: @v["TenNVCheckIn"]</span>
+                                    <a asp-controller="CheckIn" asp-action="BoardingPassPdf" asp-route-maVe="@v["MaVe"]" class="btn btn-sm btn-danger fw-bold">
+                                        <i class="bi bi-printer me-1"></i>Boarding Pass PDF
+                                    </a>
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

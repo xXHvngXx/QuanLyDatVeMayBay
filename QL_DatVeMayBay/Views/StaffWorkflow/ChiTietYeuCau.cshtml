@@ -1,0 +1,159 @@
+@using System.Data
+@using QL_DatVeMayBay.Services
+@{
+    Layout = "_StaffLayout";
+    var yc = ViewBag.YeuCau as DataRow;
+    var timeline = ViewBag.Timeline as List<TimelineEntry> ?? new();
+    var hoanTien = ViewBag.HoanTien as DataTable;
+    var cskhList = ViewBag.CskhList as DataTable;
+    ViewData["Title"] = $"Hồ sơ yêu cầu #{yc?["MaYeuCau"]}";
+    string tt = yc?["TrangThai"].ToString() ?? "";
+    bool closed = tt is "Đã hoàn tất" or "Bị từ chối" or "Khách đã hủy yêu cầu" or "Chờ chi hoàn";
+}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h4 class="fw-bold mb-0">Hồ sơ @yc?["LoaiYeuCau"] #@yc?["MaYeuCau"] — <span class="text-danger">@yc?["MaVe"]</span></h4>
+        <div class="small text-muted">PNR: <strong>@yc?["MaDatCho"]</strong> • Chuyến <strong>@yc?["MaChuyenBay"]</strong> (@yc?["MaSanBayDi"] → @yc?["MaSanBayDen"]) • Ghế @yc?["SoGhe"]</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/Admin/YeuCau/PhieuPdf/@yc?["MaYeuCau"]" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>In Phiếu PDF (QR)</a>
+        <a href="/Admin/YeuCau" class="btn btn-outline-secondary btn-sm">← Hàng đợi</a>
+    </div>
+</div>
+
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card card-modern p-3 mb-3 small">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0">Thông tin thẩm định &amp; phân cấp trách nhiệm</h6>
+                <span class="badge bg-primary fs-6">@tt</span>
+            </div>
+            <div class="row g-2">
+                <div class="col-md-6">Khách hàng: <strong>@yc?["TenKH"]</strong> (@yc?["SDT"] • @yc?["HangThanhVien"])</div>
+                <div class="col-md-6">Hành khách trên vé: <strong>@yc?["TenHanhKhach"]</strong> (@yc?["SoGiayTo"])</div>
+                <div class="col-md-6">Giờ khởi hành: <strong>@Convert.ToDateTime(yc?["NgayGioBay"]).ToString("HH:mm dd/MM/yyyy")</strong></div>
+                <div class="col-md-6">Trạng thái vé hiện tại: <span class="badge bg-dark">@yc?["TrangThaiVe"]</span></div>
+                <div class="col-md-4">Giá gốc: <strong>@Convert.ToDecimal(yc?["SoTienGoc"]).ToString("N0")đ</strong></div>
+                <div class="col-md-4">Phí phạt / đổi: <strong class="text-danger">@Convert.ToDecimal(yc?["PhiPhat"]).ToString("N0")đ</strong></div>
+                <div class="col-md-4">Tiền hoàn dự kiến: <strong class="text-success">@Convert.ToDecimal(yc?["SoTienHoan"]).ToString("N0")đ</strong></div>
+                <div class="col-12">Lý do khách gửi: <strong>@yc?["LyDo"]</strong></div>
+                <div class="col-12">Tài khoản nhận hoàn: <code>@(yc?["TaiKhoanNhanHoan"] == DBNull.Value ? "Theo phương thức thanh toán gốc" : yc?["TaiKhoanNhanHoan"])</code></div>
+                <div class="col-md-4">NV tiếp nhận: <strong>@yc?["TenNVTiepNhan"]</strong></div>
+                <div class="col-md-4">NV đang xử lý: <strong>@yc?["TenNVXuLy"]</strong></div>
+                <div class="col-md-4">Người phê duyệt: <strong>@yc?["TenNVDuyet"]</strong></div>
+            </div>
+        </div>
+
+        @if (!closed)
+        {
+            <div class="card card-modern p-3 mb-3 small">
+                <h6 class="fw-bold text-danger mb-3">Thao tác nghiệp vụ (Bắt buộc có người chịu trách nhiệm)</h6>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <form method="post" action="/Admin/YeuCau/Accept">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="maYeuCau" value="@yc?["MaYeuCau"]" />
+                        <button type="submit" class="btn btn-primary btn-sm fw-bold"><i class="bi bi-hand-index me-1"></i>1. Tiếp nhận thẩm định</button>
+                    </form>
+                </div>
+
+                <!-- Phê duyệt (tự động chuyển Trưởng nhóm nếu > 5tr hoặc ngoại lệ phí) -->
+                <form method="post" action="/Admin/YeuCau/Approve" class="border rounded-3 p-3 mb-3 bg-light">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="maYeuCau" value="@yc?["MaYeuCau"]" />
+                    <div class="fw-bold text-success mb-2">2. Phê duyệt yêu cầu (Vượt 5.000.000đ hoặc sửa phí ngoại lệ → tự động trình Trưởng nhóm/Quản lý)</div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label mb-0">Điều chỉnh phí (VNĐ)</label>
+                            <input type="number" name="phiPhatDieuChinh" class="form-control form-control-sm" value="@Convert.ToInt64(yc?["PhiPhat"])" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label mb-0">Lý do ngoại lệ phí (nếu sửa)</label>
+                            <input type="text" name="lyDoNgoaiLe" class="form-control form-control-sm" placeholder="VD: Khách VIP / y tế..." />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label mb-0">Ghi chú duyệt</label>
+                            <input type="text" name="ghiChu" class="form-control form-control-sm" placeholder="Ghi chú nội bộ..." />
+                        </div>
+                        <div class="col-12 mt-2">
+                            <button type="submit" class="btn btn-success btn-sm fw-bold"><i class="bi bi-check-circle me-1"></i>Phê duyệt &amp; Chuyển chi hoàn / Xuất vé</button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Yêu cầu bổ sung + Từ chối -->
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <form method="post" action="/Admin/YeuCau/RequestMoreInfo" class="border rounded-3 p-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="maYeuCau" value="@yc?["MaYeuCau"]" />
+                            <div class="fw-semibold mb-1">Yêu cầu khách bổ sung hồ sơ</div>
+                            <div class="input-group input-group-sm">
+                                <input type="text" name="noiDungYeuCau" class="form-control" placeholder="Cần bổ sung STK / giấy tờ..." required />
+                                <button type="submit" class="btn btn-warning fw-bold">Gửi</button>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="col-md-6">
+                        <form method="post" action="/Admin/YeuCau/Reject" class="border border-danger rounded-3 p-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="maYeuCau" value="@yc?["MaYeuCau"]" />
+                            <div class="fw-semibold text-danger mb-1">Từ chối yêu cầu (bắt buộc lý do)</div>
+                            <div class="input-group input-group-sm">
+                                <input type="text" name="lyDoTuChoi" class="form-control" placeholder="Lý do từ chối..." required />
+                                <button type="submit" class="btn btn-danger fw-bold">Từ chối</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (hoanTien != null && hoanTien.Rows.Count > 0)
+        {
+            <div class="card card-modern p-3 small">
+                <h6 class="fw-bold text-primary mb-2">Lệnh chi hoàn tiền (Bộ phận Thu ngân)</h6>
+                @foreach (DataRow ht in hoanTien.Rows)
+                {
+                    <div class="d-flex justify-content-between align-items-center border rounded p-2">
+                        <div>
+                            <strong>Hoàn #@ht["MaHoanTien"]</strong> — <span class="text-danger fw-bold">@Convert.ToDecimal(ht["SoTienHoan"]).ToString("N0")đ</span>
+                            <div class="text-muted">Thu ngân chi: <strong>@ht["TenNVChi"]</strong> • Mã GD chi: <code>@ht["MaGiaoDichChi"]</code></div>
+                        </div>
+                        <span class="badge @(ht["TrangThai"].ToString()=="Đã chi"?"bg-success":"bg-warning text-dark")">@ht["TrangThai"]</span>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- Cột phải: Dòng thời gian (Timeline) minh bạch -->
+    <div class="col-lg-5">
+        <div class="card card-modern p-3 small">
+            <h6 class="fw-bold mb-3"><i class="bi bi-clock-history text-danger me-1"></i>Dòng thời gian xử lý (Timeline)</h6>
+            @if (timeline.Count == 0)
+            {
+                <div class="text-muted">Chưa có lịch sử ghi nhận.</div>
+            }
+            else
+            {
+                <ul class="list-unstyled mb-0">
+                    @foreach (var item in timeline)
+                    {
+                        <li class="border-start border-3 border-danger ps-3 pb-3 position-relative">
+                            <div class="fw-bold">@item.HanhDong</div>
+                            <div class="text-muted">
+                                <span class="badge bg-secondary">@item.LoaiNguoiThucHien</span> @item.TenNguoiThucHien
+                                • @item.NgayTao.ToString("HH:mm:ss dd/MM/yyyy")
+                            </div>
+                            @if (!string.IsNullOrEmpty(item.GhiChu))
+                            {
+                                <div class="mt-1 bg-light p-2 rounded">@item.GhiChu</div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+</div>

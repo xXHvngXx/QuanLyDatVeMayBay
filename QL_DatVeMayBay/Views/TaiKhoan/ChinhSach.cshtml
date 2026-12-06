@@ -1,0 +1,48 @@
+@{
+    ViewData["Title"] = "Điều khoản & Chính sách Vận chuyển";
+    string slug = ViewBag.Slug ?? "DieuKienVanChuyen";
+}
+<div class="container my-5" style="max-width:860px;">
+    <div class="d-flex gap-2 mb-3 flex-wrap">
+        <a href="/ChinhSach/DieuKienVanChuyen" class="btn btn-sm @(slug=="DieuKienVanChuyen"?"btn-danger":"btn-outline-secondary")">Điều kiện vận chuyển</a>
+        <a href="/ChinhSach/HanhLy" class="btn btn-sm @(slug=="HanhLy"?"btn-danger":"btn-outline-secondary")">Chính sách Hành lý</a>
+        <a href="/ChinhSach/HoanHuy" class="btn btn-sm @(slug=="HoanHuy"?"btn-danger":"btn-outline-secondary")">Quy định Hoàn / Hủy / Đổi vé</a>
+        <a href="/ChinhSach/BaoMat" class="btn btn-sm @(slug=="BaoMat"?"btn-danger":"btn-outline-secondary")">Bảo mật thông tin</a>
+    </div>
+    <div class="card card-modern p-4 p-md-5">
+        @if (slug == "HanhLy")
+        {
+            <h4 class="fw-bold text-danger mb-3">Chính sách Hành lý SkyVN Air</h4>
+            <ul class="small lh-lg">
+                <li><strong>Hành lý xách tay miễn phí:</strong> Phổ thông 7kg (Linh hoạt 10kg), Thương gia 12kg, Hạng Nhất 14kg.</li>
+                <li><strong>Hành lý ký gửi miễn phí theo gói giá:</strong> ECO Tiết kiệm 0kg, ECO Tiêu chuẩn 20kg, ECO Linh hoạt 30kg, Thương gia 32kg, Hạng Nhất 40kg.</li>
+                <li><strong>Mua thêm hành lý trực tuyến:</strong> Hợp lệ trước giờ khởi hành tối thiểu 3 giờ.</li>
+            </ul>
+        }
+        else if (slug == "HoanHuy")
+        {
+            <h4 class="fw-bold text-danger mb-3">Quy định Hoàn, Hủy &amp; Đổi vé (Luật 72h &amp; Gói giá)</h4>
+            <ul class="small lh-lg">
+                <li><strong>Hủy vé trước &gt; 72 giờ:</strong> Hoàn theo tỷ lệ tối đa của gói giá (mặc định 80%, ECO Linh hoạt 90%, Thương gia 95%, Hạng Nhất 100%).</li>
+                <li><strong>Hủy vé từ 0–72 giờ trước bay:</strong> Hoàn 50% (tỷ lệ quy đổi theo gói giá).</li>
+                <li><strong>Chuyến bay bị hãng Hoãn / Hủy / Đổi giờ:</strong> Miễn phí 100% đổi chuyến hoặc hoàn 100% không phí phạt.</li>
+                <li><strong>Sửa thông tin hành khách:</strong> Chỉ cho phép sửa lỗi chính tả tối đa 3 ký tự, không áp dụng sau khi đã Check-in.</li>
+            </ul>
+        }
+        else if (slug == "BaoMat")
+        {
+            <h4 class="fw-bold text-danger mb-3">Chính sách Bảo mật &amp; An toàn Dữ liệu</h4>
+            <p class="small lh-lg">SkyVN Air mã hóa mật khẩu bằng PBKDF2-SHA256 (100.000 vòng), xác thực phiên bằng HttpOnly Cookie, chống truy cập trái phép (Anti-IDOR), giới hạn tốc độ tra cứu PNR và ghi nhật ký toàn bộ thao tác quan trọng.</p>
+        }
+        else
+        {
+            <h4 class="fw-bold text-danger mb-3">Điều kiện Vận chuyển Hàng không Nội địa SkyVN Air</h4>
+            <ul class="small lh-lg">
+                <li>Đóng bán vé trực tuyến trước giờ khởi hành <strong>60 phút</strong>.</li>
+                <li>Check-in trực tuyến mở từ <strong>24 giờ đến 1 giờ</strong> trước giờ bay; quầy sân bay nội địa đóng trước <strong>40 phút</strong>.</li>
+                <li>Hành khách người lớn bắt buộc xuất trình CCCD (12 số) hoặc Hộ chiếu hợp lệ; trẻ em dưới 14 tuổi dùng Giấy khai sinh bản gốc/trích lục.</li>
+                <li>Hóa đơn điện tử VAT được hỗ trợ xuất trong vòng <strong>72 giờ</strong> kể từ thời điểm thanh toán.</li>
+            </ul>
+        }
+    </div>
+</div>

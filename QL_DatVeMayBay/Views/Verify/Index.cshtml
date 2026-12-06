@@ -1,0 +1,47 @@
+@{
+    ViewData["Title"] = "Xác thực Chứng từ Điện tử";
+    bool found = ViewBag.Found == true;
+    var doc = ViewBag.Doc as Dictionary<string, object?>;
+}
+<div class="container my-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-7">
+            <div class="card card-modern p-4 p-md-5">
+                @if (!found || doc == null)
+                {
+                    <div class="text-center">
+                        <i class="bi bi-x-circle-fill text-danger display-4"></i>
+                        <h4 class="fw-bold mt-3">Không tìm thấy chứng từ hợp lệ</h4>
+                        <p class="text-muted">Mã xác thực <code>@ViewBag.Ma</code> không tồn tại trong hệ thống SkyVN Air.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="text-center border-bottom pb-3 mb-4">
+                        <i class="bi bi-patch-check-fill text-success display-4"></i>
+                        <h4 class="fw-bold text-success mt-2">CHỨNG TỪ ĐIỆN TỬ HỢP LỆ</h4>
+                        <div class="text-muted small">Được phát hành và ký số bởi hệ thống SkyVN Air</div>
+                    </div>
+                    <table class="table table-sm table-borderless">
+                        <tr><th style="width:38%">Mã xác thực QR:</th><td><code class="fw-bold text-danger">@doc["MaXacThuc"]</code></td></tr>
+                        <tr><th>Loại chứng từ:</th><td><span class="badge bg-dark">@doc["LoaiChungTu"]</span></td></tr>
+                        <tr><th>Tiêu đề:</th><td class="fw-bold">@doc["TieuDe"]</td></tr>
+                        <tr><th>Mã tham chiếu:</th><td class="fw-semibold">@doc["MaThamChieu"]</td></tr>
+                        <tr><th>Người lập phiếu:</th><td>@doc["NguoiLap"]</td></tr>
+                        <tr><th>Người phê duyệt:</th><td>@doc["NguoiDuyet"]</td></tr>
+                        <tr><th>Khách hàng / Người nhận:</th><td>@doc["NguoiNhan"]</td></tr>
+                        @if (doc["TongTien"] != null)
+                        {
+                            <tr><th>Tổng số tiền:</th><td class="fw-bold text-danger">@Convert.ToDecimal(doc["TongTien"]).ToString("N0") VNĐ</td></tr>
+                        }
+                        <tr><th>Thời điểm phát hành:</th><td>@Convert.ToDateTime(doc["NgayPhatHanh"]).ToString("HH:mm:ss dd/MM/yyyy")</td></tr>
+                        @if (!string.IsNullOrWhiteSpace(doc["DuLieuTomTat"]?.ToString()))
+                        {
+                            <tr><th>Tóm tắt dữ liệu:</th><td class="small text-muted">@doc["DuLieuTomTat"]</td></tr>
+                        }
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>

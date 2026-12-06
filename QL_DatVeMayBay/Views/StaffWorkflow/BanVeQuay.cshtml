@@ -1,0 +1,156 @@
+@using QL_DatVeMayBay.Security
+@using System.Data
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Bán vé tại Quầy (POS)";
+    var flights = ViewBag.Flights as DataTable;
+    var sales = ViewBag.CounterSales as DataTable;
+    var byStaff = ViewBag.SalesByStaff as DataTable;
+    string? lastPnr = TempData["LastCounterPnr"]?.ToString();
+}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="fw-bold mb-0"><i class="bi bi-ticket-detailed-fill text-danger me-2"></i>Bàn làm việc Bán vé tại Quầy (POS)</h4>
+    @if (!string.IsNullOrEmpty(lastPnr))
+    {
+        <div class="d-flex gap-2">
+            <a href="/Admin/BanVeQuay/ReceiptPdf?maDatCho=@lastPnr" class="btn btn-success btn-sm fw-bold"><i class="bi bi-printer me-1"></i>In Phiếu thu @lastPnr</a>
+            <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@lastPnr" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>In E-Ticket @lastPnr</a>
+        </div>
+    }
+</div>
+
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card card-modern p-3">
+            <h6 class="fw-bold text-danger mb-3">Lập đơn &amp; Xuất vé nhanh tại quầy</h6>
+            <form method="post" action="/Admin/BanVeQuay/Create" class="row g-2 small">
+                @Html.AntiForgeryToken()
+                <div class="col-md-7">
+                    <label class="form-label fw-semibold">Chuyến bay *</label>
+                    <select name="maChuyenBay" id="posFlightSel" class="form-select form-select-sm" onchange="loadPosSeats()" required>
+                        @if (flights != null)
+                        {
+                            foreach (DataRow f in flights.Rows)
+                            {
+                                <option value="@f["MaChuyenBay"]">@f["MaChuyenBay"] • @f["MaSanBayDi"]→@f["MaSanBayDen"] (@Convert.ToDateTime(f["NgayGioBay"]).ToString("dd/MM HH:mm")) — @Convert.ToDecimal(f["GiaVeCoBan"]).ToString("N0")đ</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label fw-semibold">Chọn ghế trống *</label>
+                    <select name="maGhe" id="posSeatSel" class="form-select form-select-sm" required></select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Họ tên hành khách *</label>
+                    <input name="tenHanhKhach" class="form-control form-control-sm text-uppercase" placeholder="NGUYEN VAN A" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Ngày sinh *</label>
+                    <input type="date" name="ngaySinh" class="form-control form-control-sm" value="1995-05-15" required />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">Loại giấy tờ</label>
+                    <select name="loaiGiayTo" class="form-select form-select-sm"><option>CCCD</option><option>Hộ chiếu</option></select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">Số CCCD / HC *</label>
+                    <input name="soGiayTo" class="form-control form-control-sm" placeholder="079095001234" required />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">SĐT khách *</label>
+                    <input name="sdt" class="form-control form-control-sm" placeholder="0909123456" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Email (tùy chọn)</label>
+                    <input type="email" name="email" class="form-control form-control-sm" placeholder="khach@gmail.com" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Phương thức thu</label>
+                    <select name="phuongThuc" class="form-select form-select-sm">
+                        <option value="Tiền mặt">Tiền mặt tại quầy</option>
+                        <option value="Thẻ ATM nội địa">Quẹt thẻ POS</option>
+                        <option value="VietQR">Chuyển khoản VietQR</option>
+                    </select>
+                </div>
+                <div class="col-12 mt-2 d-flex gap-2">
+                    <button type="submit" name="thuTienNgay" value="true" class="btn btn-danger btn-sm fw-bold flex-grow-1">Thu tiền &amp; Xuất vé ngay</button>
+                    <button type="submit" name="thuTienNgay" value="false" class="btn btn-outline-warning text-dark btn-sm fw-bold">Giữ chỗ 15 phút</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card card-modern p-3 mb-3 small">
+            <h6 class="fw-bold mb-2">Doanh số theo Nhân viên Bán vé</h6>
+            <table class="table table-sm mb-0">
+                <thead><tr><th>Nhân viên</th><th>Số đơn xuất</th><th>Doanh số (VNĐ)</th></tr></thead>
+                <tbody>
+                    @if (byStaff != null)
+                    {
+                        foreach (DataRow s in byStaff.Rows)
+                        {
+                            <tr><td><strong>@s["TenNV"]</strong> (@s["MaNV"])</td><td>@s["SoDon"]</td><td class="fw-bold text-success">@Convert.ToDecimal(s["DoanhSo"]).ToString("N0")đ</td></tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card card-modern p-3 small table-responsive">
+            <h6 class="fw-bold mb-2">Đơn bán tại quầy gần nhất</h6>
+            <table class="table table-sm mb-0">
+                <thead><tr><th>PNR</th><th>Khách</th><th>NV lập</th><th>Tổng</th><th>Chứng từ</th></tr></thead>
+                <tbody>
+                    @if (sales != null)
+                    {
+                        foreach (DataRow r in sales.Rows)
+                        {
+                            <tr>
+                                <td class="fw-bold text-danger">@r["MaDatCho"]</td>
+                                <td>@r["NguoiLienHe"]</td>
+                                <td>@r["TenNVBan"]</td>
+                                <td>@Convert.ToDecimal(r["TongTienSauGiam"]).ToString("N0")đ</td>
+                                <td class="text-nowrap">
+                                    @if (r["TrangThai"].ToString() == "Đã thanh toán")
+                                    {
+                                    <a href="/Admin/BanVeQuay/ReceiptPdf?maDatCho=@r["MaDatCho"]" class="btn btn-sm btn-outline-success py-0">Phiếu thu</a>
+                                    <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@r["MaDatCho"]" class="btn btn-sm btn-outline-danger py-0">E-Ticket</a>
+                                    }
+                                    else if (r["TrangThai"].ToString() == "Chờ thanh toán" &&
+                                        (User.HasStaffRole(1) || Equals(r["MaNV_TaoDon"], User.GetUserId())))
+                                    {
+                                        <form method="post" action="/Admin/BanVeQuay/Finish" class="d-flex flex-wrap gap-1">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maDatCho" value="@r["MaDatCho"]" />
+                                            <label class="visually-hidden" for="method_@r["MaDatCho"]">Phương thức thu</label>
+                                            <select name="phuongThuc" id="method_@r["MaDatCho"]" class="form-select form-select-sm w-auto">
+                                                <option value="Tiền mặt">Tiền mặt</option><option value="Thẻ ATM nội địa">POS</option>
+                                                <option value="VietQR">VietQR</option>
+                                            </select>
+                                            <button type="submit" name="thuTien" value="true" class="btn btn-sm btn-success">Thu tiền</button>
+                                            <button type="submit" name="thuTien" value="false" class="btn btn-sm btn-outline-danger">Hủy giữ chỗ</button>
+                                        </form>
+                                    }
+                                    else { <span class="text-muted">@r["TrangThai"]</span> }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<script>
+    async function loadPosSeats() {
+        const cb = document.getElementById('posFlightSel')?.value; if (!cb) return;
+        const r = await fetch(`/Booking/GetAvailableSeats?maChuyenBay=${encodeURIComponent(cb)}`);
+        const seats = await r.json();
+        const sel = document.getElementById('posSeatSel');
+        sel.innerHTML = seats.slice(0, 60).map(s => `<option value="${s.maGhe}">${s.soGhe} (${s.maHangGhe} - ${Number(s.giaThucTe).toLocaleString('vi-VN')}đ)</option>`).join('');
+    }
+    document.addEventListener('DOMContentLoaded', loadPosSeats);
+</script>

@@ -1,0 +1,223 @@
+@using QL_DatVeMayBay.Security
+@{
+    bool isAuth = User?.Identity?.IsAuthenticated == true;
+    bool isKH = User.IsCustomer();
+    bool isNV = User.IsStaff();
+    string displayName = isAuth ? User.GetDisplayName() : "";
+    string roleLabel = isNV ? User.GetRoleName() : "";
+    string curPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "/";
+}
+<!DOCTYPE html>
+<html lang="vi" data-bs-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - SkyVN Air | Bay là thích ngay!</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="d-flex flex-column min-vh-100" data-sky-auth="@(isAuth ? "1" : "0")">
+    <!-- 1. THANH THÔNG BÁO ĐỎ TRÊN CÙNG -->
+    <div class="vj-top-bar py-2 no-print">
+        <div class="container d-flex justify-content-between align-items-center gap-2">
+            <div class="text-truncate small">
+                <span class="fw-bold">[THÔNG BÁO]</span> Mở bán vé Tết 2027 &amp; Ưu đãi giảm đến 20% khi nhập mã <strong>HE2026</strong> tại SkyVN Air.
+            </div>
+            <div class="d-flex align-items-center gap-2 gap-md-3 small flex-shrink-0">
+                <a href="/TrangThaiChuyenBay" class="text-white text-decoration-none opacity-90 d-none d-md-inline">
+                    <i class="bi bi-broadcast me-1"></i>Trạng thái chuyến bay
+                </a>
+                <button type="button" id="themeToggleBtn" class="btn btn-sm btn-outline-light py-0 px-2 rounded-pill" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng hoặc Tối">
+                    <i class="bi bi-moon-stars" id="themeIcon"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. NAVBAR CHÍNH (Tách rõ Khách chưa ĐN / Khách đã ĐN / Nhân viên) -->
+    <header class="sticky-top no-print">
+        <nav class="navbar navbar-expand-lg vj-navbar py-2">
+            <div class="container">
+                <a class="navbar-brand vj-logo d-flex align-items-center" asp-controller="Home" asp-action="Index">
+                    SkyVN Air<span>.com</span>
+                </a>
+                <span class="text-muted mx-2 d-none d-lg-inline">|</span>
+
+                <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-label="Mở menu điều hướng">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <div class="collapse navbar-collapse" id="mainNav">
+                    @if (isNV)
+                    {
+                        <!-- Nhân viên đang xem giao diện công khai: chỉ hiện nút về Bàn làm việc, không trộn menu khách -->
+                        <div class="me-auto my-2 my-lg-0 d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 rounded-pill">
+                                <i class="bi bi-person-badge me-1"></i>Bạn đang đăng nhập tài khoản Nhân viên (@roleLabel)
+                            </span>
+                            <a href="/Admin/ViecCuaToi" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+                                <i class="bi bi-speedometer2 me-1"></i>Về bàn làm việc
+                            </a>
+                        </div>
+                    }
+                    else
+                    {
+                        <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+                            <li class="nav-item">
+                                <a class="nav-link vj-nav-link @(curPath == "/" ? "text-danger fw-bold" : "")" asp-controller="Home" asp-action="Index">Tìm chuyến bay</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/uudai") ? "text-danger fw-bold" : "")" href="/UuDai">Ưu đãi</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/checkin") ? "text-danger fw-bold" : "")" asp-controller="CheckIn" asp-action="Index">Làm thủ tục trực tuyến</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/booking/lookup") ? "text-danger fw-bold" : "")" asp-controller="BookingLookup" asp-action="Lookup" title="Tra cứu bằng Mã đặt chỗ (PNR)">Tra cứu vé</a>
+                            </li>
+                            <li class="nav-item">
+                                @if (isKH)
+                                {
+                                    <a class="nav-link vj-nav-link @(curPath.StartsWith("/booking/mybookings") ? "text-danger fw-bold" : "text-danger")" asp-controller="BookingLookup" asp-action="MyBookings">Chuyến bay của tôi</a>
+                                }
+                                else
+                                {
+                                    <a class="nav-link vj-nav-link text-muted" asp-controller="Account" asp-action="Login" asp-route-returnUrl="/Booking/MyBookings" title="Cần đăng nhập để xem lịch sử chuyến bay">
+                                        Chuyến bay của tôi <i class="bi bi-lock-fill small ms-1 opacity-75" aria-hidden="true"></i>
+                                    </a>
+                                }
+                            </li>
+                            <li class="nav-item">
+                                @if (isKH)
+                                {
+                                    <a class="nav-link vj-nav-link @(curPath.StartsWith("/hotro") ? "text-danger fw-bold" : "")" href="/HoTro"><i class="bi bi-chat-dots me-1"></i>Hộp thư hỗ trợ</a>
+                                }
+                                else
+                                {
+                                    <a class="nav-link vj-nav-link text-muted" asp-controller="Account" asp-action="Login" asp-route-returnUrl="/HoTro" title="Cần đăng nhập để nhắn tin trực tiếp với CSKH">
+                                        Hỗ trợ <i class="bi bi-lock-fill small ms-1 opacity-75" aria-hidden="true"></i>
+                                    </a>
+                                }
+                            </li>
+                        </ul>
+                    }
+
+                    <div class="d-flex align-items-center gap-2 gap-md-3 small">
+                        <span class="text-muted d-none d-xl-inline"><i class="bi bi-headset me-1"></i>1900 1008</span>
+
+                        <!-- Chuông thông báo: luôn hiển thị, khách chưa ĐN bấm vào thấy hộp giải thích + nút ĐN -->
+                        <div class="dropdown">
+                            <button class="btn btn-light btn-sm rounded-circle position-relative" type="button" id="notifBellBtn" data-bs-toggle="dropdown" aria-expanded="false" title="Thông báo" aria-label="Mở hộp thông báo">
+                                <i class="bi bi-bell-fill text-danger"></i>
+                                <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size:0.65rem;">0</span>
+                            </button>
+                            <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 rounded-4 overflow-hidden" style="width: 340px; max-height: 420px; overflow-y:auto;">
+                                <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom bg-light">
+                                    <span class="fw-bold small">Thông báo</span>
+                                    @if (isAuth)
+                                    {
+                                        <a asp-controller="ThongBao" asp-action="Index" class="small text-danger text-decoration-none fw-semibold">Xem tất cả</a>
+                                    }
+                                </div>
+                                @if (isAuth)
+                                {
+                                    <div id="notifDropdownList" class="list-group list-group-flush small">
+                                        <div class="p-3 text-center text-muted">Đang tải thông báo...</div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="p-3 text-center small">
+                                        <i class="bi bi-bell-fill text-danger fs-3 d-block mb-2 opacity-75"></i>
+                                        <div class="fw-semibold mb-1">Theo dõi chuyến bay &amp; thanh toán tức thì</div>
+                                        <p class="text-muted mb-3">Đăng nhập để xem thông báo về giờ bay, duyệt chuyển khoản và kết quả xử lý yêu cầu của bạn.</p>
+                                        <div class="d-flex gap-2 justify-content-center">
+                                            <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/ThongBao" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">Đăng nhập</a>
+                                            <a asp-controller="Account" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        @if (isAuth)
+                        {
+                            <div class="dropdown">
+                                <a class="fw-semibold text-dark text-decoration-none dropdown-toggle d-inline-flex align-items-center gap-1" href="#" data-bs-toggle="dropdown">
+                                    <i class="bi bi-person-circle text-danger fs-5"></i>
+                                    <span>@displayName</span>
+                                    @if (!string.IsNullOrEmpty(roleLabel))
+                                    {
+                                        <span class="badge bg-danger ms-1">@roleLabel</span>
+                                    }
+                                </a>
+                                <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 small rounded-3">
+                                    @if (isKH)
+                                    {
+                                        <li><a class="dropdown-item" href="/TaiKhoan"><i class="bi bi-person-vcard me-2 text-danger"></i>Hồ sơ &amp; SkyMiles</a></li>
+                                        <li><a class="dropdown-item" href="/TaiKhoan#savedPax"><i class="bi bi-people me-2 text-danger"></i>Hành khách đã lưu</a></li>
+                                        <li><a class="dropdown-item" asp-controller="BookingLookup" asp-action="MyBookings"><i class="bi bi-ticket-perforated me-2 text-danger"></i>Chuyến bay của tôi</a></li>
+                                        <li><a class="dropdown-item" href="/HoTro"><i class="bi bi-chat-heart me-2 text-danger"></i>Hộp thư hỗ trợ</a></li>
+                                    }
+                                    @if (isNV)
+                                    {
+                                        <li><a class="dropdown-item fw-semibold text-danger" href="/Admin/ViecCuaToi"><i class="bi bi-speedometer2 me-2"></i>Về bàn làm việc</a></li>
+                                    }
+                                    <li><a class="dropdown-item" asp-controller="ThongBao" asp-action="Index"><i class="bi bi-bell me-2"></i>Trung tâm thông báo</a></li>
+                                    <li><hr class="dropdown-divider" /></li>
+                                    <li><a class="dropdown-item text-danger" asp-controller="Account" asp-action="Logout"><i class="bi bi-box-arrow-right me-2"></i>Đăng xuất</a></li>
+                                </ul>
+                            </div>
+                        }
+                        else
+                        {
+                            <a class="btn btn-vj-yellow btn-sm px-3 px-md-4 py-2 rounded-pill" asp-controller="Account" asp-action="Login">
+                                Đăng nhập
+                            </a>
+                            <a class="btn btn-outline-danger btn-sm px-3 py-2 rounded-pill fw-semibold" asp-controller="Account" asp-action="Register">
+                                Đăng ký
+                            </a>
+                        }
+                    </div>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <main class="flex-grow-1">
+        @await Html.PartialAsync("_Flash")
+        @RenderBody()
+    </main>
+
+    <!-- Toast Container toàn cục -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3 no-print" id="skyToastContainer" style="z-index: 1090;"></div>
+
+    @await Html.PartialAsync("_ChatWidget")
+
+    <footer class="bg-light text-secondary py-4 mt-5 no-print border-top">
+        <div class="container">
+            <div class="row align-items-center small">
+                <div class="col-md-6 text-center text-md-start mb-2 mb-md-0">
+                    <span class="fw-bold text-danger fst-italic">SkyVN Air.com</span> — Hệ Thống Quản Lý Đặt Vé Máy Bay Nội Địa Việt Nam
+                </div>
+                <div class="col-md-6 text-center text-md-end">
+                    <a href="/ChinhSach/DieuKienVanChuyen" class="text-secondary text-decoration-none me-2">Điều kiện vận chuyển</a> •
+                    <a href="/ChinhSach/HanhLy" class="text-secondary text-decoration-none mx-2">Hành lý</a> •
+                    <a href="/ChinhSach/HoanHuy" class="text-secondary text-decoration-none mx-2">Hoàn hủy 72h</a> •
+                    <a href="/ChinhSach/BaoMat" class="text-secondary text-decoration-none ms-2">Bảo mật</a>
+                    <div class="mt-1">Đồ án Phân tích Thiết kế Hệ thống Thông tin - Nhóm 10 (HUIT) &copy; 2026</div>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,741 @@
+@using System.Data
+@using QL_DatVeMayBay.Security
+@{
+    ViewData["Title"] = "Tra cứu vé / Mã đặt chỗ (PNR)";
+    var don = ViewBag.DonDatCho as DataRow;
+    var ves = ViewBag.DanhSachVe as DataTable;
+    var refundMap = ViewBag.RefundPreview as Dictionary<string, DataRow>;
+    var cbKhac = ViewBag.ChuyenBayKhac as DataTable;
+    var pendingExchanges = ViewBag.PendingExchanges as DataTable;
+    var reviews = ViewBag.ReviewOptions as List<QL_DatVeMayBay.Models.FlightReviewOption> ?? [];
+    var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
+    bool isAuth = ViewBag.CanMutate == true;
+    bool isKH = isAuth && User.IsCustomer();
+    bool isNV = isAuth && User.IsStaff();
+    string currentUrl = Context.Request.Path + Context.Request.QueryString;
+}
+
+<div class="container my-4 my-md-5">
+    <!-- Thanh đường dẫn -->
+    <nav aria-label="breadcrumb" class="small mb-3">
+        <ol class="breadcrumb mb-0">
+            <li class="breadcrumb-item"><a asp-controller="Home" asp-action="Index" class="text-decoration-none">Trang chủ</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Tra cứu vé / Mã đặt chỗ</li>
+        </ol>
+    </nav>
+
+    <!-- Khung tìm kiếm mã đặt chỗ -->
+    <div class="row justify-content-center mb-4">
+        <div class="col-lg-9">
+            <div class="card card-modern p-4 shadow-sm border-0 rounded-4">
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+                    <h4 class="fw-bold mb-0">
+                        <i class="bi bi-ticket-perforated-fill text-danger me-2"></i>Tra cứu vé &amp; Quản lý đặt chỗ
+                        <button type="button" class="sky-help-tip" data-bs-toggle="popover"
+                                data-bs-title="Mã đặt chỗ (PNR) là gì?"
+                                data-bs-content="PNR là mã hồ sơ gồm 8 ký tự (VD: PNR00001) được cấp ngay sau khi đặt vé, dùng để xem hành trình, làm thủ tục, xuất hóa đơn hoặc gửi yêu cầu đổi/hủy."
+                                aria-label="Giải thích mã đặt chỗ PNR">?</button>
+                    </h4>
+                    @if (!isAuth)
+                    {
+                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill px-3 py-2 small">
+                            <i class="bi bi-shield-check text-danger me-1"></i>Chế độ xem nhanh — Cần đăng nhập để gửi yêu cầu thay đổi
+                        </span>
+                    }
+                </div>
+                <p class="text-muted small mb-3">Trang này giúp bạn xem tình trạng đặt chỗ, tải vé điện tử PDF, xuất hóa đơn VAT, đổi ghế, mua thêm hành lý hoặc gửi yêu cầu đổi/hủy vé.</p>
+
+                <form method="get" asp-controller="BookingLookup" asp-action="Lookup" class="row g-2">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold mb-1" for="pnrInput">Mã đặt chỗ (PNR)</label>
+                        <input id="pnrInput" type="text" name="maDatCho" class="form-control form-control-lg text-uppercase" placeholder="VD: PNR00001" value="@Context.Request.Query["maDatCho"]" required />
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold mb-1" for="verifyInput">
+                            Họ tên hành khách hoặc SĐT đặt vé @(isAuth ? "(tùy chọn nếu là chủ đơn)" : "(bắt buộc xác minh)")
+                        </label>
+                        <input id="verifyInput" type="text" name="hoTenHoacSdt" class="form-control form-control-lg" placeholder="VD: 0901000001 hoặc NGUYEN DUYEN AN" value="@Context.Request.Query["hoTenHoacSdt"]" />
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                        <button type="submit" class="btn btn-danger btn-lg fw-bold w-100">Tra cứu</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    @if (ViewBag.NotFound != null)
+    {
+        <div class="sky-empty-state mx-auto mb-4" style="max-width:680px;">
+            <i class="bi bi-search text-danger display-5 d-block mb-2 opacity-75"></i>
+            <h5 class="fw-bold mb-1">Không tìm thấy hoặc chưa xác minh được hồ sơ</h5>
+            <p class="text-muted small mb-3">@ViewBag.NotFound</p>
+            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                @if (!isAuth)
+                {
+                    <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@currentUrl" class="btn btn-danger btn-sm rounded-pill px-4 fw-semibold">
+                        <i class="bi bi-box-arrow-in-right me-1"></i>Đăng nhập để xem vé của bạn
+                    </a>
+                }
+                <a asp-controller="Home" asp-action="Index" class="btn btn-outline-secondary btn-sm rounded-pill px-3">Tìm chuyến bay mới</a>
+            </div>
+        </div>
+    }
+
+    @if (don != null)
+    {
+        string pnr = don["MaDatCho"].ToString()!;
+        string status = don["TrangThaiDonHang"].ToString()!;
+        bool duocXuatHD = Convert.ToInt32(don["DuocXuatHoaDon72h"]) == 1;
+        bool hasInvoice = don["MaHD"] != DBNull.Value && !string.IsNullOrWhiteSpace(don["MaHD"].ToString());
+        bool isPaid = status == "Đã thanh toán";
+        string statusBadgeCls = isPaid ? "bg-success" : status == "Chờ duyệt thanh toán" ? "bg-info text-dark" : status == "Đã hủy" ? "bg-danger" : "bg-warning text-dark";
+        string lookupSelfUrl = $"/Booking/Lookup?maDatCho={Uri.EscapeDataString(pnr)}";
+
+        <!-- 1. THẺ TÓM TẮT ĐƠN ĐẶT CHỖ -->
+        <div class="card card-modern border-0 shadow-sm rounded-4 p-4 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 border-bottom pb-3 mb-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                        <h5 class="fw-bold mb-0">Hồ sơ đặt chỗ <span class="text-danger">@pnr</span></h5>
+                        <span class="badge bg-dark">@don["LoaiHanhTrinh"]</span>
+                        <span class="badge @statusBadgeCls fs-6">@status</span>
+                    </div>
+                    <div class="small text-muted">
+                        Người đặt: <strong>@don["TenKH"]</strong> • SĐT: <strong>@don["SDT"]</strong> •
+                        Ngày đặt: @Convert.ToDateTime(don["NgayDat"]).ToString("dd/MM/yyyy HH:mm")
+                        @if (hasInvoice)
+                        {
+                            <span> • Mã hóa đơn: <strong class="text-success">@don["MaHD"]</strong> (@don["PhuongThucThanhToan"])</span>
+                        }
+                    </div>
+                </div>
+                <div class="text-md-end">
+                    <div class="small text-muted">Dịch vụ mua thêm</div>
+                    <div class="fw-bold text-primary fs-6">@Convert.ToDecimal(don["TienDichVuThem"]).ToString("N0") đ</div>
+                    @if (status == "Chờ thanh toán")
+                    {
+                        <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-warning btn-sm rounded-pill fw-bold mt-2">
+                            <i class="bi bi-qr-code me-1"></i>Tiếp tục thanh toán ngay
+                        </a>
+                    }
+                    else if (status == "Chờ duyệt thanh toán")
+                    {
+                        <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill fw-semibold mt-2">
+                            <i class="bi bi-hourglass-split me-1"></i>Xem trạng thái duyệt chuyển khoản
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <!-- 2. BẠN MUỐN LÀM GÌ? (NHÓM THẺ HÀNH ĐỘNG RÕ RÀNG, KHÔNG DỒN 17 NÚT) -->
+            <div class="mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-grid-fill text-danger me-1"></i>Bạn muốn làm gì với hồ sơ @pnr?</h6>
+                <span class="small text-muted">Bấm vào một thẻ bên dưới để mở đúng thao tác cần dùng</span>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <!-- Nhóm 1: Vé & Hóa đơn -->
+                <div class="col-md-6 col-lg-3">
+                    @if (isAuth)
+                    {
+                        <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@pnr" class="sky-action-card" data-no-fade="1">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-danger-subtle text-danger">Vé &amp; Chứng từ</span>
+                                    <i class="bi bi-file-earmark-pdf-fill text-danger fs-4"></i>
+                                </div>
+                                <div class="fw-bold">Tải Vé điện tử (PDF)</div>
+                                <div class="small text-muted mt-1">Bản PDF tiếng Việt kèm mã QR xác thực chính hãng.</div>
+                            </div>
+                        </a>
+                    }
+                    else
+                    {
+                        <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@lookupSelfUrl" asp-route-postAction="/Booking/ExportETicketPdf" class="sky-action-card">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-danger-subtle text-danger">Vé &amp; Chứng từ</span>
+                                    <i class="bi bi-lock-fill text-danger fs-5"></i>
+                                </div>
+                                <div class="fw-bold">Tải Vé điện tử (PDF)</div>
+                                <div class="small text-muted mt-1">Đăng nhập tài khoản đặt vé để tải tệp PDF có mã QR.</div>
+                            </div>
+                        </a>
+                    }
+                </div>
+
+                <div class="col-md-6 col-lg-3">
+                    <a asp-controller="Document" asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="sky-action-card">
+                        <div>
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <span class="badge bg-secondary-subtle text-body">Vé &amp; Chứng từ</span>
+                                <i class="bi bi-file-earmark-text text-secondary fs-4"></i>
+                            </div>
+                            <div class="fw-bold">Xem Xác nhận Hành trình</div>
+                            <div class="small text-muted mt-1">Xem chi tiết chặng bay, giờ khởi hành và hành khách.</div>
+                        </div>
+                    </a>
+                </div>
+
+                <div class="col-md-6 col-lg-3">
+                    @if (hasInvoice && isAuth)
+                    {
+                        <a asp-controller="Document" asp-action="Invoice" asp-route-maDatCho="@pnr" class="sky-action-card">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-success-subtle text-success">Hóa đơn VAT</span>
+                                    <i class="bi bi-printer-fill text-success fs-4"></i>
+                                </div>
+                                <div class="fw-bold">Xem &amp; In Hóa đơn VAT</div>
+                                <div class="small text-muted mt-1">Xem hóa đơn điện tử kèm số tiền đọc bằng chữ.</div>
+                            </div>
+                        </a>
+                    }
+                    else if (hasInvoice && !isAuth)
+                    {
+                        <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@lookupSelfUrl" asp-route-postAction="/Booking/Invoice" class="sky-action-card">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-success-subtle text-success">Hóa đơn VAT</span>
+                                    <i class="bi bi-lock-fill text-success fs-5"></i>
+                                </div>
+                                <div class="fw-bold">Xem &amp; In Hóa đơn VAT</div>
+                                <div class="small text-muted mt-1">Đăng nhập bằng tài khoản đặt vé để mở hóa đơn.</div>
+                            </div>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="sky-action-card is-disabled" aria-disabled="true">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-secondary-subtle text-secondary">Hóa đơn VAT</span>
+                                    <i class="bi bi-receipt text-muted fs-4"></i>
+                                </div>
+                                <div class="fw-bold">Hóa đơn VAT chưa sẵn sàng</div>
+                                <div class="sky-disabled-hint"><i class="bi bi-info-circle"></i>Chỉ xuất hóa đơn sau khi đơn đã được thanh toán.</div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="col-md-6 col-lg-3">
+                    @if (hasInvoice && duocXuatHD && isKH)
+                    {
+                        <button type="button" class="sky-action-card" data-bs-toggle="modal" data-bs-target="#vatModal">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-success-subtle text-success">Hạn 72 giờ</span>
+                                    <i class="bi bi-building-check text-success fs-4"></i>
+                                </div>
+                                <div class="fw-bold">Cập nhật VAT Công ty</div>
+                                <div class="small text-muted mt-1">Điền Mã số thuế doanh nghiệp (10 hoặc 13 chữ số).</div>
+                            </div>
+                        </button>
+                    }
+                    else if (hasInvoice && duocXuatHD && !isAuth)
+                    {
+                        <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@lookupSelfUrl" asp-route-postAction="/Booking/RequestVatInvoice" class="sky-action-card">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-success-subtle text-success">Hạn 72 giờ</span>
+                                    <i class="bi bi-lock-fill text-success fs-5"></i>
+                                </div>
+                                <div class="fw-bold">Yêu cầu xuất VAT</div>
+                                <div class="small text-muted mt-1">Đăng nhập để điền thông tin cá nhân hoặc công ty.</div>
+                            </div>
+                        </a>
+                    }
+                    else if (hasInvoice && !duocXuatHD)
+                    {
+                        <div class="sky-action-card is-disabled" aria-disabled="true">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-warning-subtle text-dark">Quá hạn 72h</span>
+                                    <i class="bi bi-clock-history text-warning fs-4"></i>
+                                </div>
+                                <div class="fw-bold">Đã quá 72h xuất VAT</div>
+                                <div class="sky-disabled-hint"><i class="bi bi-info-circle"></i>Đã quá 72 giờ từ lúc thanh toán. Hãy nhắn CSKH nếu cần hỗ trợ.</div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <a href="@(isKH ? $"/HoTro?chuDe=H%E1%BB%97%20tr%E1%BB%A3%20%C4%91%C6%A1n%20v%C3%A9&pnr={pnr}" : $"/Account/Login?returnUrl={Uri.EscapeDataString("/HoTro")}")" class="sky-action-card">
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="badge bg-info-subtle text-primary">Hỗ trợ</span>
+                                    <i class="bi bi-chat-dots-fill text-primary fs-4"></i>
+                                </div>
+                                <div class="fw-bold">Nhắn tin với CSKH</div>
+                                <div class="small text-muted mt-1">Trao đổi trực tiếp với nhân viên về đơn @pnr.</div>
+                            </div>
+                        </a>
+                    }
+                </div>
+
+                <!-- Nhóm 2: Mua thêm dịch vụ & Chat CSKH (khi đơn đã thanh toán) -->
+                @if (hasInvoice)
+                {
+                    <div class="col-md-6">
+                        @if (isKH)
+                        {
+                            <button type="button" class="sky-action-card" data-bs-toggle="modal" data-bs-target="#lookupAddonModal">
+                                <div class="d-flex align-items-center justify-content-between gap-3">
+                                    <div>
+                                        <span class="badge bg-primary-subtle text-primary mb-1">Dịch vụ chuyến bay</span>
+                                        <div class="fw-bold">Mua thêm Hành lý ký gửi / Suất ăn (VietQR)</div>
+                                        <div class="small text-muted">Áp dụng trước giờ khởi hành tối thiểu 3 giờ.</div>
+                                    </div>
+                                    <i class="bi bi-bag-plus-fill text-primary fs-2 flex-shrink-0"></i>
+                                </div>
+                            </button>
+                        }
+                        else
+                        {
+                            <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@lookupSelfUrl" asp-route-postAction="/Booking/BuyAddonAfterBooking" class="sky-action-card">
+                                <div class="d-flex align-items-center justify-content-between gap-3">
+                                    <div>
+                                        <span class="badge bg-primary-subtle text-primary mb-1">Dịch vụ chuyến bay</span>
+                                        <div class="fw-bold">Đăng nhập để mua thêm Hành lý / Suất ăn</div>
+                                        <div class="small text-muted">Cần xác thực tài khoản đặt vé trước khi thanh toán dịch vụ.</div>
+                                    </div>
+                                    <i class="bi bi-lock-fill text-primary fs-3 flex-shrink-0"></i>
+                                </div>
+                            </a>
+                        }
+                    </div>
+                    <div class="col-md-6">
+                        <a href="@(isKH ? $"/HoTro?chuDe=H%E1%BB%A7y%20%2F%20%C4%90%E1%BB%95i%20v%C3%A9&pnr={pnr}" : $"/Account/Login?returnUrl={Uri.EscapeDataString("/HoTro")}")" class="sky-action-card">
+                            <div class="d-flex align-items-center justify-content-between gap-3">
+                                <div>
+                                    <span class="badge bg-danger-subtle text-danger mb-1">Cần giúp đỡ?</span>
+                                    <div class="fw-bold">@(isKH ? "Chat trực tiếp với CSKH về hồ sơ này" : "Đăng nhập để chat trực tiếp với CSKH")</div>
+                                    <div class="small text-muted">Nhân viên sẽ thấy sẵn mã PNR @pnr của bạn để hỗ trợ nhanh.</div>
+                                </div>
+                                <i class="bi bi-headset text-danger fs-2 flex-shrink-0"></i>
+                            </div>
+                        </a>
+                    </div>
+                }
+            </div>
+
+            <!-- 3. DANH SÁCH TỪNG VÉ & KHUNG THAO TÁC (ACCORDION: MỖI LẦN CHỈ MỞ 1 KHUNG) -->
+            <h6 class="fw-bold mb-3"><i class="bi bi-people-fill text-danger me-1"></i>Chi tiết từng vé hành khách</h6>
+
+            @if (ves != null)
+            {
+                foreach (DataRow v in ves.Rows)
+                {
+                    string maVe = v["MaVe"].ToString()!;
+                    string safeId = maVe.Replace("-", "_");
+                    string trangThaiVe = v["TrangThaiVe"].ToString()!;
+                    string maCB = v["MaChuyenBay"].ToString()!;
+                    DateTime gioBay = Convert.ToDateTime(v["NgayGioBay"]);
+                    double hoursToFlight = (gioBay - DateTime.Now).TotalHours;
+                    string flightStatus = v["TinhTrangChuyen"].ToString()!;
+                    bool departed = hoursToFlight <= 0 || flightStatus is "Đã cất cánh" or "Đã hạ cánh";
+                    bool operational = !departed && flightStatus != "Đã hủy";
+                    bool canCheckInWindow = operational && flightStatus is not ("Đã đóng cửa" or "Đóng check-in")
+                        && hoursToFlight <= 24 && hoursToFlight >= 1;
+                    var exchangeFlights = cbKhac?.AsEnumerable()
+                        .Where(row => Equals(row["MaVe"], v["MaVe"]))
+                        .ToList() ?? [];
+                    bool canExchange = hoursToFlight >= 24 && exchangeFlights.Count > 0 && v["LoaiHanhKhach"].ToString() != "Em bé";
+                    DataRow? refInfo = (refundMap != null && refundMap.ContainsKey(maVe)) ? refundMap[maVe] : null;
+                    string accGroupId = $"ticketActions_{safeId}";
+
+                    <div class="border rounded-4 p-3 mb-3 bg-body-tertiary">
+                        <div class="row align-items-center g-3">
+                            <div class="col-lg-6">
+                                <div class="d-flex align-items-center gap-1 flex-wrap mb-1">
+                                    <span class="badge bg-dark">@maVe</span>
+                                    <span class="badge @(v["HuongBay"].ToString() == "VE" ? "bg-info text-dark" : "bg-danger")">
+                                        @(v["HuongBay"].ToString() == "VE" ? $"Lượt về • Chặng {v["ThuTuChang"]}" : $"Lượt đi • Chặng {v["ThuTuChang"]}")
+                                    </span>
+                                    <span class="badge @(trangThaiVe == "Đã hủy" ? "bg-danger" : trangThaiVe == "Đã Check-in" ? "bg-success" : "bg-primary")">@trangThaiVe</span>
+                                    @if (departed) { <span class="badge bg-secondary">Đã khởi hành</span> }
+                                </div>
+                                <h6 class="fw-bold mt-2 mb-1">@v["TenHanhKhach"] <span class="fw-normal text-muted small">(@v["LoaiHanhKhach"])</span></h6>
+                                <div class="small text-muted">
+                                    @v["LoaiGiayTo"]: <strong>@v["SoGiayTo"]</strong> •
+                                    Chuyến <strong>@maCB</strong> (@v["MaSanBayDi"] → @v["MaSanBayDen"]) •
+                                    Ghế <strong class="text-danger">@v["SoGhe"]</strong> (@v["TenHangGhe"])
+                                </div>
+                                <div class="small text-muted">
+                                    Khởi hành: <strong>@gioBay.ToString("HH:mm dd/MM/yyyy")</strong> •
+                                    Tổng vé: <strong>@Convert.ToDecimal(v["GiaVe"]).ToString("N0")đ</strong>
+                                </div>
+                            </div>
+
+                            <div class="col-lg-6 text-lg-end">
+                                @if (operational && trangThaiVe == "Đã xuất vé")
+                                {
+                                    @if (refInfo != null)
+                                    {
+                                        <div class="small text-muted mb-2">
+                                            Luật hoàn 72h: Còn <strong>@refInfo["GioConLai"] giờ</strong> trước bay → Hoàn ước tính <strong class="text-success">@refInfo["PhanTramHoan"]% (@Convert.ToDecimal(refInfo["SoTienHoan"]).ToString("N0")đ)</strong>
+                                        </div>
+                                    }
+
+                                    <div class="d-inline-flex flex-wrap gap-2 justify-content-lg-end">
+                                        @if (trangThaiVe == "Đã xuất vé")
+                                        {
+                                            if (canCheckInWindow)
+                                            {
+                                                <a asp-controller="CheckIn" asp-action="Index" asp-route-maDatCho="@pnr" asp-route-tenHanhKhach="@v["TenHanhKhach"]" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
+                                                    <i class="bi bi-qr-code me-1"></i>Làm thủ tục ngay
+                                                </a>
+                                            }
+                                            else
+                                            {
+                                                <span class="d-inline-flex flex-column align-items-lg-end">
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" disabled>
+                                                        <i class="bi bi-qr-code me-1"></i>Làm thủ tục
+                                                    </button>
+                                                    <span class="sky-disabled-hint">@(hoursToFlight > 24 ? "Mở làm thủ tục trước giờ bay 24 giờ" : "Đã đóng làm thủ tục trực tuyến (< 1 giờ)")</span>
+                                                </span>
+                                            }
+                                        }
+
+                                        @if (isKH || isNV)
+                                        {
+                                            @if (trangThaiVe == "Đã xuất vé" && v["LoaiHanhKhach"].ToString() != "Em bé")
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-warning text-dark rounded-pill px-3 fw-semibold"
+                                                        data-bs-toggle="collapse" data-bs-target="#seatSwap_@safeId"
+                                                        onclick="loadAvailableSeatOptions('@maCB', 'swapSelect_@safeId', '@v["MaHangGhe"]')">
+                                                    <i class="bi bi-grid-3x3-gap me-1"></i>Đổi ghế
+                                                </button>
+                                            }
+                                            @if (canExchange)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
+                                                        data-bs-toggle="collapse" data-bs-target="#change_@safeId"
+                                                        onclick="loadSeatsForFlight('flightSelect_@safeId', 'seatSelect_@safeId', 'hangInput_@safeId')">
+                                                    <i class="bi bi-arrow-left-right me-1"></i>Đổi chuyến
+                                                </button>
+                                            }
+                                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
+                                                    data-bs-toggle="collapse" data-bs-target="#cancel_@safeId">
+                                                <i class="bi bi-x-circle me-1"></i>Hủy vé
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold"
+                                                    data-bs-toggle="collapse" data-bs-target="#edit_@safeId">
+                                                <i class="bi bi-pencil-square me-1"></i>Sửa thông tin
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <!-- Khách chưa ĐN: KHÔNG vẽ form POST gây 404/405, dẫn đường tới Login có lý do rõ ràng -->
+                                            <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@lookupSelfUrl" asp-route-postAction="/Booking/CancelTicket"
+                                               class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold">
+                                                <i class="bi bi-lock-fill me-1"></i>Đăng nhập để Đổi / Hủy / Sửa vé
+                                            </a>
+                                        }
+                                    </div>
+
+                                    @if (isKH || isNV)
+                                    {
+                                        <div id="@accGroupId" class="mt-3 text-start">
+                                            <!-- 1. Sửa thông tin vé -->
+                                            <div class="collapse" id="edit_@safeId" data-bs-parent="#@accGroupId">
+                                                <form method="post" action="/Booking/SubmitInfoEdit" class="card card-body border-secondary rounded-4" data-sky-lock-submit="Đang gửi yêu cầu...">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="maDatCho" value="@pnr" />
+                                                    <input type="hidden" name="maVe" value="@maVe" />
+                                                    <div class="fw-bold small mb-1"><i class="bi bi-pencil-square me-1 text-secondary"></i>Gửi yêu cầu sửa thông tin vé @maVe</div>
+                                                    <div class="small text-muted mb-2">
+                                                        <strong>Quy trình:</strong> CSKH kiểm tra CCCD/hộ chiếu và duyệt trong <strong>2 giờ</strong>. Sửa họ tên chỉ cho phép sai chính tả tối đa <strong>3 ký tự</strong> (không sang tên người khác).
+                                                    </div>
+                                                    <div class="row g-2">
+                                                        <div class="col-md-3">
+                                                            <select name="loaiSua" class="form-select form-select-sm">
+                                                                <option value="Sửa họ tên">Sửa họ tên (≤ 3 ký tự)</option>
+                                                                <option value="Sửa số giấy tờ">Sửa số CCCD / Hộ chiếu</option>
+                                                                <option value="Sửa ngày sinh">Sửa ngày sinh</option>
+                                                                <option value="Sửa liên hệ đơn">Sửa SĐT liên hệ</option>
+                                                            </select>
+                                                        </div>
+                                                        <div class="col-md-4"><input type="text" name="giaTriMoi" class="form-control form-control-sm" placeholder="Nhập thông tin mới chính xác..." required /></div>
+                                                        <div class="col-md-3"><input type="text" name="lyDo" class="form-control form-control-sm" placeholder="VD: Gõ nhầm 1 chữ cái..." required /></div>
+                                                        <div class="col-md-2 d-grid"><button type="submit" class="btn btn-secondary btn-sm fw-bold">Gửi CSKH</button></div>
+                                                    </div>
+                                                </form>
+                                            </div>
+
+                                            <!-- 2. Đổi ghế -->
+                                            <div class="collapse" id="seatSwap_@safeId" data-bs-parent="#@accGroupId">
+                                                <form method="post" asp-controller="BookingLookup" asp-action="ChangeSeatAfterBooking" class="card card-body border-warning rounded-4" data-sky-lock-submit="Đang đổi ghế...">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="maDatCho" value="@pnr" />
+                                                    <input type="hidden" name="maVe" value="@maVe" />
+                                                    <div class="small fw-bold mb-2">Chọn ghế trống mới trên chuyến @maCB (chỉ đổi trước khi Check-in):</div>
+                                                    <div class="input-group input-group-sm">
+                                                        <select name="maGheMoi" id="swapSelect_@safeId" class="form-select" required></select>
+                                                        <button type="submit" class="btn btn-warning fw-bold">Cập nhật ghế</button>
+                                                    </div>
+                                                </form>
+                                            </div>
+
+                                            <!-- 3. Hủy vé (có tóm tắt quy trình + SLA + xác nhận hậu quả) -->
+                                            <div class="collapse" id="cancel_@safeId" data-bs-parent="#@accGroupId">
+                                                <form method="post" asp-controller="BookingLookup" asp-action="CancelTicket" class="card card-body border-danger rounded-4"
+                                                      data-sky-lock-submit="Đang gửi yêu cầu hủy..."
+                                                      onsubmit="return confirm('Xác nhận gửi yêu cầu HỦY VÉ @maVe?\n@(refInfo != null ? $"Theo luật 72h, tiền hoàn dự kiến: {Convert.ToDecimal(refInfo["SoTienHoan"]):N0}đ ({refInfo["PhanTramHoan"]}%)." : "")\nSau khi CSKH duyệt, vé sẽ bị hủy và không thể khôi phục.');">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="maDatCho" value="@pnr" />
+                                                    <input type="hidden" name="maVe" value="@maVe" />
+                                                    <div class="fw-bold small text-danger mb-1"><i class="bi bi-x-circle-fill me-1"></i>Gửi yêu cầu Hủy vé &amp; Hoàn tiền — @maVe</div>
+                                                    <div class="p-2 rounded-3 bg-danger-subtle small mb-2">
+                                                        <strong>Quy trình &amp; thời gian xử lý:</strong>
+                                                        1. Hệ thống tự giao cho <strong>CSKH tiếp nhận trong 2 giờ</strong> →
+                                                        2. Thẩm định &amp; duyệt trong <strong>4 giờ</strong> (hồ sơ &gt; 5 triệu chuyển Quản lý Vận hành/Admin) →
+                                                        3. <strong>Thu ngân chi hoàn trong 24 giờ</strong> →
+                                                        4. Bạn nhận thông báo + tải <strong>Phiếu hoàn tiền PDF có mã QR</strong>.
+                                                    </div>
+                                                    <div class="row g-2">
+                                                        <div class="col-md-5">
+                                                            <input type="text" name="lyDo" class="form-control form-control-sm" placeholder="Nhập lý do hủy vé (VD: Thay đổi lịch công tác)..." required />
+                                                        </div>
+                                                        <div class="col-md-4">
+                                                            <input type="text" name="taiKhoanNhanHoan" class="form-control form-control-sm" placeholder="Số TK + Ngân hàng nhận tiền hoàn (VD: VCB 0123...)" required />
+                                                        </div>
+                                                        <div class="col-md-3 d-grid">
+                                                            <button type="submit" class="btn btn-danger btn-sm fw-bold">Gửi yêu cầu Hủy vé</button>
+                                                        </div>
+                                                    </div>
+                                                </form>
+                                            </div>
+
+                                            <!-- 4. Đổi chuyến bay -->
+                                            @if (canExchange)
+                                            {
+                                            <div class="collapse" id="change_@safeId" data-bs-parent="#@accGroupId">
+                                                <form method="post" asp-controller="BookingLookup" asp-action="RescheduleTicket" class="card card-body border-primary rounded-4" data-sky-lock-submit="Đang gửi yêu cầu đổi...">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="maDatCho" value="@pnr" />
+                                                    <input type="hidden" name="maVeCu" value="@maVe" />
+                                                    <input type="hidden" name="maHangGheMoi" id="hangInput_@safeId" value="ECO" />
+                                                    <div class="fw-bold small text-primary mb-1"><i class="bi bi-arrow-left-right me-1"></i>Yêu cầu Đổi chuyến bay — @maVe</div>
+                                                    <div class="small text-muted mb-2">
+                                                        Phí đổi @(Convert.ToDecimal(ViewBag.ExchangeFee).ToString("N0"))đ + chênh lệch giá vé nếu có. CSKH tiếp nhận và duyệt trong tối đa <strong>4 giờ</strong>.
+                                                    </div>
+                                                    <div class="row g-2">
+                                                        <div class="col-md-5">
+                                                            <select name="maChuyenBayMoi" id="flightSelect_@safeId" class="form-select form-select-sm"
+                                                                    onchange="loadSeatsForFlight('flightSelect_@safeId', 'seatSelect_@safeId', 'hangInput_@safeId')" required>
+                                                                @foreach (DataRow c in exchangeFlights)
+                                                                {
+                                                                    <option value="@c["MaChuyenBay"]">@c["MaChuyenBay"]: @c["MaSanBayDi"]→@c["MaSanBayDen"] (@Convert.ToDateTime(c["NgayGioBay"]).ToString("dd/MM HH:mm"))</option>
+                                                                }
+                                                            </select>
+                                                        </div>
+                                                        <div class="col-md-4">
+                                                            <select name="maGheMoi" id="seatSelect_@safeId" class="form-select form-select-sm" required></select>
+                                                        </div>
+                                                        <div class="col-md-3 d-grid">
+                                                            <button type="submit" class="btn btn-primary btn-sm fw-bold">Gửi yêu cầu đổi</button>
+                                                        </div>
+                                                    </div>
+                                                </form>
+                                            </div>
+                                            }
+                                        </div>
+                                    }
+                                }
+                                else if (trangThaiVe == "Đã Check-in")
+                                {
+                                    <a asp-controller="CheckIn" asp-action="BoardingPassPdf" asp-route-maVe="@maVe" class="btn btn-sm btn-success rounded-pill px-3 fw-bold" data-no-fade="1">
+                                        <i class="bi bi-qr-code-scan me-1"></i>Tải Thẻ lên máy bay (PDF)
+                                    </a>
+                                }
+                                else if (trangThaiVe == "Đã hủy")
+                                {
+                                    <a asp-controller="Document" asp-action="CancellationForm" asp-route-maVe="@maVe" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold">
+                                        <i class="bi bi-info-circle me-1"></i>Xem chi tiết hoàn tiền
+                                    </a>
+                                }
+                                else if (trangThaiVe == "Đã đổi")
+                                {
+                                    <a asp-controller="Document" asp-action="ExchangeForm" asp-route-maVeCu="@maVe" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
+                                        <i class="bi bi-arrow-left-right me-1"></i>Xem chi tiết đổi chuyến
+                                    </a>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+
+            @if (pendingExchanges is { Rows.Count: > 0 })
+            {
+                <section class="card card-modern p-3 mb-3">
+                    <h5 class="h6">Yêu cầu đổi chuyến đang xử lý</h5>
+                    @foreach (DataRow item in pendingExchanges.Rows)
+                    {
+                        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                            <span class="me-auto">@item["MaVe"] · @item["TrangThai"]</span>
+                            <a asp-controller="Document" asp-action="ExchangeForm" asp-route-maYeuCau="@item["MaYeuCau"]" class="btn btn-sm btn-outline-primary">Xem BM5</a>
+                            @if (isKH && item["MaGiaoDichThuThem"] != DBNull.Value)
+                            {
+                                <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" asp-route-maGD="@item["MaGiaoDichThuThem"]"
+                                   class="btn btn-sm btn-primary">Thanh toán phụ phí</a>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+        @foreach (var review in reviews)
+        {
+            <partial name="_FlightReview" model="review" />
+        }
+
+        @if (isKH)
+        {
+            <!-- MODAL MUA THÊM DỊCH VỤ QUA VIETQR -->
+            <div class="modal fade" id="lookupAddonModal" tabindex="-1">
+                <div class="modal-dialog modal-lg">
+                    <form method="post" asp-controller="BookingLookup" asp-action="BuyAddonAfterBooking" class="modal-content rounded-4" data-sky-lock-submit="Đang tạo giao dịch...">
+                        @Html.AntiForgeryToken()
+                        <div class="modal-header">
+                            <h5 class="modal-title fw-bold">Mua thêm dịch vụ cho hồ sơ @pnr (trước giờ bay ≥ 3 giờ)</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                        </div>
+                        <div class="modal-body">
+                            <input type="hidden" name="maDatCho" value="@pnr" />
+                            <input type="hidden" name="returnUrl" value="Lookup" />
+                            <div class="row g-2">
+                                @foreach (var dv in dichVus)
+                                {
+                                    <div class="col-md-6">
+                                        <div class="form-check border rounded-3 p-2 ps-4">
+                                            <input class="form-check-input" type="checkbox" name="serviceIds" value="@dv["MaDV"]" id="lk_@dv["MaDV"]">
+                                            <label class="form-check-label w-100" for="lk_@dv["MaDV"]">
+                                                <strong>@dv["TenDV"]</strong> (+@Convert.ToDecimal(dv["DonGia"]).ToString("N0")đ)
+                                                <small class="d-block text-muted">@dv["LoaiDV"]</small>
+                                            </label>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Hủy</button>
+                            <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Thanh toán VietQR →</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- MODAL XUẤT HÓA ĐƠN VAT TRONG 72H -->
+            <div class="modal fade" id="vatModal" tabindex="-1">
+                <div class="modal-dialog">
+                    <form method="post" asp-controller="Document" asp-action="RequestVatInvoice" class="modal-content rounded-4" data-sky-lock-submit="Đang xuất hóa đơn...">
+                        @Html.AntiForgeryToken()
+                        <div class="modal-header">
+                            <h5 class="modal-title fw-bold">Xuất Hóa đơn VAT điện tử (Hạn 72 giờ)</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                        </div>
+                        <div class="modal-body">
+                            <input type="hidden" name="maDatCho" value="@pnr" />
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Đối tượng xuất hóa đơn</label>
+                                <select name="loaiHoaDonVAT" class="form-select" id="vatTypeSelect" onchange="toggleCorpVat()">
+                                    <option value="Cá nhân">Cá nhân (Mặc định theo hồ sơ)</option>
+                                    <option value="Doanh nghiệp">Doanh nghiệp / Tổ chức (Có Mã số thuế)</option>
+                                </select>
+                            </div>
+                            <div id="corpVatFields" style="display:none;">
+                                <div class="mb-2">
+                                    <label class="form-label small fw-bold">Tên công ty *</label>
+                                    <input type="text" name="tenCongTyVAT" class="form-control" placeholder="VD: CÔNG TY TNHH ABC" />
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label small fw-bold">Mã số thuế (10 hoặc 13 chữ số) *</label>
+                                    <input type="text" name="maSoThueVAT" class="form-control" placeholder="VD: 0312345678" />
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label small fw-bold">Địa chỉ công ty *</label>
+                                    <input type="text" name="diaChiCongTyVAT" class="form-control" placeholder="Số nhà, đường, quận/huyện, tỉnh/TP..." />
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Email nhận hóa đơn điện tử</label>
+                                <input type="email" name="emailNhanHoaDon" class="form-control" value="@don["Email"]" />
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
+                            <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">Xác nhận &amp; Xuất VAT</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@section Scripts {
+<script>
+    function toggleCorpVat() {
+        const v = document.getElementById('vatTypeSelect')?.value;
+        const box = document.getElementById('corpVatFields');
+        if (box) box.style.display = v === 'Doanh nghiệp' ? 'block' : 'none';
+    }
+
+    async function loadAvailableSeatOptions(maCB, selectId, ticketClass) {
+        const sel = document.getElementById(selectId);
+        if (!sel) return;
+        sel.innerHTML = '<option value="">Đang tải danh sách ghế trống...</option>';
+        const res = await window.skyFetch(`/Booking/GetAvailableSeats?maChuyenBay=${encodeURIComponent(maCB)}`);
+        if (!res.ok || !Array.isArray(res.data)) {
+            sel.innerHTML = '<option value="">Không tải được ghế trống</option>';
+            return;
+        }
+        sel.innerHTML = '';
+        const candidates = res.data.filter(seat => seat.maHangGhe === ticketClass ||
+            (['BUS', 'FIR'].includes(ticketClass) && ['BUS', 'FIR'].includes(seat.maHangGhe)));
+        if (!candidates.length) {
+            sel.innerHTML = '<option value="">Khi có ghế trống cùng khoang, hệ thống sẽ hiển thị tại đây</option>';
+            return;
+        }
+        candidates.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.maGhe;
+            opt.textContent = `${s.soGhe} (${s.tenHangGhe})`;
+            sel.appendChild(opt);
+        });
+    }
+
+    async function loadSeatsForFlight(flightSelId, seatSelId, hangInputId) {
+        const flightEl = document.getElementById(flightSelId);
+        const sel = document.getElementById(seatSelId);
+        if (!flightEl || !sel) return;
+        const maCB = flightEl.value;
+        sel.innerHTML = '<option value="">Đang tải ghế...</option>';
+        const res = await window.skyFetch(`/Booking/GetAvailableSeats?maChuyenBay=${encodeURIComponent(maCB)}`);
+        if (!res.ok || !Array.isArray(res.data)) {
+            sel.innerHTML = '<option value="">Không tải được ghế trống</option>';
+            return;
+        }
+        sel.innerHTML = '';
+        res.data.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.maGhe;
+            opt.dataset.hang = s.maHangGhe;
+            opt.textContent = `${s.soGhe} (${s.maHangGhe} - ${Number(s.giaThucTe).toLocaleString('vi-VN')}đ)`;
+            sel.appendChild(opt);
+        });
+        if (res.data.length > 0 && hangInputId) {
+            document.getElementById(hangInputId).value = res.data[0].maHangGhe;
+        }
+        sel.onchange = () => {
+            const opt = sel.options[sel.selectedIndex];
+            if (opt && hangInputId) document.getElementById(hangInputId).value = opt.dataset.hang || 'ECO';
+        };
+    }
+</script>
+}

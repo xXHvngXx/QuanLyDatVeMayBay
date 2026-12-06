@@ -1,0 +1,238 @@
+@using System.Data
+@using QL_DatVeMayBay.Services
+@{
+    ViewData["Title"] = "Hỗ trợ Trực tuyến (Chat CSKH)";
+    var room = ViewBag.Room as ChatRoomInfo;
+    var msgs = ViewBag.Messages as List<ChatMessageDto> ?? new();
+    var myBookings = ViewBag.MyBookings as DataTable;
+}
+<div class="container my-4">
+
+    <a class="btn btn-outline-danger mb-3" href="/HoTro/KhieuNai">Gửi và theo dõi khiếu nại</a>
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="card card-modern p-3 mb-3">
+                <h6 class="fw-bold text-danger mb-2"><i class="bi bi-headset me-1"></i>Phòng hỗ trợ riêng của bạn (#@room?.MaPhong)</h6>
+                <div class="small text-muted mb-2">Mỗi khách hàng có duy nhất 1 hộp thư hỗ trợ bảo mật riêng, lưu toàn bộ lịch sử vĩnh viễn.</div>
+                <div class="small mb-1"><strong>Trạng thái:</strong> <span class="badge bg-primary" id="chatRoomStatus">@room?.TrangThai</span></div>
+                <div class="small mb-2"><strong>CSKH phụ trách:</strong> <span id="chatAssignedStaff">@(string.IsNullOrEmpty(room?.TenNVPhuTrach) ? "Đang chờ tiếp nhận (< 5 phút)" : room.TenNVPhuTrach)</span></div>
+                <form method="get" class="border-top pt-2 mt-2 small">
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold mb-1">Chọn chủ đề &amp; gắn PNR</label>
+                        <select name="chuDe" class="form-select form-select-sm mb-1">
+                            @foreach (var cd in new[] { "Đặt vé", "Thanh toán", "Hủy / Đổi vé", "Hành lý", "Khác" })
+                            {
+                                <option value="@cd" selected="@(room?.ChuDe == cd)">@cd</option>
+                            }
+                        </select>
+                        <select name="pnr" class="form-select form-select-sm">
+                            <option value="">-- Gắn mã PNR (tùy chọn) --</option>
+                            @if (myBookings != null) { foreach (DataRow b in myBookings.Rows) { <option value="@b["MaDatCho"]" selected="@(room?.MaDatChoLienQuan == b["MaDatCho"].ToString())">@b["MaDatCho"] (@b["TrangThaiDonHang"])</option> } }
+                        </select>
+                    </div>
+                    <div class="input-group input-group-sm mb-2">
+                        <input type="text" name="q" value="@ViewBag.Search" class="form-control" placeholder="Tìm trong lịch sử tin nhắn..." />
+                        <button type="submit" class="btn btn-outline-danger">Cập nhật</button>
+                    </div>
+                </form>
+            </div>
+
+            @if (room?.TrangThai == "Đã giải quyết" || room?.DanhGiaSao.HasValue == true)
+            {
+                <div class="card card-modern p-3">
+                    <h6 class="fw-bold mb-2">Đánh giá chất lượng hỗ trợ</h6>
+                    <form method="post" action="/HoTro/Rate" class="small">
+                        @Html.AntiForgeryToken()
+                        <select name="soSao" class="form-select form-select-sm mb-2">
+                            <option value="5" selected="@(room?.DanhGiaSao == 5)">★★★★★ Tuyệt vời (5 sao)</option>
+                            <option value="4" selected="@(room?.DanhGiaSao == 4)">★★★★☆ Hài lòng (4 sao)</option>
+                            <option value="3" selected="@(room?.DanhGiaSao == 3)">★★★☆☆ Bình thường (3 sao)</option>
+                            <option value="2" selected="@(room?.DanhGiaSao == 2)">★★☆☆☆ Cần cải thiện (2 sao)</option>
+                            <option value="1" selected="@(room?.DanhGiaSao == 1)">★☆☆☆☆ Chưa hài lòng (1 sao)</option>
+                        </select>
+                        <input type="text" name="nhanXet" value="@room?.NhanXet" class="form-control form-control-sm mb-2" placeholder="Nhận xét thêm..." />
+                        <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">Gửi đánh giá</button>
+                    </form>
+                </div>
+            }
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card card-modern d-flex flex-column" style="height: 600px;">
+                <div class="px-3 py-2 border-bottom bg-light d-flex justify-content-between align-items-center">
+                    <div class="fw-bold"><i class="bi bi-chat-dots-fill text-danger me-1"></i>Hội thoại trực tiếp với SkyVN Air CSKH</div>
+                    <small class="text-muted" id="typingIndicator"></small>
+                </div>
+                <div id="chatMessagesBox" class="flex-grow-1 p-3 overflow-auto" style="background:#f8fafc;">
+                    @foreach (var m in msgs)
+                    {
+                        bool isMe = m.NguoiGuiLoai == "KH";
+                        bool isSys = m.NguoiGuiLoai == "HE_THONG";
+                        <div class="d-flex mb-2 @(isSys ? "justify-content-center" : isMe ? "justify-content-end" : "justify-content-start")" data-matin="@m.MaTin">
+                            @if (isSys)
+                            {
+                                <div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2">@m.NoiDung</div>
+                            }
+                            else
+                            {
+                                <div class="p-2 px-3 rounded-4 shadow-sm @(isMe ? "bg-danger text-white" : "bg-white border")" style="max-width:75%;">
+                                    <div class="fw-bold" style="font-size:0.74rem;">@m.TenNguoiGui</div>
+                                    <div class="small" style="white-space:pre-wrap;">@m.NoiDung</div>
+                                    @if (!string.IsNullOrEmpty(m.TepDinhKemUrl))
+                                    {
+                                        <a href="@m.TepDinhKemUrl" target="_blank"><img src="@m.TepDinhKemUrl" class="img-fluid rounded mt-1" style="max-height:180px;" /></a>
+                                    }
+                                    <div class="text-end opacity-75 mt-1" style="font-size:0.68rem;">
+                                        @m.NgayGui.ToString("HH:mm dd/MM") @(isMe && m.DaXem ? "✓✓ Đã xem" : "")
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+                <div id="chatReconnectBanner" class="bg-warning-subtle text-dark text-center small py-1 px-2 d-none border-bottom">
+                    <span class="spinner-border spinner-border-sm me-1"></span>Đang kết nối lại máy chủ chat trực tuyến...
+                </div>
+                <div class="p-2 border-top bg-white">
+                    <form id="chatSendForm" class="d-flex gap-2 align-items-center">
+                        @Html.AntiForgeryToken()
+                        <label class="btn btn-outline-secondary btn-sm mb-0" title="Đính kèm ảnh (≤5MB)">
+                            <i class="bi bi-image"></i>
+                            <input type="file" id="chatImageInput" accept=".jpg,.jpeg,.png,.webp" hidden />
+                        </label>
+                        <input type="text" id="chatInput" class="form-control form-control-sm" maxlength="2000" placeholder="Nhập tin nhắn hỗ trợ (tối đa 2.000 ký tự)..." autocomplete="off" />
+                        <button type="submit" class="btn btn-danger btn-sm px-3 fw-bold">Gửi</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    (function () {
+        const maPhong = @(room?.MaPhong ?? 0);
+        const box = document.getElementById('chatMessagesBox');
+        const input = document.getElementById('chatInput');
+        const form = document.getElementById('chatSendForm');
+        const fileInput = document.getElementById('chatImageInput');
+        let lastMaTin = @(msgs.LastOrDefault()?.MaTin ?? 0);
+        if (box) box.scrollTop = box.scrollHeight;
+
+        function appendMsg(m) {
+            if (m.maTin && m.maTin > lastMaTin) lastMaTin = m.maTin;
+            if (document.querySelector(`[data-matin="${m.maTin}"]`)) return;
+            const div = document.createElement('div');
+            div.dataset.matin = m.maTin;
+            if (m.nguoiGuiLoai === 'HE_THONG') {
+                div.className = 'd-flex mb-2 justify-content-center';
+                div.innerHTML = `<div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2">${escapeHtml(m.noiDung)}</div>`;
+            } else {
+                const isMe = m.nguoiGuiLoai === 'KH';
+                div.className = `d-flex mb-2 ${isMe ? 'justify-content-end' : 'justify-content-start'}`;
+                const imgHtml = m.tepDinhKemUrl ? `<a href="${escapeHtml(m.tepDinhKemUrl)}" target="_blank"><img src="${escapeHtml(m.tepDinhKemUrl)}" class="img-fluid rounded mt-1" style="max-height:180px;"/></a>` : '';
+                div.innerHTML = `<div class="p-2 px-3 rounded-4 shadow-sm ${isMe ? 'bg-danger text-white' : 'bg-white border'}" style="max-width:75%;">
+                    <div class="fw-bold" style="font-size:0.74rem;">${escapeHtml(m.tenNguoiGui)}</div>
+                    <div class="small" style="white-space:pre-wrap;">${escapeHtml(m.noiDung)}</div>
+                    ${imgHtml}
+                    <div class="text-end opacity-75 mt-1" style="font-size:0.68rem;">${escapeHtml(m.ngayGui)}</div>
+                </div>`;
+            }
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        const reconBanner = document.getElementById('chatReconnectBanner');
+        const conn = new signalR.HubConnectionBuilder().withUrl('/chatHub').withAutomaticReconnect().build();
+        conn.on('ReceiveMessage', m => {
+            if (m.maPhong === maPhong) {
+                appendMsg(m);
+                conn.invoke('MarkAsRead', maPhong).catch(err => console.warn('[Chat] MarkAsRead:', err));
+            }
+        });
+        conn.on('UserTyping', info => {
+            if (info.maPhong === maPhong) {
+                const el = document.getElementById('typingIndicator');
+                el.textContent = `${info.ten} đang nhập...`;
+                setTimeout(() => el.textContent = '', 2500);
+            }
+        });
+        conn.on('RoomAssigned', info => {
+            if (info.maPhong === maPhong) document.getElementById('chatAssignedStaff').textContent = info.tenNV;
+        });
+        conn.on('RoomStatusChanged', info => {
+            if (info.maPhong === maPhong) document.getElementById('chatRoomStatus').textContent = info.trangThai;
+        });
+        conn.onreconnecting(() => reconBanner?.classList.remove('d-none'));
+        conn.onreconnected(async () => {
+            reconBanner?.classList.add('d-none');
+            try { await conn.invoke('JoinCustomerRoom'); } catch (e) { console.warn('[Chat] Rejoin:', e); }
+            const res = await window.skyFetch(`/HoTro/SyncMessages?maPhong=${maPhong}&afterMaTin=${lastMaTin}`);
+            if (res.ok && Array.isArray(res.data)) res.data.forEach(appendMsg);
+        });
+        conn.onclose(() => reconBanner?.classList.remove('d-none'));
+        conn.start()
+            .then(() => { reconBanner?.classList.add('d-none'); return conn.invoke('JoinCustomerRoom'); })
+            .catch(err => {
+                console.warn('[Chat] Start error:', err);
+                if (reconBanner) { reconBanner.textContent = 'Mất kết nối máy chủ chat. Vui lòng tải lại trang.'; reconBanner.classList.remove('d-none'); }
+            });
+
+        input.addEventListener('input', () => {
+            if (conn.state === 'Connected') conn.invoke('NotifyTyping', maPhong).catch(e => console.debug('[Chat] Typing:', e));
+        });
+
+        function showRetryBubble(text) {
+            const div = document.createElement('div');
+            div.className = 'd-flex mb-2 justify-content-end';
+            div.innerHTML = `<div class="p-2 px-3 rounded-4 bg-danger-subtle text-danger border border-danger-subtle" style="max-width:75%;">
+                <div class="small" style="white-space:pre-wrap;">${escapeHtml(text)}</div>
+                <div class="d-flex justify-content-between align-items-center gap-2 mt-1" style="font-size:0.72rem;">
+                    <span><i class="bi bi-exclamation-circle me-1"></i>Chưa gửi được</span>
+                    <button type="button" class="btn btn-link btn-sm p-0 text-danger fw-bold text-decoration-none">Gửi lại</button>
+                </div>
+            </div>`;
+            div.querySelector('button').addEventListener('click', async () => { div.remove(); await sendCustomerText(text); });
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function sendCustomerText(text) {
+            if (conn.state !== 'Connected') {
+                showRetryBubble(text);
+                window.skyShowToast('Chưa gửi được tin nhắn', 'Kết nối đang gián đoạn. Bấm "Gửi lại" khi kết nối ổn định.', 'Cảnh báo');
+                return;
+            }
+            try { await conn.invoke('SendCustomerMessage', text, null, null); }
+            catch (err) {
+                console.error('[Chat] Send failed:', err);
+                showRetryBubble(text);
+                window.skyShowToast('Lỗi gửi tin', err.message || 'Không thể gửi tin nhắn.', 'Khẩn');
+            }
+        }
+
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+            await sendCustomerText(text);
+        });
+
+        fileInput.addEventListener('change', async () => {
+            if (!fileInput.files.length) return;
+            const fd = new FormData();
+            fd.append('file', fileInput.files[0]);
+            const token = form.querySelector('input[name="__RequestVerificationToken"]').value;
+            const res = await window.skyFetch('/HoTro/UploadImage', { method: 'POST', headers: { 'RequestVerificationToken': token }, body: fd });
+            fileInput.value = '';
+            if (res.ok && res.data && res.data.ok) {
+                await conn.invoke('SendCustomerMessage', input.value.trim() || '[Ảnh đính kèm]', res.data.url, res.data.mime);
+            } else if (res.status !== 401 && res.status !== 403) {
+                window.skyShowToast('Lỗi tải ảnh', (res.data && res.data.error) || 'Không thể tải ảnh đính kèm.', 'Khẩn');
+            }
+        });
+    })();
+</script>
+}

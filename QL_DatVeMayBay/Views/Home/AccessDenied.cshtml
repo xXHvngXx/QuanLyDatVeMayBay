@@ -1,0 +1,118 @@
+@{
+    ViewData["Title"] = "Không đúng loại tài khoản hoặc quyền truy cập";
+    string variant = ViewBag.Variant as string ?? "CUSTOMER_OWNERSHIP";
+    string targetUrl = ViewBag.TargetUrl as string ?? "";
+    string currentRole = ViewBag.CurrentRoleName as string ?? "Tài khoản hiện tại";
+    string requiredRoles = ViewBag.RequiredRoles as string ?? "Bộ phận được phân quyền";
+    bool canSellAtCounter = ViewBag.CanSellAtCounter == true;
+}
+
+<div class="container my-5 py-3">
+    <div class="mx-auto card card-modern p-4 p-md-5 text-center" style="max-width: 640px;">
+        @if (variant == "STAFF_IN_CUSTOMER_AREA")
+        {
+            <div class="mx-auto rounded-circle bg-warning bg-opacity-25 text-warning d-flex align-items-center justify-content-center mb-3" style="width:72px;height:72px;">
+                <i class="bi bi-person-badge-fill fs-1 text-danger"></i>
+            </div>
+            <h3 class="fw-bold mb-2">Mục này dành cho tài khoản Hành khách</h3>
+            <p class="text-muted mb-4">
+                Bạn đang đăng nhập bằng tài khoản <strong>@currentRole</strong> nên không thể đặt vé trực tuyến hay mở hồ sơ khách hàng tại đây.
+                @if (canSellAtCounter)
+                {
+                    <span>Nếu bạn cần xuất vé giúp hành khách, hãy dùng màn hình <strong>Bán vé tại quầy</strong>.</span>
+                }
+                else
+                {
+                    <span>Nếu bạn muốn đặt vé cho cá nhân, vui lòng đăng xuất và đăng nhập bằng tài khoản Hành khách.</span>
+                }
+            </p>
+            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                <a href="/Admin/ViecCuaToi" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-speedometer2 me-1"></i>Về bàn làm việc
+                </a>
+                @if (canSellAtCounter)
+                {
+                    <a href="/Admin/BanVeQuay" class="btn btn-warning rounded-pill px-4 fw-semibold">
+                        <i class="bi bi-ticket-detailed me-1"></i>Mở Bán vé tại quầy
+                    </a>
+                }
+                <a asp-controller="Account" asp-action="LogoutAndSwitch" asp-route-preferType="KH" asp-route-returnUrl="@targetUrl"
+                   class="btn btn-outline-secondary rounded-pill px-4">
+                    <i class="bi bi-arrow-repeat me-1"></i>Đăng xuất &amp; đăng nhập tài khoản khách
+                </a>
+            </div>
+        }
+        else if (variant == "CUSTOMER_IN_STAFF_AREA")
+        {
+            <div class="mx-auto rounded-circle bg-danger bg-opacity-10 text-danger d-flex align-items-center justify-content-center mb-3" style="width:72px;height:72px;">
+                <i class="bi bi-building-lock fs-1"></i>
+            </div>
+            <h3 class="fw-bold mb-2">Khu vực dành riêng cho nhân viên SkyVN Air</h3>
+            <p class="text-muted mb-4">
+                Trang bạn vừa mở thuộc bàn làm việc vận hành nội bộ của đại lý. Nếu bạn là hành khách, hãy quay lại trang chủ để tìm chuyến bay và quản lý đặt chỗ của mình.
+            </p>
+            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                <a asp-controller="Home" asp-action="Index" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-house-door me-1"></i>Về trang chủ
+                </a>
+                <a asp-controller="Account" asp-action="LogoutAndSwitch" asp-route-preferType="NV" asp-route-returnUrl="@targetUrl"
+                   class="btn btn-outline-secondary rounded-pill px-4">
+                    <i class="bi bi-person-workspace me-1"></i>Đăng nhập tài khoản nhân viên
+                </a>
+            </div>
+        }
+        else if (variant == "STAFF_WRONG_ROLE")
+        {
+            <div class="mx-auto rounded-circle bg-danger bg-opacity-10 text-danger d-flex align-items-center justify-content-center mb-3" style="width:72px;height:72px;">
+                <i class="bi bi-shield-exclamation fs-1"></i>
+            </div>
+            <h3 class="fw-bold mb-2">Tài khoản chưa được phân quyền vào mục này</h3>
+            <p class="text-muted mb-3">
+                Vai trò hiện tại của bạn là <strong>@currentRole</strong>. Chức năng này được phân quyền cho bộ phận:
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle fs-6 fw-semibold mt-1 d-inline-block">@requiredRoles</span>
+            </p>
+            <div class="d-flex justify-content-center gap-2 flex-wrap mb-4">
+                <a href="/Admin/ViecCuaToi" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-list-task me-1"></i>Về bàn làm việc của tôi
+                </a>
+                <button type="button" class="btn btn-outline-danger rounded-pill px-4" data-bs-toggle="collapse" data-bs-target="#reqPermBox">
+                    <i class="bi bi-send-check me-1"></i>Gửi yêu cầu cấp quyền cho Quản trị
+                </button>
+            </div>
+            <div class="collapse text-start" id="reqPermBox">
+                <form method="post" asp-controller="Home" asp-action="RequestRoleAccess" class="p-3 rounded-4 border bg-body-tertiary" data-sky-lock-submit="Đang gửi yêu cầu...">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="targetUrl" value="@targetUrl" />
+                    <label class="form-label small fw-semibold">Lý do cần truy cập mục này (gửi trực tiếp tới Ban Giám Đốc)</label>
+                    <textarea name="note" class="form-control form-control-sm mb-2" rows="2" placeholder="VD: Hỗ trợ trực ca thay nhân viên nghỉ phép..." required></textarea>
+                    <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3">Xác nhận gửi đề nghị</button>
+                </form>
+            </div>
+        }
+        else
+        {
+            <div class="mx-auto rounded-circle bg-warning bg-opacity-25 text-danger d-flex align-items-center justify-content-center mb-3" style="width:72px;height:72px;">
+                <i class="bi bi-file-earmark-lock2-fill fs-1"></i>
+            </div>
+            <h3 class="fw-bold mb-2">Bạn chưa có quyền xem hồ sơ này</h3>
+            <p class="text-muted mb-4">
+                Để bảo vệ thông tin hành khách, chỉ tài khoản đã đặt vé mới có thể mở hóa đơn, vé điện tử, lịch bay hoặc hộp thư hỗ trợ tương ứng. Vui lòng kiểm tra lại đúng tài khoản đã đặt chỗ.
+            </p>
+            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                <a asp-controller="BookingLookup" asp-action="MyBookings" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-ticket-perforated me-1"></i>Xem chuyến bay của tôi
+                </a>
+                <a asp-controller="BookingLookup" asp-action="Lookup" class="btn btn-outline-danger rounded-pill px-4">
+                    <i class="bi bi-search me-1"></i>Tra cứu bằng Mã đặt chỗ
+                </a>
+                <a asp-controller="Account" asp-action="LogoutAndSwitch" asp-route-preferType="KH" class="btn btn-outline-secondary rounded-pill px-4">
+                    <i class="bi bi-arrow-repeat me-1"></i>Đổi tài khoản khác
+                </a>
+            </div>
+        }
+
+        <div class="mt-4 pt-3 border-top text-muted" style="font-size:0.75rem;">
+            Mã tham chiếu kỹ thuật: ACCESS_SCOPE_MISMATCH (HTTP 403)
+        </div>
+    </div>
+</div>

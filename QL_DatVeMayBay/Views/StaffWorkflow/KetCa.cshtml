@@ -1,0 +1,78 @@
+@using System.Data
+@using QL_DatVeMayBay.Security
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Ca & Đối soát Thu ngân";
+    var shifts = ViewBag.Shifts as DataTable;
+    bool isLead = User.IsTeamLead();
+}
+<h4 class="fw-bold mb-3"><i class="bi bi-journal-check text-danger me-2"></i>Quản lý Ca làm việc &amp; Biên bản Kết ca Thu ngân</h4>
+
+<div class="card card-modern p-3 mb-4">
+    <form method="post" action="/Admin/KetCa/Open" class="row g-2 align-items-end small">
+        @Html.AntiForgeryToken()
+        <div class="col-md-4">
+            <label class="form-label fw-semibold">Tiền mặt bàn giao đầu ca (VNĐ)</label>
+            <input type="number" name="tienMatDauCa" class="form-control form-control-sm" value="2000000" min="0" step="100000" required />
+        </div>
+        <div class="col-md-3">
+            <button type="submit" class="btn btn-danger btn-sm fw-bold">Mở ca Thu ngân mới</button>
+        </div>
+    </form>
+</div>
+
+<div class="card card-modern p-3 table-responsive">
+    <table class="table table-sm table-hover align-middle small mb-0">
+        <thead class="table-light">
+            <tr><th>#Ca</th><th>Thu ngân</th><th>Mở / Đóng ca</th><th>Đầu ca / Thu TM / CK / Hoàn</th><th>Nộp về / Chênh lệch</th><th>Trạng thái</th><th>Thao tác</th></tr>
+        </thead>
+        <tbody>
+            @if (shifts != null)
+            {
+                foreach (DataRow r in shifts.Rows)
+                {
+                    string tt = r["TrangThai"].ToString()!;
+                    <tr>
+                        <td class="fw-bold">#@r["MaKetCa"]</td>
+                        <td><strong>@r["TenNV"]</strong> (@r["MaNV"])</td>
+                        <td>@Convert.ToDateTime(r["GioMoCa"]).ToString("dd/MM HH:mm") → @(r["GioDongCa"] == DBNull.Value ? "Đang mở" : Convert.ToDateTime(r["GioDongCa"]).ToString("HH:mm"))</td>
+                        <td>
+                            Đầu ca: @Convert.ToDecimal(r["TienMatDauCa"]).ToString("N0")đ<br />
+                            TM: <strong>@Convert.ToDecimal(r["TienMatThuTrongCa"]).ToString("N0")đ</strong> • CK: @Convert.ToDecimal(r["ChuyenKhoanTrongCa"]).ToString("N0")đ • Hoàn: @Convert.ToDecimal(r["TienChiHoanTrongCa"]).ToString("N0")đ
+                        </td>
+                        <td>
+                            @if (r["TienMatNopVe"] != DBNull.Value)
+                            {
+                                decimal cl = Convert.ToDecimal(r["ChenhLech"]);
+                                <div>Nộp: <strong>@Convert.ToDecimal(r["TienMatNopVe"]).ToString("N0")đ</strong></div>
+                                <div class="@(cl != 0 ? "text-danger fw-bold" : "text-success")">Lệch: @cl.ToString("N0")đ</div>
+                            }
+                        </td>
+                        <td><span class="badge @(tt=="Đã xác nhận"?"bg-success":tt=="Chờ xác nhận"?"bg-warning text-dark":"bg-primary")">@tt</span></td>
+                        <td>
+                            @if (tt == "Đang mở ca")
+                            {
+                                <form method="post" action="/Admin/KetCa/Close" class="d-flex gap-1">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="maKetCa" value="@r["MaKetCa"]" />
+                                    <input type="number" name="tienMatNopVe" class="form-control form-control-sm" placeholder="Tiền nộp..." style="width:110px;" required />
+                                    <input type="text" name="ghiChu" class="form-control form-control-sm" placeholder="Ghi chú..." style="width:100px;" />
+                                    <button type="submit" class="btn btn-sm btn-warning fw-bold">Kết ca</button>
+                                </form>
+                            }
+                            else if (tt == "Chờ xác nhận" && isLead)
+                            {
+                                <form method="post" action="/Admin/KetCa/Confirm" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="maKetCa" value="@r["MaKetCa"]" />
+                                    <button type="submit" class="btn btn-sm btn-success fw-bold">Xác nhận</button>
+                                </form>
+                            }
+                            <a href="/Admin/KetCa/Pdf/@r["MaKetCa"]" class="btn btn-sm btn-outline-danger"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>

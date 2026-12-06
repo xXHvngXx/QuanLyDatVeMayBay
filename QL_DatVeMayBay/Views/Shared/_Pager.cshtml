@@ -1,0 +1,26 @@
+@using Microsoft.AspNetCore.Http
+@{
+    int current = ViewBag.Page ?? 1;
+    int total = ViewBag.TotalPages ?? 0;
+    int size = ViewBag.PageSize ?? 20;
+    string PageUrl(int page, int pageSize)
+    {
+        var parameters = Context.Request.Query
+            .Where(pair => !new[] { "page", "pageSize", "trang" }.Contains(pair.Key, StringComparer.OrdinalIgnoreCase))
+            .SelectMany(pair => pair.Value.Select(value => new KeyValuePair<string, string?>(pair.Key, value)))
+            .ToList();
+        parameters.Add(new("page", page.ToString()));
+        parameters.Add(new("pageSize", pageSize.ToString()));
+        return Context.Request.PathBase + Context.Request.Path + QueryString.Create(parameters);
+    }
+}
+<nav aria-label="Phân trang">
+    @if (current > 1) { <a href="@PageUrl(current - 1, size)">Trang trước</a> }
+    <span>Trang @current / @Math.Max(1, total) (@ViewBag.TotalRows mục)</span>
+    @if (current < total) { <a href="@PageUrl(current + 1, size)">Trang sau</a> }
+    @foreach (int option in new[] { 10, 20, 50 })
+    {
+        if (option == size) { <strong>@option</strong> }
+        else { <a href="@PageUrl(1, option)">@option</a> }
+    }
+</nav>

@@ -1,0 +1,227 @@
+@using QL_DatVeMayBay.Security
+@if (!User.IsStaff())
+{
+    <div class="no-print sky-chat-dock" style="position:fixed; right:22px; bottom:22px; z-index:1080;">
+        @if (User.IsCustomer())
+        {
+            <button type="button" id="floatingChatToggle" class="btn btn-danger rounded-circle shadow-lg d-flex align-items-center justify-content-center" style="width:56px;height:56px;" title="Chat hỗ trợ trực tuyến SkyVN Air" aria-label="Mở khung chat hỗ trợ trực tuyến">
+                <i class="bi bi-chat-dots-fill fs-4"></i>
+            </button>
+            <div id="floatingChatPopup" class="card shadow-lg border-0 rounded-4 d-none flex-column" style="position:fixed; right:22px; bottom:88px; width:350px; max-width:calc(100vw - 32px); height:460px; overflow:hidden;">
+                <div class="bg-danger text-white px-3 py-2 d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="fw-bold small">Hỗ trợ SkyVN Air</div>
+                        <div style="font-size:0.72rem;" id="widgetStaffLabel">CSKH trực tuyến</div>
+                    </div>
+                    <div class="d-flex gap-1">
+                        <a href="/HoTro" class="btn btn-sm btn-outline-light py-0 px-2" title="Mở toàn màn hình" aria-label="Mở khung chat toàn màn hình"><i class="bi bi-arrows-fullscreen"></i></a>
+                        <button type="button" id="floatingChatClose" class="btn btn-sm btn-outline-light py-0 px-2" aria-label="Đóng khung chat"><i class="bi bi-x-lg"></i></button>
+                    </div>
+                </div>
+                <div id="widgetConnBanner" class="bg-warning-subtle text-dark text-center small py-1 px-2 d-none border-bottom">
+                    <span class="spinner-border spinner-border-sm me-1"></span>Đang kết nối lại máy chủ chat...
+                </div>
+                <div id="widgetChatBody" class="flex-grow-1 p-2 overflow-auto small bg-body-tertiary"></div>
+                <form id="widgetChatForm" class="p-2 border-top bg-body d-flex gap-1">
+                    <input type="text" id="widgetChatInput" class="form-control form-control-sm" placeholder="Nhập câu hỏi gửi CSKH..." maxlength="2000" />
+                    <button type="submit" class="btn btn-danger btn-sm px-3" aria-label="Gửi tin nhắn"><i class="bi bi-send-fill"></i></button>
+                </form>
+            </div>
+            <script>
+                document.addEventListener('DOMContentLoaded', () => {
+                    const toggle = document.getElementById('floatingChatToggle');
+                    const popup = document.getElementById('floatingChatPopup');
+                    const closeBtn = document.getElementById('floatingChatClose');
+                    const body = document.getElementById('widgetChatBody');
+                    const banner = document.getElementById('widgetConnBanner');
+                    const form = document.getElementById('widgetChatForm');
+                    const input = document.getElementById('widgetChatInput');
+                    let initialized = false;
+                    let widgetConn = null;
+                    let roomId = 0;
+
+                    function renderWidgetMsg(m) {
+                        if (m.maTin && body.querySelector(`[data-wtin="${m.maTin}"]`)) return;
+                        const d = document.createElement('div');
+                        if (m.maTin) d.dataset.wtin = m.maTin;
+                        if (m.nguoiGuiLoai === 'HE_THONG') {
+                            d.className = 'text-center my-1';
+                            d.innerHTML = `<span class="badge bg-secondary-subtle text-body fw-normal text-wrap">${escapeHtml(m.noiDung)}</span>`;
+                        } else {
+                            const isMe = m.nguoiGuiLoai === 'KH';
+                            d.className = `d-flex mb-1 ${isMe ? 'justify-content-end' : 'justify-content-start'}`;
+                            d.innerHTML = `<div class="px-2 py-1 rounded-3 ${isMe ? 'bg-danger text-white' : 'bg-body border'}" style="max-width:84%;">
+                                <div>${escapeHtml(m.noiDung)}</div>
+                                <div class="opacity-75 text-end" style="font-size:0.65rem;">${escapeHtml(m.ngayGui || '')}</div>
+                            </div>`;
+                        }
+                        body.appendChild(d);
+                        body.scrollTop = body.scrollHeight;
+                    }
+
+                    function appendFailedMsg(txt) {
+                        const d = document.createElement('div');
+                        d.className = 'd-flex justify-content-end mb-2';
+                        d.innerHTML = `<div class="px-2 py-1 rounded-3 bg-danger-subtle text-danger border border-danger-subtle" style="max-width:84%;">
+                            <div>${escapeHtml(txt)}</div>
+                            <div class="d-flex justify-content-between align-items-center gap-2 mt-1" style="font-size:0.7rem;">
+                                <span><i class="bi bi-exclamation-circle me-1"></i>Chưa gửi</span>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-danger fw-bold text-decoration-none">Gửi lại</button>
+                            </div>
+                        </div>`;
+                        d.querySelector('button').addEventListener('click', async () => {
+                            d.remove();
+                            await sendText(txt);
+                        });
+                        body.appendChild(d);
+                        body.scrollTop = body.scrollHeight;
+                    }
+
+                    async function initWidget() {
+                        if (initialized) return;
+                        body.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-1"></span>Đang mở phòng hỗ trợ...</div>';
+                        const res = await window.skyFetch('/HoTro/WidgetInit');
+                        if (!res.ok || !res.data) {
+                            body.innerHTML = '<div class="text-center text-muted py-4 px-2">Không mở được khung chat lúc này. Vui lòng thử lại hoặc vào mục Hộp thư hỗ trợ.</div>';
+                            return;
+                        }
+                        initialized = true;
+                        const data = res.data;
+                        roomId = data.room.maPhong;
+                        document.getElementById('widgetStaffLabel').textContent = data.room.tenNVPhuTrach ? `CSKH: ${data.room.tenNVPhuTrach}` : 'Đang chờ CSKH (< 5p)';
+                        body.innerHTML = '';
+                        (data.messages || []).forEach(renderWidgetMsg);
+                        if (window.signalR) {
+                            widgetConn = new signalR.HubConnectionBuilder().withUrl('/chatHub').withAutomaticReconnect().build();
+                            widgetConn.onreconnecting(() => banner.classList.remove('d-none'));
+                            widgetConn.onreconnected(async () => {
+                                banner.classList.add('d-none');
+                                try { await widgetConn.invoke('JoinCustomerRoom'); } catch (e) { console.warn('[ChatWidget] Rejoin error:', e); }
+                            });
+                            widgetConn.onclose(() => banner.classList.remove('d-none'));
+                            widgetConn.on('ReceiveMessage', m => { if (m.maPhong === roomId) renderWidgetMsg(m); });
+                            try {
+                                await widgetConn.start();
+                                await widgetConn.invoke('JoinCustomerRoom');
+                                banner.classList.add('d-none');
+                            } catch (err) {
+                                console.warn('[ChatWidget] SignalR start error:', err);
+                                banner.textContent = 'Không kết nối được chat trực tuyến. Vui lòng bấm mở toàn màn hình.';
+                                banner.classList.remove('d-none');
+                            }
+                        }
+                    }
+
+                    async function sendText(txt) {
+                        if (!widgetConn || widgetConn.state !== 'Connected') {
+                            appendFailedMsg(txt);
+                            window.skyShowToast('Chưa gửi được tin nhắn', 'Kết nối chat đang gián đoạn. Bấm "Gửi lại" khi kết nối khôi phục.', 'Cảnh báo');
+                            return;
+                        }
+                        try {
+                            await widgetConn.invoke('SendCustomerMessage', txt, null, null);
+                        } catch (err) {
+                            console.error('[ChatWidget] Send failed:', err);
+                            appendFailedMsg(txt);
+                        }
+                    }
+
+                    toggle?.addEventListener('click', () => {
+                        const willOpen = popup.classList.contains('d-none');
+                        popup.classList.toggle('d-none');
+                        popup.classList.toggle('d-flex', willOpen);
+                        if (willOpen) initWidget();
+                    });
+                    closeBtn?.addEventListener('click', () => { popup.classList.add('d-none'); popup.classList.remove('d-flex'); });
+                    form?.addEventListener('submit', async e => {
+                        e.preventDefault();
+                        const txt = input.value.trim();
+                        if (!txt) return;
+                        input.value = '';
+                        await sendText(txt);
+                    });
+                });
+            </script>
+        }
+        else
+        {
+            <!-- Khách chưa đăng nhập: mở khung chat giải thích + nút ĐN/ĐK + câu hỏi thường gặp trả lời ngay -->
+            <button type="button" id="guestChatToggle" class="btn btn-danger rounded-pill shadow-lg px-3 py-2 fw-semibold small d-flex align-items-center gap-2" aria-label="Mở trợ giúp trực tuyến">
+                <i class="bi bi-chat-dots-fill fs-5"></i><span>Hỗ trợ trực tuyến</span>
+            </button>
+            <div id="guestChatPopup" class="card shadow-lg border-0 rounded-4 d-none flex-column" style="position:fixed; right:22px; bottom:84px; width:350px; max-width:calc(100vw - 32px); max-height:480px; overflow:hidden;">
+                <div class="bg-danger text-white px-3 py-2 d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="fw-bold small">Trợ giúp SkyVN Air</div>
+                        <div style="font-size:0.72rem;">Giải đáp nhanh &amp; Kết nối CSKH 24/7</div>
+                    </div>
+                    <button type="button" id="guestChatClose" class="btn btn-sm btn-outline-light py-0 px-2" aria-label="Đóng khung trợ giúp"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div id="guestChatBody" class="p-3 overflow-auto small bg-body-tertiary" style="max-height:300px;">
+                    <div class="p-2 rounded-3 bg-body border mb-2">
+                        <strong>Xin chào!</strong> Đăng nhập để nhắn tin trực tiếp với nhân viên CSKH và lưu toàn bộ lịch sử trò chuyện.
+                        <div class="d-flex gap-2 mt-2">
+                            <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/HoTro" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">Đăng nhập</a>
+                            <a asp-controller="Account" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
+                        </div>
+                    </div>
+                    <div class="text-muted fw-semibold mb-1" style="font-size:0.75rem;">Hoặc chọn nhanh câu hỏi thường gặp:</div>
+                    <div class="d-flex flex-column gap-1" id="guestFaqBtns">
+                        <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
+                                data-q="Hủy vé như thế nào?"
+                                data-a="Bạn vào mục Tra cứu vé (hoặc Chuyến bay của tôi) sau khi đăng nhập → chọn thẻ Hủy vé. Nếu hủy trước giờ bay > 72 giờ được hoàn theo tỷ lệ gói giá (mặc định 80%–100%); từ 0–72 giờ hoàn 50%. CSKH tiếp nhận trong 2 giờ, Thu ngân chi hoàn trong 24 giờ và cấp Phiếu hoàn tiền PDF có mã QR.">
+                            <i class="bi bi-question-circle me-1 text-danger"></i>Hủy vé như thế nào?
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
+                                data-q="Hành lý được mang bao nhiêu kg?"
+                                data-a="Hành lý xách tay miễn phí: Phổ thông 7kg (Linh hoạt 10kg), Thương gia 12kg, Hạng Nhất 14kg. Hành lý ký gửi miễn phí: ECO Tiết kiệm 0kg, ECO Tiêu chuẩn 20kg, ECO Linh hoạt 30kg, Thương gia 32kg, Hạng Nhất 40kg. Có thể mua thêm trước giờ bay ≥ 3 giờ.">
+                            <i class="bi bi-luggage me-1 text-danger"></i>Hành lý được mang bao nhiêu kg?
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
+                                data-q="Hoàn tiền mất bao lâu?"
+                                data-a="Sau khi gửi yêu cầu hủy vé: CSKH tiếp nhận trong 2 giờ và duyệt trong 4 giờ (hồ sơ > 5 triệu sẽ chuyển Ban Giám Đốc/Vận hành duyệt). Sau khi duyệt, Thu ngân chi hoàn về tài khoản ngân hàng trong tối đa 24 giờ.">
+                            <i class="bi bi-clock-history me-1 text-danger"></i>Hoàn tiền mất bao lâu?
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
+                                data-q="Sửa tên sai chính tả được không?"
+                                data-a="Có. Trước khi làm thủ tục Check-in, bạn có thể gửi yêu cầu sửa lỗi chính tả họ tên tối đa 3 ký tự tại trang Tra cứu vé (không áp dụng đổi sang người khác). CSKH kiểm tra CCCD và duyệt trong 2 giờ.">
+                            <i class="bi bi-pencil-square me-1 text-danger"></i>Sửa tên sai chính tả được không?
+                        </button>
+                    </div>
+                </div>
+                <div class="p-2 border-top bg-body text-center small">
+                    <a href="/ChinhSach/DieuKienVanChuyen" class="text-danger text-decoration-none fw-semibold">
+                        <i class="bi bi-book me-1"></i>Xem toàn bộ Chính sách vận chuyển
+                    </a>
+                </div>
+            </div>
+            <script>
+                document.addEventListener('DOMContentLoaded', () => {
+                    const t = document.getElementById('guestChatToggle');
+                    const p = document.getElementById('guestChatPopup');
+                    const c = document.getElementById('guestChatClose');
+                    const b = document.getElementById('guestChatBody');
+                    t?.addEventListener('click', () => {
+                        const open = p.classList.contains('d-none');
+                        p.classList.toggle('d-none');
+                        p.classList.toggle('d-flex', open);
+                    });
+                    c?.addEventListener('click', () => { p.classList.add('d-none'); p.classList.remove('d-flex'); });
+                    document.querySelectorAll('.guest-faq-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            const q = document.createElement('div');
+                            q.className = 'd-flex justify-content-end my-1';
+                            q.innerHTML = `<div class="px-2 py-1 rounded-3 bg-danger text-white" style="max-width:85%;">${escapeHtml(btn.dataset.q)}</div>`;
+                            const a = document.createElement('div');
+                            a.className = 'd-flex justify-content-start my-1';
+                            a.innerHTML = `<div class="px-2 py-1 rounded-3 bg-body border" style="max-width:90%;">${escapeHtml(btn.dataset.a)}</div>`;
+                            b.appendChild(q);
+                            b.appendChild(a);
+                            b.scrollTop = b.scrollHeight;
+                        });
+                    });
+                });
+            </script>
+        }
+    </div>
+}

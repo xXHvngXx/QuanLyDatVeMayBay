@@ -1,0 +1,63 @@
+@using System.Data
+@{
+    ViewData["Title"] = "Chọn phương án hỗ trợ sự cố chuyến bay";
+    var info = ViewBag.Info as DataRow;
+}
+<div class="container my-5" style="max-width:760px;">
+    @if (info != null)
+    {
+        <div class="card card-modern p-4 border-0 shadow">
+            <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+                <div>
+                    <span class="badge bg-danger mb-1">THÔNG BÁO SỰ CỐ CHUYẾN BAY • @info["LoaiSuCo"]</span>
+                    <h4 class="fw-bold mb-0">Chuyến bay @info["MaChuyenBay"] (@info["MaSanBayDi"] → @info["MaSanBayDen"])</h4>
+                </div>
+                <span class="badge bg-dark fs-6">Vé @info["MaVe"]</span>
+            </div>
+
+            <div class="alert alert-warning small">
+                <div><strong>Lý do từ Trung tâm Điều hành Bay:</strong> @info["LyDo"]</div>
+                <div><strong>Giờ cũ:</strong> @Convert.ToDateTime(info["GioBayCu"]).ToString("HH:mm dd/MM/yyyy")
+                @if (info["GioBayMoi"] != DBNull.Value)
+                {
+                    <span class="ms-2"><strong>→ Giờ mới:</strong> <span class="text-danger fw-bold">@Convert.ToDateTime(info["GioBayMoi"]).ToString("HH:mm dd/MM/yyyy")</span></span>
+                }
+                </div>
+                <div class="mt-1"><strong>Phương án hiện tại:</strong> <span class="badge bg-primary">@info["PhuongAnChon"]</span> (@info["TrangThai"])</div>
+            </div>
+
+            <form method="post" action="/SuCo/ChonPhuongAn">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="maAnhHuong" value="@info["MaAnhHuong"]" />
+                <h6 class="fw-bold mb-3">Vui lòng chọn 1 phương án hỗ trợ miễn phí 100%:</h6>
+                <div class="d-grid gap-2 mb-3">
+                    @if (info["LoaiSuCo"].ToString() != "Đã hủy")
+                    {
+                        <label class="card p-3 border cursor-pointer">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="phuongAn" value="Giữ nguyên giờ mới" checked />
+                                <span class="fw-bold">Giữ nguyên vé theo giờ bay mới</span>
+                                <div class="small text-muted">Tiếp tục hành trình trên chuyến @info["MaChuyenBay"], giữ nguyên ghế @info["SoGhe"] và dịch vụ đã mua.</div>
+                            </div>
+                        </label>
+                    }
+                    <label class="card p-3 border cursor-pointer">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="phuongAn" value="Đổi chuyến miễn phí" />
+                            <span class="fw-bold text-primary">Đổi sang chuyến bay khác miễn phí 100%</span>
+                            <div class="small text-muted">Miễn toàn bộ phí đổi và chênh lệch giá trong cùng hành trình. CSKH sẽ liên hệ xác nhận chuyến thay thế.</div>
+                        </div>
+                    </label>
+                    <label class="card p-3 border cursor-pointer">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="phuongAn" value="Hoàn 100% không phí" />
+                            <span class="fw-bold text-danger">Hủy vé &amp; Hoàn tiền 100% không phí phạt</span>
+                            <div class="small text-muted">Tạo ngay yêu cầu hoàn đủ @Convert.ToDecimal(info["GiaVe"]).ToString("N0") VNĐ ưu tiên chuyển sang CSKH &amp; Thu ngân chi hoàn.</div>
+                        </div>
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-vj-red w-100 py-2 rounded-pill fw-bold">Xác nhận phương án của tôi</button>
+            </form>
+        </div>
+    }
+</div>

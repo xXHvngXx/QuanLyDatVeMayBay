@@ -1,0 +1,25 @@
+﻿@model ErrorViewModel
+@{
+    ViewData["Title"] = "Có lỗi xảy ra";
+}
+<div class="container my-5 py-4 text-center">
+    <div class="mx-auto card card-modern p-4 p-md-5" style="max-width: 580px;">
+        <div class="mx-auto rounded-circle bg-danger bg-opacity-10 text-danger d-flex align-items-center justify-content-center mb-3" style="width:72px;height:72px;">
+            <i class="bi bi-exclamation-octagon-fill fs-1"></i>
+        </div>
+        <h3 class="fw-bold mb-2">Có lỗi xảy ra phía hệ thống</h3>
+        <p class="text-muted mb-3">
+            Rất tiếc vì sự bất tiện này. Chúng tôi đã tự động ghi nhận sự cố để kiểm tra. Vui lòng thử tải lại trang hoặc nhắn CSKH kèm mã tham chiếu bên dưới.
+        </p>
+        @if (Model?.ShowRequestId == true)
+        {
+            <div class="alert alert-light border small mb-4">
+                Mã tham chiếu hỗ trợ: <code class="fw-bold text-danger">@Model.RequestId</code>
+            </div>
+        }
+        <div class="d-flex justify-content-center gap-2 flex-wrap">
+            <a asp-controller="Home" asp-action="Index" class="btn btn-danger rounded-pill px-4 fw-semibold">Về trang chủ</a>
+            <a href="/HoTro" class="btn btn-outline-danger rounded-pill px-4">Nhắn CSKH hỗ trợ</a>
+        </div>
+    </div>
+</div>

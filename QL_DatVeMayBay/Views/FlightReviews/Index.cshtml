@@ -1,0 +1,20 @@
+@model System.Data.DataTable
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Đánh giá chuyến bay";
+}
+<h1>Đánh giá chuyến bay</h1>
+<form method="get">
+    <label>Số sao <input type="number" name="soSao" min="1" max="5" value="@Context.Request.Query["soSao"]" /></label>
+    <button type="submit">Lọc</button>
+</form>
+<table class="table">
+    <thead><tr><th>Khách hàng</th><th>Chuyến bay</th><th>Số sao</th><th>Nhận xét</th><th>Ngày gửi</th></tr></thead>
+    <tbody>
+        @foreach (System.Data.DataRow row in Model.Rows)
+        {
+            <tr><td>@row["TenKH"]</td><td>@row["MaChuyenBay"]</td><td>@row["SoSao"]</td><td>@row["NoiDung"]</td><td>@row["NgayDanhGia"]</td></tr>
+        }
+    </tbody>
+</table>
+<partial name="_Pager" />

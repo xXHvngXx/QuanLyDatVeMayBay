@@ -1,0 +1,114 @@
+@using System.Data
+@{
+    ViewData["Title"] = "Trạng thái Chuyến bay Trực tiếp";
+    var cbs = ViewBag.ChuyenBays as DataTable;
+    var sbs = ViewBag.SanBays as DataTable;
+}
+<div class="container my-4">
+    <div class="card card-modern p-4 mb-4 border-0 shadow-sm">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <div>
+                <h4 class="fw-bold mb-1"><i class="bi bi-broadcast text-danger me-2"></i>Bảng Trạng Thái Chuyến Bay Trực Tiếp (Live Flight Status)</h4>
+                <p class="text-muted small mb-0">Tra cứu giờ cất/hạ cánh kế hoạch &amp; thực tế, nhà ga, quầy check-in, cổng ra tàu và tình trạng trễ chuyến.</p>
+            </div>
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                <i class="bi bi-clock me-1"></i>Giờ Việt Nam (UTC+7): @DateTime.Now.ToString("HH:mm dd/MM/yyyy")
+            </span>
+        </div>
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Số hiệu chuyến bay</label>
+                <input type="text" name="maChuyenBay" value="@ViewBag.MaChuyenBay" class="form-control text-uppercase" placeholder="VD: VN120, VJ201..." />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Ngày bay</label>
+                <input type="date" name="ngay" value="@ViewBag.Ngay" class="form-control" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Sân bay đi</label>
+                <select name="sanBayDi" class="form-select">
+                    <option value="">Tất cả</option>
+                    @if (sbs != null) { foreach (DataRow s in sbs.Rows) { <option value="@s["MaSanBay"]" selected="@(ViewBag.SanBayDi == s["MaSanBay"].ToString())">@s["MaSanBay"] - @s["ThanhPho"]</option> } }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Sân bay đến</label>
+                <select name="sanBayDen" class="form-select">
+                    <option value="">Tất cả</option>
+                    @if (sbs != null) { foreach (DataRow s in sbs.Rows) { <option value="@s["MaSanBay"]" selected="@(ViewBag.SanBayDen == s["MaSanBay"].ToString())">@s["MaSanBay"] - @s["ThanhPho"]</option> } }
+                </select>
+            </div>
+            <div class="col-md-3 d-grid">
+                <button type="submit" class="btn btn-vj-red fw-bold"><i class="bi bi-search me-1"></i>Tra cứu trạng thái</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="card card-modern p-3 table-responsive">
+        <table class="table table-hover align-middle small mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>Chuyến bay</th>
+                    <th>Hành trình</th>
+                    <th>Khởi hành / Đến (Kế hoạch)</th>
+                    <th>Nhà ga / Quầy / Cổng</th>
+                    <th>Trạng thái</th>
+                    <th>Ghi chú / Trễ</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (cbs != null && cbs.Rows.Count > 0)
+                {
+                    foreach (DataRow r in cbs.Rows)
+                    {
+                        string st = r["TrangThaiChuyenBay"].ToString()!;
+                        int tre = r["SoPhutTre"] != DBNull.Value ? Convert.ToInt32(r["SoPhutTre"]) : 0;
+                        string badge = st switch
+                        {
+                            "Đang mở bán" => "bg-success",
+                            "Mở check-in" => "bg-info text-dark",
+                            "Đang lên tàu" => "bg-warning text-dark",
+                            "Đã cất cánh" or "Đã hạ cánh" => "bg-primary",
+                            "Hoãn chuyến" or "Đổi giờ" => "bg-warning text-dark",
+                            "Đã hủy" => "bg-danger",
+                            _ => "bg-secondary"
+                        };
+                        <tr>
+                            <td>
+                                <strong class="text-danger">@r["MaChuyenBay"]</strong>
+                                <div class="text-muted">@r["TenHangHangKhong"] • @r["MaMayBay"]</div>
+                            </td>
+                            <td>
+                                <strong>@r["MaSanBayDi"]</strong> (@r["ThanhPhoDi"]) → <strong>@r["MaSanBayDen"]</strong> (@r["ThanhPhoDen"])
+                            </td>
+                            <td class="text-nowrap">
+                                <div><i class="bi bi-airplane-engines text-danger me-1"></i>@Convert.ToDateTime(r["NgayGioBay"]).ToString("HH:mm dd/MM/yyyy")</div>
+                                <div class="text-muted"><i class="bi bi-geo-alt me-1"></i>Đến: @Convert.ToDateTime(r["NgayGioDenDK"]).ToString("HH:mm dd/MM")</div>
+                            </td>
+                            <td>
+                                <span class="badge bg-light text-dark border">Ga @r["NhaGaDi"] → @r["NhaGaDen"]</span>
+                                <span class="badge bg-light text-dark border">Quầy @r["QuayCheckIn"]</span>
+                                <span class="badge bg-danger-subtle text-danger border">Cổng @r["CongRaTau"]</span>
+                            </td>
+                            <td><span class="badge @badge">@st</span></td>
+                            <td>
+                                @if (tre > 0)
+                                {
+                                    <span class="text-danger fw-bold">Trễ @tre phút</span>
+                                }
+                                @if (r["LyDoHoanHuy"] != DBNull.Value && !string.IsNullOrWhiteSpace(r["LyDoHoanHuy"].ToString()))
+                                {
+                                    <div class="text-muted">@r["LyDoHoanHuy"]</div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">Không tìm thấy chuyến bay phù hợp bộ lọc.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

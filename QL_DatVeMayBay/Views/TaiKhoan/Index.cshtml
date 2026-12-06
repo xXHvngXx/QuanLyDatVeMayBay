@@ -1,0 +1,250 @@
+@using System.Data
+@{
+    ViewData["Title"] = "Hồ sơ cá nhân & Hội viên SkyMiles";
+    string tab = ViewBag.Tab ?? "hoso";
+    var kh = ViewBag.KhachHang as DataRow;
+    var savedPax = ViewBag.SavedPassengers as DataTable;
+    var myReqs = ViewBag.MyRequests as DataTable;
+    var myEdits = ViewBag.MyEditRequests as DataTable;
+    var myInc = ViewBag.MyIncidents as DataTable;
+    var alerts = ViewBag.PriceAlerts as DataTable;
+    var pts = ViewBag.PointHistory as DataTable;
+    var sbs = ViewBag.SanBays as DataTable;
+    int tongDiem = kh != null ? Convert.ToInt32(kh["TongDiem"]) : 0;
+    string hangTV = kh?["HangThanhVien"].ToString() ?? "Thường";
+    int nextTarget = hangTV == "Thường" ? 2000 : hangTV == "Bạc" ? 8000 : 20000;
+    int pctTier = Math.Min(100, (int)Math.Round(tongDiem * 100.0 / nextTarget));
+}
+<div class="container my-4">
+    <div class="p-4 rounded-4 text-white mb-4 shadow" style="background: linear-gradient(125deg, #173256, #b91c1c 65%, #eab308);">
+        <div class="row align-items-center g-3">
+            <div class="col-md-7">
+                <span class="badge bg-warning text-dark fw-bold mb-1">THÀNH VIÊN SKYMILES • HẠNG @hangTV.ToUpperInvariant()</span>
+                <h3 class="fw-bold mb-1">@kh?["TenKH"]</h3>
+                <div class="small opacity-90">Mã KH: <strong>@kh?["MaKH"]</strong> • @kh?["Email"] • @kh?["SDT"]</div>
+            </div>
+            <div class="col-md-5">
+                <div class="bg-white bg-opacity-10 rounded-4 p-3 border border-white border-opacity-25">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span>Điểm tích lũy SkyMiles</span>
+                        <strong>@tongDiem.ToString("N0") / @nextTarget.ToString("N0")</strong>
+                    </div>
+                    <div class="progress bg-dark bg-opacity-25 mb-2" style="height:8px;">
+                        <div class="progress-bar bg-warning" style="width:@pctTier%"></div>
+                    </div>
+                    <a href="/UuDai" class="btn btn-warning btn-sm fw-bold rounded-pill px-3">Đổi điểm lấy Voucher →</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <ul class="nav nav-pills mb-3 gap-1 small">
+        <li class="nav-item"><a class="nav-link @(tab=="hoso"?"active bg-danger":"")" href="/TaiKhoan?tab=hoso">Hồ sơ &amp; Đổi mật khẩu</a></li>
+        <li class="nav-item"><a class="nav-link @(tab=="hanhkhach"?"active bg-danger":"")" href="/TaiKhoan?tab=hanhkhach">Hành khách thường đi</a></li>
+        <li class="nav-item"><a class="nav-link @(tab=="yeucau"?"active bg-danger":"")" href="/TaiKhoan?tab=yeucau">Theo dõi yêu cầu của tôi</a></li>
+        <li class="nav-item"><a class="nav-link @(tab=="giare"?"active bg-danger":"")" href="/TaiKhoan?tab=giare">Cảnh báo giá vé</a></li>
+        <li class="nav-item"><a class="nav-link @(tab=="diem"?"active bg-danger":"")" href="/TaiKhoan?tab=diem">Lịch sử SkyMiles</a></li>
+    </ul>
+
+    @if (tab == "hoso")
+    {
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <div class="card card-modern p-4">
+                    <h6 class="fw-bold text-danger mb-3">Cập nhật thông tin cá nhân &amp; Giấy tờ</h6>
+                    <form method="post" action="/TaiKhoan/UpdateProfile" class="row g-2 small">
+                        @Html.AntiForgeryToken()
+                        <div class="col-md-6"><label class="form-label fw-semibold">Họ và tên</label><input name="tenKH" value="@kh?["TenKH"]" class="form-control" required /></div>
+                        <div class="col-md-6"><label class="form-label fw-semibold">Quốc tịch</label><input name="quocTich" value="@kh?["QuocTich"]" class="form-control" /></div>
+                        <div class="col-md-6"><label class="form-label fw-semibold">Số CCCD (12 số)</label><input name="cccd" value="@kh?["CCCD"]" class="form-control" /></div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Số Hộ chiếu</label><input name="hoChieu" value="@kh?["HoChieu"]" class="form-control" /></div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Hạn Hộ chiếu</label><input type="date" name="hanHoChieu" value="@(kh?["HanHoChieu"] == DBNull.Value ? "" : Convert.ToDateTime(kh?["HanHoChieu"]).ToString("yyyy-MM-dd"))" class="form-control" /></div>
+                        <div class="col-12"><label class="form-label fw-semibold">Địa chỉ</label><input name="diaChi" value="@kh?["DiaChi"]" class="form-control" /></div>
+                        <div class="col-12 mt-2"><button type="submit" class="btn btn-vj-red px-4 rounded-pill">Lưu thay đổi</button></div>
+                    </form>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="card card-modern p-4">
+                    <h6 class="fw-bold text-danger mb-3">Đổi mật khẩu (yêu cầu mật khẩu cũ)</h6>
+                    <form method="post" asp-controller="Account" asp-action="ChangePassword" class="small">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="returnUrl" value="/TaiKhoan?tab=hoso" />
+                        <div class="mb-2"><label class="form-label fw-semibold">Mật khẩu hiện tại</label><input type="password" name="matKhauCu" class="form-control" required /></div>
+                        <div class="mb-2"><label class="form-label fw-semibold">Mật khẩu mới (≥ 6 ký tự)</label><input type="password" name="matKhauMoi" class="form-control" minlength="6" required /></div>
+                        <div class="mb-3"><label class="form-label fw-semibold">Xác nhận mật khẩu mới</label><input type="password" name="xacNhanMatKhau" class="form-control" minlength="6" required /></div>
+                        <button type="submit" class="btn btn-outline-danger w-100 rounded-pill fw-bold">Cập nhật mật khẩu</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    }
+    else if (tab == "hanhkhach")
+    {
+        <div class="card card-modern p-3 mb-3">
+            <h6 class="fw-bold text-danger mb-2">Thêm hành khách thường đi (điền nhanh 1 chạm khi đặt vé)</h6>
+            <form method="post" action="/TaiKhoan/AddSavedPassenger" class="row g-2 small align-items-end">
+                @Html.AntiForgeryToken()
+                <div class="col-md-2"><label class="form-label">Danh xưng</label><select name="gioiTinh" class="form-select form-select-sm"><option>Nam</option><option>Nữ</option></select></div>
+                <div class="col-md-3"><label class="form-label">Họ và tên *</label><input name="tenHanhKhach" class="form-control form-control-sm text-uppercase" required /></div>
+                <div class="col-md-2"><label class="form-label">Loại HK</label><select name="loaiHanhKhach" class="form-select form-select-sm"><option>Người lớn</option><option>Trẻ em</option><option>Em bé</option></select></div>
+                <div class="col-md-2"><label class="form-label">Ngày sinh *</label><input type="date" name="ngaySinh" class="form-control form-control-sm" value="1995-01-01" required /></div>
+                <div class="col-md-1"><label class="form-label">Giấy tờ</label><select name="loaiGiayTo" class="form-select form-select-sm"><option>CCCD</option><option>Hộ chiếu</option><option>Giấy khai sinh</option></select></div>
+                <div class="col-md-2"><label class="form-label">Số giấy tờ *</label><input name="soGiayTo" class="form-control form-control-sm" required /></div>
+                <div class="col-12 mt-2"><button type="submit" class="btn btn-danger btn-sm fw-bold">Lưu hành khách</button></div>
+            </form>
+        </div>
+        <div class="card card-modern p-3 table-responsive">
+            <table class="table table-sm small mb-0">
+                <thead><tr><th>Họ tên</th><th>Loại</th><th>Ngày sinh</th><th>Giấy tờ</th><th>Quốc tịch</th><th>Xóa</th></tr></thead>
+                <tbody>
+                    @if (savedPax != null)
+                    {
+                        foreach (DataRow p in savedPax.Rows)
+                        {
+                            <tr>
+                                <td class="fw-bold">@p["TenHanhKhach"] (@p["GioiTinh"])</td>
+                                <td>@p["LoaiHanhKhach"]</td>
+                                <td>@Convert.ToDateTime(p["NgaySinh"]).ToString("dd/MM/yyyy")</td>
+                                <td>@p["LoaiGiayTo"]: <code>@p["SoGiayTo"]</code></td>
+                                <td>@p["QuocTich"]</td>
+                                <td>
+                                    <form method="post" action="/TaiKhoan/DeleteSavedPassenger">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@p["MaHKLuu"]" />
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0">Xóa</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (tab == "yeucau")
+    {
+        <div class="card card-modern p-3 mb-3 table-responsive">
+            <h6 class="fw-bold text-danger mb-2">Yêu cầu Hủy vé / Đổi chuyến của tôi</h6>
+            <table class="table table-sm align-middle small mb-0">
+                <thead><tr><th>#YC</th><th>Loại / Vé</th><th>NV CSKH phụ trách</th><th>Số tiền hoàn / Phí</th><th>Trạng thái</th><th>Chứng từ / Đánh giá</th></tr></thead>
+                <tbody>
+                    @if (myReqs != null)
+                    {
+                        foreach (DataRow r in myReqs.Rows)
+                        {
+                            string tt = r["TrangThai"].ToString()!;
+                            <tr>
+                                <td class="fw-bold">#@r["MaYeuCau"]</td>
+                                <td><span class="badge bg-dark">@r["LoaiYeuCau"]</span> @r["MaVe"] (@r["MaDatCho"])</td>
+                                <td>@r["TenNVXuLy"]</td>
+                                <td>Hoàn: <strong class="text-success">@Convert.ToDecimal(r["SoTienHoan"]).ToString("N0")đ</strong></td>
+                                <td><span class="badge @(tt=="Đã hoàn tất"?"bg-success":tt=="Bị từ chối"?"bg-danger":"bg-primary")">@tt</span></td>
+                                <td>
+                                    <a href="/Admin/YeuCau/PhieuPdf/@r["MaYeuCau"]" class="btn btn-sm btn-outline-danger py-0">PDF</a>
+                                    @if (tt is "Chờ tiếp nhận" or "Đang chờ duyệt" or "Đã tiếp nhận" or "Đang thẩm định")
+                                    {
+                                        <form method="post" action="/Booking/WithdrawRequest" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maYeuCau" value="@r["MaYeuCau"]" />
+                                            <input type="hidden" name="maDatCho" value="@r["MaDatCho"]" />
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Hủy yêu cầu</button>
+                                        </form>
+                                    }
+                                    else if (tt == "Đã hoàn tất" && r["DanhGiaSao"] == DBNull.Value)
+                                    {
+                                        <form method="post" action="/Booking/RateRequest" class="d-inline-flex gap-1 align-items-center">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maYeuCau" value="@r["MaYeuCau"]" />
+                                            <input type="hidden" name="maDatCho" value="@r["MaDatCho"]" />
+                                            <select name="soSao" class="form-select form-select-sm py-0" style="width:75px;"><option value="5">5★</option><option value="4">4★</option><option value="3">3★</option></select>
+                                            <button type="submit" class="btn btn-sm btn-warning py-0">Gửi</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (myInc != null && myInc.Rows.Count > 0)
+        {
+            <div class="card card-modern p-3 table-responsive">
+                <h6 class="fw-bold text-warning mb-2">Sự cố chuyến bay ảnh hưởng tới vé của bạn</h6>
+                <table class="table table-sm small mb-0">
+                    <thead><tr><th>Chuyến bay / Loại</th><th>Lý do</th><th>Phương án chọn</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (DataRow i in myInc.Rows)
+                        {
+                            <tr>
+                                <td><strong>@i["MaChuyenBay"]</strong> — <span class="badge bg-danger">@i["LoaiSuCo"]</span></td>
+                                <td>@i["LyDo"]</td>
+                                <td><span class="badge bg-info text-dark">@i["PhuongAnChon"]</span></td>
+                                <td><a href="/SuCo/ChonPhuongAn/@i["MaAnhHuong"]" class="btn btn-sm btn-danger py-0">Chọn phương án</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+    else if (tab == "giare")
+    {
+        <div class="card card-modern p-3 mb-3">
+            <h6 class="fw-bold text-danger mb-2">Đăng ký Cảnh báo Giá vé rẻ</h6>
+            <form method="post" action="/TaiKhoan/AddPriceAlert" class="row g-2 small align-items-end">
+                @Html.AntiForgeryToken()
+                <div class="col-md-3"><label class="form-label">Điểm đi</label><select name="maSanBayDi" class="form-select form-select-sm">@if (sbs != null) { foreach (DataRow s in sbs.Rows) { <option value="@s["MaSanBay"]">@s["MaSanBay"] - @s["ThanhPho"]</option> } }</select></div>
+                <div class="col-md-3"><label class="form-label">Điểm đến</label><select name="maSanBayDen" class="form-select form-select-sm">@if (sbs != null) { foreach (DataRow s in sbs.Rows) { <option value="@s["MaSanBay"]" selected="@(s["MaSanBay"].ToString()=="HAN")">@s["MaSanBay"] - @s["ThanhPho"]</option> } }</select></div>
+                <div class="col-md-3"><label class="form-label">Ngày bay</label><input type="date" name="ngayBay" value="@DateTime.Today.AddDays(5).ToString("yyyy-MM-dd")" class="form-control form-control-sm" required /></div>
+                <div class="col-md-2"><label class="form-label">Giá mục tiêu (đ)</label><input type="number" name="giaMucTieu" value="900000" step="50000" class="form-control form-control-sm" required /></div>
+                <div class="col-md-1 d-grid"><button type="submit" class="btn btn-danger btn-sm fw-bold">Bật</button></div>
+            </form>
+        </div>
+        <div class="card card-modern p-3">
+            <table class="table table-sm small mb-0">
+                <thead><tr><th>Tuyến bay</th><th>Ngày bay</th><th>Giá mục tiêu</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                    @if (alerts != null)
+                    {
+                        foreach (DataRow a in alerts.Rows)
+                        {
+                            <tr>
+                                <td class="fw-bold">@a["MaSanBayDi"] → @a["MaSanBayDen"]</td>
+                                <td>@Convert.ToDateTime(a["NgayBay"]).ToString("dd/MM/yyyy")</td>
+                                <td>≤ @Convert.ToDecimal(a["GiaMucTieu"]).ToString("N0")đ</td>
+                                <td><span class="badge @(Convert.ToBoolean(a["DaThongBao"])?"bg-success":"bg-secondary")">@(Convert.ToBoolean(a["DaThongBao"]) ? "Đã báo giá rẻ!" : "Đang theo dõi")</span></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (tab == "diem")
+    {
+        <div class="card card-modern p-3">
+            <table class="table table-sm small mb-0">
+                <thead><tr><th>Ngày</th><th>Loại</th><th>Điểm</th><th>Lý do</th></tr></thead>
+                <tbody>
+                    @if (pts != null)
+                    {
+                        foreach (DataRow d in pts.Rows)
+                        {
+                            int val = Convert.ToInt32(d["Diem"]);
+                            <tr>
+                                <td>@Convert.ToDateTime(d["NgayTao"]).ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>@d["Loai"]</td>
+                                <td class="fw-bold @(val>0?"text-success":"text-danger")">@(val>0?"+":"")@val.ToString("N0")</td>
+                                <td>@d["LyDo"]</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

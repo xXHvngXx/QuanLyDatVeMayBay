@@ -1,0 +1,88 @@
+@model List<QL_DatVeMayBay.Services.NotificationItem>
+@{
+    ViewData["Title"] = "Trung tâm Thông báo";
+    bool? chuaDoc = ViewBag.ChuaDoc;
+    string mucDo = ViewBag.MucDo ?? "";
+    int unread = ViewBag.UnreadCount ?? 0;
+}
+<div class="container my-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h4 class="fw-bold mb-1"><i class="bi bi-bell-fill text-danger me-2"></i>Thông báo của tôi</h4>
+            <p class="text-muted small mb-0">Bạn có <strong class="text-danger">@unread</strong> thông báo chưa đọc.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="Index" class="btn btn-sm @(chuaDoc == null && mucDo == "" ? "btn-danger" : "btn-outline-secondary")">Tất cả</a>
+            <a asp-action="Index" asp-route-chuaDoc="true" class="btn btn-sm @(chuaDoc == true ? "btn-danger" : "btn-outline-secondary")">Chưa đọc</a>
+            <a asp-action="Index" asp-route-mucDo="Khẩn" class="btn btn-sm @(mucDo == "Khẩn" ? "btn-danger" : "btn-outline-danger")">Khẩn cấp</a>
+            <form method="post" asp-action="MarkAllRead" class="d-inline">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn btn-sm btn-outline-success"><i class="bi bi-check2-all me-1"></i>Đọc tất cả</button>
+            </form>
+        </div>
+    </div>
+
+
+    @if (Model.Count == 0)
+    {
+        <div class="card card-modern p-5 text-center text-muted">
+            <i class="bi bi-bell-slash display-5 mb-2"></i>
+            <div>Hiện chưa có thông báo nào phù hợp bộ lọc.</div>
+        </div>
+    }
+    else
+    {
+        <div class="list-group shadow-sm rounded-4 overflow-hidden">
+            @foreach (var item in Model)
+            {
+                string badgeClass = item.MucDo == "Khẩn" ? "bg-danger" : item.MucDo == "Cảnh báo" ? "bg-warning text-dark" : "bg-primary";
+                <div class="list-group-item p-3 @(!item.DaDoc ? "bg-light border-start border-4 border-danger" : "")">
+                    <div class="d-flex justify-content-between align-items-start gap-3">
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <span class="badge @badgeClass">@item.MucDo</span>
+                                <span class="fw-bold">@item.TieuDe</span>
+                                @if (!item.DaDoc)
+                                {
+                                    <span class="badge bg-danger rounded-pill">Mới</span>
+                                }
+                            </div>
+                            <div class="text-secondary small mb-1">@item.NoiDung</div>
+                            <div class="text-muted" style="font-size: 0.78rem;">
+                                <i class="bi bi-clock me-1"></i>@item.NgayTao.ToString("HH:mm dd/MM/yyyy")
+                                @if (!string.IsNullOrEmpty(item.MaThamChieu))
+                                {
+                                    <span class="ms-2">• Mã tham chiếu: <code>@item.MaThamChieu</code></span>
+                                }
+                            </div>
+                        </div>
+                        <div class="d-flex gap-1">
+                            @if (!string.IsNullOrEmpty(item.DuongDan))
+                            {
+                                <form method="post" asp-action="MarkRead" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@item.MaThongBao" />
+                                    <input type="hidden" name="redirectUrl" value="@item.DuongDan" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Mở</button>
+                                </form>
+                            }
+                            else if (!item.DaDoc)
+                            {
+                                <form method="post" asp-action="MarkRead" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@item.MaThongBao" />
+                                    <button type="submit" class="btn btn-sm btn-outline-success">Đã đọc</button>
+                                </form>
+                            }
+                            <form method="post" asp-action="Delete" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@item.MaThongBao" />
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Xóa"><i class="bi bi-trash"></i></button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>

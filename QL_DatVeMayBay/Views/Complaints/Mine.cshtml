@@ -1,0 +1,66 @@
+@using System.Data
+@model DataTable
+@{
+    ViewData["Title"] = "Khiếu nại của tôi";
+    var bookings = (DataTable)ViewBag.Bookings;
+}
+<div class="container py-4">
+    <a href="/HoTro" class="btn btn-sm btn-outline-secondary mb-3">Về hộp thư hỗ trợ</a>
+    <h1 class="h3">Khiếu nại của tôi</h1>
+    <form action="/HoTro/KhieuNai" method="post" class="card card-modern p-3 mb-4" data-sky-lock-submit="Đang gửi...">
+        @Html.AntiForgeryToken()
+        <div class="row g-2">
+            <div class="col-md-6">
+                <label for="maDatCho" class="form-label">Mã đặt chỗ (tùy chọn)</label>
+                <select name="maDatCho" id="maDatCho" class="form-select">
+                    <option value="">Không gắn mã đặt chỗ</option>
+                    @foreach (DataRow p in bookings.Rows)
+                    {
+                        <option value="@p["MaDatCho"]" selected="@(Equals(p["MaDatCho"], (object?)ViewBag.SelectedBooking))">@p["MaDatCho"]</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label for="maVe" class="form-label">Mã vé (tùy chọn)</label>
+                <input id="maVe" name="maVe" value="@ViewBag.SelectedTicket" maxlength="25" class="form-control" />
+            </div>
+            <div class="col-md-6">
+                <label for="phanLoai" class="form-label">Phân loại</label>
+                <select id="phanLoai" name="phanLoai" class="form-select" required>
+                    @foreach (var option in QL_DatVeMayBay.Controllers.ComplaintsController.Categories)
+                    {
+                        <option>@option</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12">
+                <label for="chuDe" class="form-label">Chủ đề</label>
+                <input id="chuDe" name="chuDe" type="text" maxlength="100" class="form-control" required />
+            </div>
+            <div class="col-12">
+                <label for="noiDung" class="form-label">Nội dung</label>
+                <textarea id="noiDung" name="noiDung" rows="4" maxlength="1500" class="form-control" required></textarea>
+            </div>
+        </div>
+        <div class="mt-3"><button type="submit" class="btn btn-primary">Gửi khiếu nại</button></div>
+    </form>
+
+    @if (Model.Rows.Count == 0) { <p>Bạn chưa gửi khiếu nại nào.</p> }
+    @foreach (DataRow row in Model.Rows)
+    {
+        <article class="card card-modern p-3 mb-3" id="kn-@row["MaKhieuNai"]">
+            <h2 class="h6">#@row["MaKhieuNai"] · @row["ChuDe"]</h2>
+            <p class="small text-muted">@row["PhanLoai"] · @row["TrangThai"] · @Convert.ToDateTime(row["NgayGui"]).ToString("dd/MM/yyyy HH:mm")</p>
+            <p style="white-space:pre-wrap">@row["NoiDung"]</p>
+            @if (row["PhanHoi"] != DBNull.Value)
+            {
+                <h3 class="h6">Phản hồi của CSKH @row["KetQua"]</h3>
+                <p style="white-space:pre-wrap">@row["PhanHoi"]</p>
+            }
+            @if (row["MaKM"] != DBNull.Value)
+            {
+                <p class="mb-0">Voucher <strong>@row["MaKM"]</strong> · @Convert.ToDecimal(row["GiaTriGiam"]).ToString("N0")đ · dùng đến @Convert.ToDateTime(row["NgayKetThuc"]).ToString("dd/MM/yyyy")</p>
+            }
+        </article>
+    }
+</div>

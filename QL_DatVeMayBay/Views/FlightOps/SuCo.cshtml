@@ -1,0 +1,114 @@
+@using System.Data
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Quản lý Sự cố Chuyến bay (Hoãn / Hủy / Đổi giờ)";
+    var suCos = ViewBag.SuCos as DataTable;
+    var cbs = ViewBag.ChuyenBays as DataTable;
+    var pax = ViewBag.KhachAnhHuong as DataTable;
+    int? selected = ViewBag.SelectedMaSuCo;
+}
+<div class="container-fluid my-4 px-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="fw-bold mb-0"><i class="bi bi-exclamation-octagon-fill text-danger me-2"></i>Quy trình Sự cố Chuyến bay (Hoãn / Hủy / Đổi giờ)</h4>
+        <a href="/Admin/VanHanh" class="btn btn-outline-secondary btn-sm">← Về Điều hành Bay</a>
+    </div>
+
+
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="card card-modern p-3">
+                <h6 class="fw-bold text-danger mb-3">Tạo Sự cố Chuyến bay mới</h6>
+                <form method="post" action="/Admin/SuCo/Create" class="small">
+                    @Html.AntiForgeryToken()
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Chọn chuyến bay *</label>
+                        <select name="maChuyenBay" class="form-select form-select-sm" required>
+                            @if (cbs != null)
+                            {
+                                foreach (DataRow c in cbs.Rows)
+                                {
+                                    <option value="@c["MaChuyenBay"]">@c["MaChuyenBay"] • @c["MaTuyenBay"] (@Convert.ToDateTime(c["NgayGioBay"]).ToString("dd/MM HH:mm")) [@c["TrangThai"]]</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Loại sự cố *</label>
+                        <select name="loaiSuCo" class="form-select form-select-sm" required>
+                            <option value="Hoãn chuyến">Hoãn chuyến (Delay)</option>
+                            <option value="Đổi giờ">Đổi giờ khởi hành</option>
+                            <option value="Đã hủy">Hủy chuyến (Cancel)</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Giờ khởi hành mới (nếu Hoãn / Đổi giờ)</label>
+                        <input type="datetime-local" name="gioBayMoi" class="form-control form-control-sm" value="@DateTime.Today.AddDays(3).AddHours(12).ToString("yyyy-MM-ddTHH:mm")" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Lý do bắt buộc *</label>
+                        <textarea name="lyDo" rows="3" class="form-control form-control-sm" placeholder="VD: Điều kiện thời tiết xấu tại sân bay đến / Bảo dưỡng kỹ thuật tàu bay..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">
+                        <i class="bi bi-broadcast me-1"></i>Phát thông báo sự cố &amp; Phân công CSKH
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card card-modern p-3 mb-3 table-responsive">
+                <h6 class="fw-bold mb-2">Danh sách Sự cố đã ghi nhận</h6>
+                <table class="table table-sm table-hover align-middle small">
+                    <thead class="table-light">
+                        <tr><th>#</th><th>Chuyến bay</th><th>Loại</th><th>Lý do</th><th>Ảnh hưởng</th><th>Người tạo</th><th>Thao tác</th></tr>
+                    </thead>
+                    <tbody>
+                        @if (suCos != null)
+                        {
+                            foreach (DataRow s in suCos.Rows)
+                            {
+                                <tr>
+                                    <td><strong>#@s["MaSuCo"]</strong></td>
+                                    <td class="fw-bold text-danger">@s["MaChuyenBay"]</td>
+                                    <td><span class="badge @(s["LoaiSuCo"].ToString() == "Đã hủy" ? "bg-danger" : "bg-warning text-dark")">@s["LoaiSuCo"]</span></td>
+                                    <td>@s["LyDo"]</td>
+                                    <td><span class="badge bg-primary">@s["SoKhachAnhHuong"] vé</span></td>
+                                    <td>@s["TenNV"]</td>
+                                    <td class="text-nowrap">
+                                        <a href="/Admin/SuCo?maSuCo=@s["MaSuCo"]" class="btn btn-sm btn-outline-primary">DS Khách</a>
+                                        <a href="/Admin/SuCo/NoticePdf/@s["MaSuCo"]" class="btn btn-sm btn-outline-danger"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (selected.HasValue && pax != null)
+            {
+                <div class="card card-modern p-3 table-responsive">
+                    <h6 class="fw-bold text-primary mb-2">Khách hàng bị ảnh hưởng — Sự cố #@selected</h6>
+                    <table class="table table-sm align-middle small">
+                        <thead class="table-light">
+                            <tr><th>Mã vé / PNR</th><th>Hành khách / SĐT</th><th>Hạng</th><th>Phương án khách chọn</th><th>CSKH hỗ trợ</th><th>Trạng thái</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (DataRow k in pax.Rows)
+                            {
+                                <tr>
+                                    <td><strong>@k["MaVe"]</strong><div class="text-muted">@k["MaDatCho"]</div></td>
+                                    <td>@k["TenHanhKhach"] <div class="text-muted">@k["SDT"] • @k["HangThanhVien"]</div></td>
+                                    <td>@k["TenHangGhe"] (Ghế @k["SoGhe"])</td>
+                                    <td><span class="badge bg-info text-dark">@k["PhuongAnChon"]</span></td>
+                                    <td>@k["TenNVHoTro"]</td>
+                                    <td><span class="badge bg-secondary">@k["TrangThai"]</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>

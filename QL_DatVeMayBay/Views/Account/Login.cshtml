@@ -1,0 +1,122 @@
+﻿@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@using Microsoft.Extensions.Hosting
+@{
+    ViewData["Title"] = "Đăng nhập hệ thống";
+    var draft = ViewBag.DraftSummary as Dictionary<string, string>;
+    string preferType = ViewBag.PreferType as string ?? "KH";
+    string returnUrl = ViewBag.ReturnUrl as string ?? "";
+    string postAction = ViewBag.PostAction as string ?? "";
+}
+
+<div class="container my-4 my-md-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6 col-xl-5">
+
+            @if (draft != null && draft.ContainsKey("TuyenDi"))
+            {
+                <div class="card border-warning shadow-sm rounded-4 mb-3">
+                    <div class="card-header bg-warning bg-opacity-25 border-0 py-2 px-3 d-flex align-items-center justify-content-between small">
+                        <span class="fw-bold text-dark"><i class="bi bi-bag-check-fill text-danger me-1"></i>Chuyến bay bạn vừa chọn vẫn được giữ nguyên</span>
+                        <span class="badge bg-danger rounded-pill">@draft["HangGheDi"]</span>
+                    </div>
+                    <div class="card-body p-3 small">
+                        <div class="fw-bold text-dark">@draft["TuyenDi"]</div>
+                        <div class="text-muted">Chuyến <strong>@draft["MaChuyenBayDi"]</strong> (@draft["HangBayDi"]) • Khởi hành: <strong>@draft["GioDi"]</strong></div>
+                        @if (draft.TryGetValue("TuyenVe", out var tv) && !string.IsNullOrEmpty(tv))
+                        {
+                            <div class="text-muted mt-1">Chiều về: <strong>@draft["MaChuyenBayVe"]</strong> • @tv</div>
+                        }
+                        <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                            <span>Hành khách: <strong>@draft["NguoiLon"] NL@(draft["TreEm"] != "0" ? $", {draft["TreEm"]} TE" : "")@(draft["EmBe"] != "0" ? $", {draft["EmBe"]} EB" : "")</strong></span>
+                            @if (draft.TryGetValue("UocTinh", out var ut))
+                            {
+                                <span class="fw-bold text-danger">Tạm tính: @ut</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <div class="card card-modern p-4 p-md-5" id="loginFormCard">
+                <div class="text-center mb-4">
+                    <i class="bi bi-airplane-engines-fill text-danger display-5"></i>
+                    <h4 class="fw-bold mt-2 mb-1">Đăng nhập SkyVN Air</h4>
+                    <p class="text-muted small mb-0">Chọn đúng phân hệ Hành khách hoặc Nhân viên vận hành để tiếp tục</p>
+                </div>
+
+                @if (ViewBag.Error != null)
+                {
+                    <div class="alert alert-danger small rounded-3 d-flex align-items-start gap-2">
+                        <i class="bi bi-exclamation-circle-fill mt-1"></i>
+                        <span>@ViewBag.Error</span>
+                    </div>
+                }
+
+                <form method="post" asp-action="Login" data-sky-lock-submit="Đang đăng nhập...">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                    <input type="hidden" name="postAction" value="@postAction" />
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small" for="loginTypeSelect">Đối tượng đăng nhập</label>
+                        <select id="loginTypeSelect" name="loginType" class="form-select">
+                            @if (preferType == "NV")
+                            {
+                                <option value="KH">Hành khách (Đặt vé / Tra cứu / Check-in / Chat hỗ trợ)</option>
+                                <option value="NV" selected>Nhân viên / Quản trị Đại lý (6 Vai trò nghiệp vụ)</option>
+                            }
+                            else
+                            {
+                                <option value="KH" selected>Hành khách (Đặt vé / Tra cứu / Check-in / Chat hỗ trợ)</option>
+                                <option value="NV">Nhân viên / Quản trị Đại lý (6 Vai trò nghiệp vụ)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small" for="taiKhoanInput">Email / SĐT (hoặc Tài khoản Nhân viên)</label>
+                        <input id="taiKhoanInput" type="text" name="taiKhoan" class="form-control" placeholder="Email, số điện thoại hoặc tài khoản nhân viên" autocomplete="username" required />
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-label fw-semibold small mb-1" for="matKhauInput">Mật khẩu</label>
+                            <a asp-action="ForgotPassword" class="small text-danger text-decoration-none">Quên mật khẩu?</a>
+                        </div>
+                        <input id="matKhauInput" type="password" name="matKhau" class="form-control" placeholder="Nhập mật khẩu" autocomplete="current-password" required />
+                    </div>
+
+                    <button type="submit" class="btn btn-vj-red w-100 py-2 rounded-pill mt-2 fw-bold">
+                        <i class="bi bi-box-arrow-in-right me-1"></i>Đăng nhập ngay
+                    </button>
+
+                    <div class="text-center mt-3 small">
+                        Chưa có tài khoản hành khách?
+                        <a asp-action="Register" class="text-danger fw-semibold text-decoration-none">Tạo tài khoản mới</a>
+                    </div>
+                </form>
+
+                @if (HostEnvironment.IsDevelopment())
+                {
+                    <div class="mt-4 pt-3 border-top" id="demoAccounts">
+                        <div class="fw-semibold small mb-2">Điền nhanh tài khoản demo</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-user="duyenan@gmail.com" data-type="KH">Khách mẫu</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-user="admin" data-type="NV">Admin</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-user="thungan" data-type="NV">Thu ngân</button>
+                        </div>
+                    </div>
+                    <script>
+                        document.getElementById('demoAccounts').addEventListener('click', event => {
+                            const button = event.target.closest('button[data-user]');
+                            if (!button) return;
+                            document.getElementById('loginTypeSelect').value = button.dataset.type;
+                            document.getElementById('taiKhoanInput').value = button.dataset.user;
+                            document.getElementById('matKhauInput').value = '123456';
+                        });
+                    </script>
+                }
+            </div>
+        </div>
+    </div>
+</div>

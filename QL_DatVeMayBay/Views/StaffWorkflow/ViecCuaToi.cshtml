@@ -1,0 +1,312 @@
+@using System.Data
+@using QL_DatVeMayBay.Security
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Trang chủ & Việc của tôi";
+    string tab = ViewBag.Tab ?? "mine";
+    bool isLead = ViewBag.IsTeamLead == true;
+    int roleId = ViewBag.RoleId ?? User.GetRoleId();
+    string roleName = User.GetRoleName();
+    var m = ViewBag.RoleMetrics as Dictionary<string, object> ?? new();
+    var myTasks = ViewBag.MyTasks as DataTable;
+    var teamTasks = ViewBag.TeamTasks as DataTable;
+    var members = ViewBag.TeamMembers as DataTable;
+    double? avgRating = ViewBag.AvgRating as double?;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h4 class="fw-bold mb-0"><i class="bi bi-house-check-fill text-danger me-2"></i>Hôm nay tôi phải làm gì? — @roleName</h4>
+        <div class="small text-muted">Trang chủ công việc ưu tiên dành riêng cho vai trò của bạn, kèm hạn xử lý SLA theo màu (Xanh &gt; 2h • Vàng ≤ 2h • Đỏ quá hạn).</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/Admin/ViecCuaToi?tab=mine" class="btn btn-sm rounded-pill px-3 @(tab=="mine"?"btn-danger fw-bold":"btn-outline-secondary")">Việc của tôi</a>
+        @if (isLead)
+        {
+            <a href="/Admin/ViecCuaToi?tab=team" class="btn btn-sm rounded-pill px-3 @(tab=="team"?"btn-danger fw-bold":"btn-outline-danger")">Việc của nhóm (Giao lại)</a>
+        }
+    </div>
+</div>
+
+<!-- WS-E: BẢNG HÀNH ĐỘNG ƯU TIÊN THEO ĐÚNG 1 TRONG 6 VAI TRÒ -->
+<div class="card card-modern border-0 shadow-sm p-3 p-md-4 mb-4">
+    @if (roleId == 1)
+    {
+        <div class="row g-3 align-items-center">
+            <div class="col-md-3">
+                <div class="small text-muted">Doanh thu tháng này</div>
+                <div class="fs-4 fw-bold text-success">@Convert.ToDecimal(m.GetValueOrDefault("DoanhThuThang", 0m)).ToString("N0") đ</div>
+            </div>
+            <div class="col-md-2">
+                <div class="small text-muted">Việc quá hạn SLA</div>
+                <div class="fs-4 fw-bold text-danger">@m.GetValueOrDefault("QuaHanToanHeThong", 0)</div>
+            </div>
+            <div class="col-md-2">
+                <div class="small text-muted">Chờ duyệt ngoại lệ</div>
+                <div class="fs-4 fw-bold text-warning">@m.GetValueOrDefault("ChoDuyetNgoaiLe", 0)</div>
+            </div>
+            <div class="col-md-2">
+                <div class="small text-muted">Email lỗi / TK khóa</div>
+                <div class="fs-5 fw-bold">@m.GetValueOrDefault("EmailLoi", 0) / @m.GetValueOrDefault("TaiKhoanKhoa", 0)</div>
+            </div>
+            <div class="col-md-3 d-flex flex-wrap gap-2 justify-content-md-end">
+                <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">Tổng quan KPI</a>
+                <a asp-controller="Admin" asp-action="AuditLog" class="btn btn-outline-dark btn-sm rounded-pill px-3">Nhật ký</a>
+                @if (Convert.ToInt32(m.GetValueOrDefault("DeNghiCapQuyen", 0)) > 0)
+                {
+                    <a asp-controller="ThongBao" asp-action="Index" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold">
+                        <i class="bi bi-shield-exclamation me-1"></i>@m["DeNghiCapQuyen"] đề nghị cấp quyền
+                    </a>
+                }
+            </div>
+        </div>
+    }
+    else if (roleId == 2)
+    {
+        int maCa = Convert.ToInt32(m.GetValueOrDefault("MaCaDangMo", 0));
+        <div class="row g-3 align-items-center">
+            <div class="col-md-3">
+                <div class="small text-muted">Chuyển khoản chờ duyệt</div>
+                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("CKChoDuyet", 0)</div>
+                <div class="small text-muted">Khóa tạm 10p khi nhận duyệt</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Lệnh hoàn tiền chờ chi</div>
+                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("HoanTienChoChi", 0)</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Trạng thái ca hiện tại</div>
+                <div class="fw-bold fs-5 @(maCa > 0 ? "text-success" : "text-danger")">
+                    @(maCa > 0 ? $"Đang mở ca #{maCa}" : "Chưa mở ca hôm nay")
+                </div>
+            </div>
+            <div class="col-md-3 d-flex flex-column gap-2">
+                <a href="/Admin/ThuNgan" class="btn btn-danger btn-sm rounded-pill fw-bold">Duyệt CK &amp; Chi hoàn ngay →</a>
+                <a href="/Admin/KetCa" class="btn @(maCa > 0 ? "btn-outline-success" : "btn-warning") btn-sm rounded-pill fw-bold">
+                    @(maCa > 0 ? "Kết ca & In biên bản" : "Mở ca thu ngân ngay")
+                </a>
+            </div>
+        </div>
+    }
+    else if (roleId == 3)
+    {
+        string lastPnr = m.GetValueOrDefault("PnrQuayGanNhat", "")?.ToString() ?? "";
+        <div class="row g-3 align-items-center">
+            <div class="col-md-4">
+                <a href="/Admin/BanVeQuay" class="btn btn-danger btn-lg rounded-pill w-100 fw-bold shadow-sm">
+                    <i class="bi bi-plus-circle-fill me-2"></i>Bán vé mới tại quầy (POS)
+                </a>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Đơn tạo tại quầy hôm nay</div>
+                <div class="fs-3 fw-bold text-primary">@m.GetValueOrDefault("VeQuayHomNay", 0) đơn</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Doanh thu quầy hôm nay</div>
+                <div class="fs-4 fw-bold text-success">@Convert.ToDecimal(m.GetValueOrDefault("TongThuQuayHomNay", 0m)).ToString("N0") đ</div>
+            </div>
+            <div class="col-md-2 text-md-end">
+                @if (!string.IsNullOrEmpty(lastPnr))
+                {
+                    <a href="/Admin/BanVeQuay/ReceiptPdf?maDatCho=@lastPnr" class="btn btn-outline-danger btn-sm rounded-pill fw-semibold" data-no-fade="1">
+                        <i class="bi bi-printer me-1"></i>In phiếu @lastPnr
+                    </a>
+                }
+            </div>
+        </div>
+    }
+    else if (roleId == 4)
+    {
+        <div class="row g-3 align-items-center">
+            <div class="col-md-3">
+                <div class="small text-muted">Yêu cầu Hủy/Đổi chờ xử lý</div>
+                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("YeuCauChoXuLy", 0)</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Phòng Chat đang mở</div>
+                <div class="fs-3 fw-bold text-primary">@m.GetValueOrDefault("ChatChuaTraLoi", 0)</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Yêu cầu sửa thông tin vé</div>
+                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("SuaThongTinCho", 0)</div>
+            </div>
+            <div class="col-md-3 d-flex flex-column gap-2">
+                <a href="/Admin/YeuCau" class="btn btn-danger btn-sm rounded-pill fw-bold">Mở hàng đợi Hủy/Đổi →</a>
+                <a href="/Admin/HoTro" class="btn btn-outline-primary btn-sm rounded-pill fw-bold">Trả lời Hộp thư Chat</a>
+            </div>
+        </div>
+    }
+    else if (roleId == 5)
+    {
+        <div class="row g-3 align-items-center">
+            <div class="col-md-3">
+                <div class="small text-muted">Chuyến bay hôm nay</div>
+                <div class="fs-3 fw-bold text-primary">@m.GetValueOrDefault("ChuyenBayHomNay", 0)</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Sự cố đang mở</div>
+                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("SuCoDangMo", 0)</div>
+            </div>
+            <div class="col-md-3">
+                <div class="small text-muted">Chuyến đang Hoãn / Hủy</div>
+                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("ChuyenHoanHuy", 0)</div>
+            </div>
+            <div class="col-md-3 d-flex flex-column gap-2">
+                <a href="/Admin/SuCo" class="btn btn-danger btn-sm rounded-pill fw-bold">Báo sự cố / Hoãn / Hủy →</a>
+                <a href="/Admin/VanHanh" class="btn btn-outline-dark btn-sm rounded-pill fw-bold">Điều hành lịch bay</a>
+            </div>
+        </div>
+    }
+    else if (roleId == 6)
+    {
+        <div class="row g-3 align-items-center">
+            <div class="col-md-3">
+                <div class="small text-muted">Chuyến sắp bay (6h tới)</div>
+                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("ChuyenSapBay6h", 0)</div>
+            </div>
+            <div class="col-md-2">
+                <div class="small text-muted">Đã check-in hôm nay</div>
+                <div class="fs-3 fw-bold text-success">@m.GetValueOrDefault("VeDaCheckInHomNay", 0)</div>
+            </div>
+            <div class="col-md-7">
+                <label class="form-label small fw-bold mb-1">Tra nhanh hành khách tại quầy (Mã PNR / Mã vé / Họ tên / CCCD)</label>
+                <form method="get" action="/Admin/CheckInQuay" class="input-group">
+                    <input type="text" name="tuKhoa" class="form-control" placeholder="VD: PNR00001 hoặc NGUYEN DUYEN AN..." required />
+                    <button type="submit" class="btn btn-danger fw-bold px-4"><i class="bi bi-qr-code-scan me-1"></i>Làm thủ tục</button>
+                </form>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Chỉ số cá nhân -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card card-modern p-3">
+            <div class="small text-muted">Hoàn tất hôm nay</div>
+            <div class="fs-3 fw-bold text-success">@ViewBag.DoneToday</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-modern p-3">
+            <div class="small text-muted">Công việc quá hạn SLA</div>
+            <div class="fs-3 fw-bold text-danger">@ViewBag.OverdueMine</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-modern p-3">
+            <div class="small text-muted">Điểm hài lòng khách hàng</div>
+            <div class="fs-3 fw-bold text-warning">
+                @(avgRating.HasValue ? $"{avgRating.Value:0.0} ★" : "Chưa có")
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (tab == "mine")
+{
+    <div class="card card-modern p-3 table-responsive">
+        <table class="table table-sm table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr><th>Loại việc</th><th>Mã hồ sơ</th><th>Người giao</th><th>Hạn xử lý (SLA)</th><th>Trạng thái</th><th>Ghi chú</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody>
+                @if (myTasks != null && myTasks.Rows.Count > 0)
+                {
+                    foreach (DataRow r in myTasks.Rows)
+                    {
+                        string loai = r["LoaiDoiTuong"].ToString()!;
+                        string ma = r["MaDoiTuong"].ToString()!;
+                        string tt = r["TrangThai"].ToString()!;
+                        int phut = Convert.ToInt32(r["PhutConLai"]);
+                        bool overdue = tt == "Quá hạn" || (tt != "Hoàn tất" && phut < 0);
+                        bool urgent = !overdue && tt != "Hoàn tất" && phut <= 120;
+                        string slaBadgeCls = tt == "Hoàn tất" ? "bg-success-subtle text-success" : overdue ? "bg-danger text-white" : urgent ? "bg-warning text-dark" : "bg-success-subtle text-success";
+                        string openLink = loai switch
+                        {
+                            "HUY_DOI_VE" => $"/Admin/YeuCau/ChiTiet/{ma}",
+                            "SUA_THONG_TIN" => "/Admin/YeuCau?tab=suathongtin",
+                            "DUYET_CHUYEN_KHOAN" or "HOAN_TIEN" => "/Admin/ThuNgan",
+                            "CHAT_HO_TRO" => $"/Admin/HoTro?maPhong={ma}",
+                            "SU_CO_CHUYEN_BAY" => "/Admin/SuCo",
+                            _ => "/Admin/Dashboard"
+                        };
+                        <tr class="@(overdue ? "table-danger" : urgent ? "table-warning" : "")">
+                            <td><span class="badge bg-dark">@loai</span></td>
+                            <td class="fw-bold">#@ma</td>
+                            <td>@r["TenNVGiao"]</td>
+                            <td class="text-nowrap">
+                                <span class="badge @slaBadgeCls rounded-pill">
+                                    @Convert.ToDateTime(r["HanXuLy"]).ToString("HH:mm dd/MM")
+                                    @if (tt != "Hoàn tất")
+                                    {
+                                        <span> • @(phut < 0 ? $"Trễ {Math.Abs(phut)}p" : $"Còn {phut}p")</span>
+                                    }
+                                </span>
+                            </td>
+                            <td><span class="badge @(tt=="Hoàn tất"?"bg-success":overdue?"bg-danger":"bg-primary")">@tt</span></td>
+                            <td>@r["GhiChu"]</td>
+                            <td><a href="@openLink" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold">Xử lý →</a></td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr>
+                        <td colspan="7" class="py-4">
+                            <div class="sky-empty-state border-0 py-3">
+                                <i class="bi bi-check2-circle text-success fs-1 d-block mb-1"></i>
+                                <div class="fw-bold">Bạn đã xử lý xong toàn bộ công việc được giao!</div>
+                                <div class="small text-muted">Khi có hồ sơ mới, hệ thống sẽ báo ngay qua chuông thông báo góc trên bên phải.</div>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else if (isLead && teamTasks != null)
+{
+    <div class="card card-modern p-3 table-responsive">
+        <h6 class="fw-bold mb-3">Điều phối &amp; Giao lại công việc trong nhóm</h6>
+        <table class="table table-sm table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr><th>Loại</th><th>Hồ sơ</th><th>Đang giao cho</th><th>Hạn xử lý (SLA)</th><th>Trạng thái</th><th>Chuyển cho nhân viên khác</th></tr>
+            </thead>
+            <tbody>
+                @foreach (DataRow r in teamTasks.Rows)
+                {
+                    string tt = r["TrangThai"].ToString()!;
+                    int phut = Convert.ToInt32(r["PhutConLai"]);
+                    bool overdue = tt == "Quá hạn" || phut < 0;
+                    <tr class="@(overdue ? "table-danger" : phut <= 120 ? "table-warning" : "")">
+                        <td><span class="badge bg-dark">@r["LoaiDoiTuong"]</span></td>
+                        <td class="fw-bold">#@r["MaDoiTuong"]</td>
+                        <td>@r["TenNVNhan"] (@r["MaNVDuocGiao"])</td>
+                        <td><span class="badge @(overdue ? "bg-danger" : phut <= 120 ? "bg-warning text-dark" : "bg-success-subtle text-success") rounded-pill">@Convert.ToDateTime(r["HanXuLy"]).ToString("HH:mm dd/MM")</span></td>
+                        <td><span class="badge @(overdue ? "bg-danger" : "bg-primary")">@tt</span></td>
+                        <td>
+                            <form method="post" action="/Admin/ViecCuaToi/Reassign" class="d-flex gap-1" data-sky-lock-submit="Đang giao lại...">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="loaiDoiTuong" value="@r["LoaiDoiTuong"]" />
+                                <input type="hidden" name="maDoiTuong" value="@r["MaDoiTuong"]" />
+                                <select name="maNVMoi" class="form-select form-select-sm" style="width:170px;">
+                                    @if (members != null)
+                                    {
+                                        foreach (DataRow mem in members.Rows)
+                                        {
+                                            <option value="@mem["MaNV"]">@mem["TenNV"] (@mem["TenRole"])</option>
+                                        }
+                                    }
+                                </select>
+                                <input type="text" name="lyDo" class="form-control form-control-sm" placeholder="Lý do chuyển việc..." style="width:140px;" />
+                                <button type="submit" class="btn btn-sm btn-warning rounded-pill px-3 fw-bold">Chuyển</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

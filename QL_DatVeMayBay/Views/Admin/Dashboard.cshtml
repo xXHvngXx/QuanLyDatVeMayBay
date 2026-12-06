@@ -1,0 +1,197 @@
+@using System.Data
+@using System.Text.Json
+@using QL_DatVeMayBay.Security
+@{
+    Layout = "_StaffLayout";
+    ViewData["Title"] = "Trung tâm Điều hành & Thống kê Đại lý";
+    string roleName = User.GetRoleName();
+
+    var dtHang = ViewBag.DoanhThuTheoHang as DataTable;
+    var dtTuyen = ViewBag.TopTuyenBay as DataTable;
+    int pendingCount = ViewBag.PendingPaymentsCount ?? 0;
+
+    // Chuẩn bị dữ liệu JSON cho Chart.js
+    var hangLabels = new List<string>();
+    var hangRevenues = new List<decimal>();
+    if (dtHang != null)
+    {
+        foreach (DataRow r in dtHang.Rows)
+        {
+            hangLabels.Add(r["TenHang"].ToString()!);
+            hangRevenues.Add(Convert.ToDecimal(r["TongDoanhThuVe"]));
+        }
+    }
+
+    var tuyenLabels = new List<string>();
+    var tuyenRevenues = new List<decimal>();
+    if (dtTuyen != null)
+    {
+        foreach (DataRow r in dtTuyen.Rows)
+        {
+            tuyenLabels.Add(r["MaTuyenBay"].ToString()!);
+            tuyenRevenues.Add(Convert.ToDecimal(r["TongDoanhThu"]));
+        }
+    }
+}
+
+<div class="container my-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <span class="badge bg-warning text-dark mb-1">PHÂN QUYỀN RBAC: @roleName.ToUpper()</span>
+            <h3 class="fw-bold mb-0">Trung tâm Điều hành & Thống kê Đại lý</h3>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="/Admin/RevenueReport" class="btn btn-danger btn-sm rounded-pill fw-bold px-3">
+                <i class="bi bi-printer-fill me-1"></i>Báo cáo Doanh thu (In / PDF)
+            </a>
+        </div>
+    </div>
+
+
+    <!-- 4 THẺ KPI TỔNG QUAN -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card card-modern kpi-card p-3 border-start border-4 border-success">
+                <div class="small text-muted fw-semibold">TỔNG DOANH THU HÓA ĐƠN</div>
+                <div class="fs-4 fw-bold text-success mt-1">@Convert.ToDecimal(ViewBag.TongDoanhThu).ToString("N0")đ</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card card-modern kpi-card p-3 border-start border-4 border-primary">
+                <div class="small text-muted fw-semibold">VÉ XUẤT / CHECK-IN</div>
+                <div class="fs-4 fw-bold text-primary mt-1">@ViewBag.TongVeDaBan vé</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card card-modern kpi-card p-3 border-start border-4 border-warning">
+                <div class="small text-muted fw-semibold">CHUYẾN BAY ĐANG MỞ BÁN</div>
+                <div class="fs-4 fw-bold text-dark mt-1">@ViewBag.SoChuyenMoBan chuyến</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card card-modern kpi-card p-3 border-start border-4 border-info">
+                <div class="small text-muted fw-semibold">KHÁCH HÀNG THÀNH VIÊN</div>
+                <div class="fs-4 fw-bold text-info mt-1">@ViewBag.TongKhachHang hồ sơ</div>
+            </div>
+        </div>
+    </div>
+
+    <ul>
+        <li><a href="/Admin/ThuNgan?tab=vietqr">Đi tới Thu ngân</a> (@pendingCount giao dịch chờ duyệt)</li>
+        <li><a href="/Admin/YeuCau">Đi tới Yêu cầu hoàn, đổi vé</a></li>
+        <li><a href="/Admin/VanHanh">Đi tới Vận hành</a></li>
+        <li><a href="/Admin/KhuyenMai">Đi tới Khuyến mãi</a></li>
+        <li><a href="/Admin/NhanSu">Đi tới Nhân sự</a></li>
+        <li><a href="/Admin/DanhGia">Đi tới Đánh giá chuyến bay</a></li>
+    </ul>
+    <p>@ViewBag.OverdueSlaCount việc quá hạn xử lý</p>
+    <div>
+            <div class="row g-4 mb-4">
+                <div class="col-lg-6">
+                    <div class="card card-modern p-4 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-pie-chart-fill text-primary me-2"></i>Tỷ trọng Doanh thu theo Hãng Hàng Không</h6>
+                        <div style="max-height: 260px;" class="d-flex justify-content-center">
+                            <canvas id="airlineChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card card-modern p-4 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart-line-fill text-danger me-2"></i>Doanh thu Top Tuyến Bay Nội Địa</h6>
+                        <div style="max-height: 260px;">
+                            <canvas id="routeChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="card card-modern p-4 h-100">
+                        <h6 class="fw-bold mb-3">Bảng chi tiết Doanh thu Hãng bay</h6>
+                        <table class="table table-hover align-middle small">
+                            <thead class="table-light">
+                                <tr><th>Mã</th><th>Hãng hàng không</th><th class="text-center">Số vé</th><th class="text-end">Doanh thu</th></tr>
+                            </thead>
+                            <tbody>
+                                @if (dtHang != null)
+                                {
+                                    foreach (DataRow r in dtHang.Rows)
+                                    {
+                                        <tr>
+                                            <td class="fw-bold">@r["MaHang"]</td>
+                                            <td>@r["TenHang"]</td>
+                                            <td class="text-center"><span class="badge bg-primary">@r["TongSoVeDaBan"]</span></td>
+                                            <td class="text-end fw-bold text-success">@Convert.ToDecimal(r["TongDoanhThuVe"]).ToString("N0") VNĐ</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card card-modern p-4 h-100">
+                        <h6 class="fw-bold mb-3">Bảng xếp hạng Tuyến bay</h6>
+                        <table class="table table-hover align-middle small">
+                            <thead class="table-light">
+                                <tr><th>Tuyến</th><th>Chặng bay</th><th class="text-center">Số vé</th><th class="text-end">Doanh thu</th></tr>
+                            </thead>
+                            <tbody>
+                                @if (dtTuyen != null)
+                                {
+                                    foreach (DataRow r in dtTuyen.Rows)
+                                    {
+                                        <tr>
+                                            <td class="fw-bold">@r["MaTuyenBay"]</td>
+                                            <td>@r["ChangBay"]</td>
+                                            <td class="text-center">@r["SoLuongVeBan"]</td>
+                                            <td class="text-end fw-bold text-danger">@Convert.ToDecimal(r["TongDoanhThu"]).ToString("N0") VNĐ</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+</div>
+
+@section Scripts {
+    <script>
+        const hangLabels = @Html.Raw(JsonSerializer.Serialize(hangLabels));
+        const hangRevenues = @Html.Raw(JsonSerializer.Serialize(hangRevenues));
+        const tuyenLabels = @Html.Raw(JsonSerializer.Serialize(tuyenLabels));
+        const tuyenRevenues = @Html.Raw(JsonSerializer.Serialize(tuyenRevenues));
+
+        new Chart(document.getElementById('airlineChart'), {
+            type: 'doughnut',
+            data: {
+                labels: hangLabels,
+                datasets: [{
+                    data: hangRevenues,
+                    backgroundColor: ['#0284c7', '#f59e0b', '#10b981', '#6366f1']
+                }]
+            },
+            options: { plugins: { legend: { position: 'bottom' } } }
+        });
+
+        new Chart(document.getElementById('routeChart'), {
+            type: 'bar',
+            data: {
+                labels: tuyenLabels,
+                datasets: [{
+                    label: 'Doanh thu (VNĐ)',
+                    data: tuyenRevenues,
+                    backgroundColor: '#0284c7',
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                scales: { y: { beginAtZero: true } },
+                plugins: { legend: { display: false } }
+            }
+        });
+    </script>
+}

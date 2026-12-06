@@ -1,0 +1,121 @@
+@using System.Data
+@using QL_DatVeMayBay.Security
+@{
+    ViewData["Title"] = "Ưu đãi, Khuyến mãi & Hội viên SkyMiles";
+    var vouchers = ViewBag.Vouchers as DataTable;
+    var lichSuDiem = ViewBag.LichSuDiem as DataTable;
+    string hangTV = ViewBag.HangThanhVien ?? "Thường";
+    int tongDiem = ViewBag.TongDiem ?? 0;
+}
+<div class="container my-4">
+    <div class="p-4 rounded-4 text-white mb-4 shadow" style="background: linear-gradient(120deg, #b91c1c, #dc2626 55%, #f59e0b);">
+        <div class="row align-items-center g-3">
+            <div class="col-lg-8">
+                <span class="badge bg-warning text-dark fw-bold mb-2">KHO VOUCHER &amp; SKYMILES 2026–2027</span>
+                <h3 class="fw-bold mb-1">Săn ưu đãi bay nội địa &amp; Tích điểm đổi quà SkyMiles</h3>
+                <p class="mb-0 opacity-90 small">Sao chép mã giảm giá hợp lệ, theo dõi hạn sử dụng trực tiếp và quy đổi điểm SkyMiles thành tiền mặt trừ thẳng giá vé.</p>
+            </div>
+            @if (User.IsCustomer())
+            {
+                <div class="col-lg-4">
+                    <div class="bg-white text-dark rounded-4 p-3 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted">Hạng hội viên SkyMiles</span>
+                            <span class="badge bg-warning text-dark fw-bold">@hangTV</span>
+                        </div>
+                        <div class="fs-4 fw-bold text-danger">@tongDiem.ToString("N0") điểm</div>
+                        <form method="post" action="/UuDai/DoiDiem" class="d-flex gap-1 mt-2">
+                            @Html.AntiForgeryToken()
+                            <select name="soDiem" class="form-select form-select-sm">
+                                <option value="500">500đ → Voucher 50k</option>
+                                <option value="1000">1.000đ → Voucher 100k</option>
+                                <option value="2000">2.000đ → Voucher 200k</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-danger fw-bold text-nowrap">Đổi điểm</button>
+                        </form>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+
+    <div class="row g-3 mb-5">
+        @if (vouchers != null)
+        {
+            foreach (DataRow v in vouchers.Rows)
+            {
+                string code = v["MaKM"].ToString()!;
+                string loai = v["LoaiKM"].ToString()!;
+                int remain = Convert.ToInt32(v["SoLuong"]);
+                int used = v["SoLuongDaDung"] != DBNull.Value ? Convert.ToInt32(v["SoLuongDaDung"]) : 0;
+                int total = Math.Max(1, remain + used);
+                int pctUsed = Math.Min(100, (int)Math.Round(used * 100.0 / total));
+                DateTime end = Convert.ToDateTime(v["NgayKetThuc"]);
+                int daysLeft = Math.Max(0, (int)(end - DateTime.Today).TotalDays);
+                string discountLabel = loai == "SO_TIEN_CO_DINH"
+                    ? $"Giảm {Convert.ToDecimal(v["GiaTriGiam"]):N0}đ"
+                    : $"Giảm {Convert.ToDecimal(v["PhanTramGiam"]):0}% (tối đa {Convert.ToDecimal(v["GiamToiDa"]):N0}đ)";
+
+                <div class="col-md-6 col-lg-4">
+                    <div class="card card-modern h-100 p-3 border-0 shadow-sm position-relative overflow-hidden">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <span class="badge @(loai == "FLASH_SALE" ? "bg-danger" : "bg-primary")">@(loai == "FLASH_SALE" ? "FLASH SALE" : v["DoiTuong"])</span>
+                            <span class="badge bg-light text-danger border border-danger-subtle">Còn @daysLeft ngày</span>
+                        </div>
+                        <h6 class="fw-bold mb-1">@v["TenKM"]</h6>
+                        <div class="fs-5 fw-bold text-danger mb-1">@discountLabel</div>
+                        <div class="small text-muted mb-2">
+                            Đơn tối thiểu: <strong>@Convert.ToDecimal(v["DonHangToiThieu"]).ToString("N0")đ</strong>
+                            @if (v["ApDungChoTuyen"] != DBNull.Value && !string.IsNullOrWhiteSpace(v["ApDungChoTuyen"].ToString()))
+                            {
+                                <span> • Tuyến: <strong>@v["ApDungChoTuyen"]</strong></span>
+                            }
+                        </div>
+                        <div class="progress mb-1" style="height: 6px;">
+                            <div class="progress-bar bg-danger" style="width:@pctUsed%"></div>
+                        </div>
+                        <div class="d-flex justify-content-between text-muted mb-3" style="font-size: 0.74rem;">
+                            <span>Đã dùng @used/@total lượt</span>
+                            <span>Hạn: @end.ToString("dd/MM/yyyy")</span>
+                        </div>
+                        <div class="mt-auto d-flex gap-2">
+                            <button type="button" class="btn btn-outline-danger btn-sm flex-grow-1 fw-bold" onclick="copyVoucher('@code')">
+                                <i class="bi bi-clipboard me-1"></i>@code
+                            </button>
+                            <a asp-controller="Home" asp-action="Index" asp-route-maKM="@code" class="btn btn-vj-yellow btn-sm px-3">Dùng ngay</a>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+
+    @if (lichSuDiem != null && lichSuDiem.Rows.Count > 0)
+    {
+        <div class="card card-modern p-3">
+            <h6 class="fw-bold mb-2"><i class="bi bi-stars text-warning me-1"></i>Lịch sử giao dịch điểm SkyMiles</h6>
+            <table class="table table-sm small mb-0">
+                <thead><tr><th>Thời gian</th><th>Loại</th><th>Điểm</th><th>Lý do</th></tr></thead>
+                <tbody>
+                    @foreach (DataRow d in lichSuDiem.Rows)
+                    {
+                        int pts = Convert.ToInt32(d["Diem"]);
+                        <tr>
+                            <td>@Convert.ToDateTime(d["NgayTao"]).ToString("dd/MM/yyyy HH:mm")</td>
+                            <td><span class="badge @(pts > 0 ? "bg-success" : "bg-secondary")">@d["Loai"]</span></td>
+                            <td class="fw-bold @(pts > 0 ? "text-success" : "text-danger")">@(pts > 0 ? "+" : "")@pts.ToString("N0")</td>
+                            <td>@d["LyDo"]</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+<script>
+    function copyVoucher(code) {
+        navigator.clipboard?.writeText(code);
+        if (window.skyShowToast) window.skyShowToast('Đã sao chép mã', `Mã khuyến mãi ${code} đã được lưu vào bộ nhớ tạm!`, 'Thông tin');
+    }
+</script>

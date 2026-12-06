@@ -1,0 +1,32 @@
+@{
+    var items = new List<(string Kind, string Icon, string Title, string Message)>();
+    if (TempData["Success"] is string s && !string.IsNullOrWhiteSpace(s))
+        items.Add(("success", "bi-check-circle-fill", "Thành công", s));
+    if (TempData["Error"] is string e && !string.IsNullOrWhiteSpace(e))
+        items.Add(("danger", "bi-exclamation-octagon-fill", "Có lỗi xảy ra", e));
+    if (TempData["Warning"] is string w && !string.IsNullOrWhiteSpace(w))
+        items.Add(("warning", "bi-exclamation-triangle-fill", "Lưu ý", w));
+    if (TempData["Info"] is string i && !string.IsNullOrWhiteSpace(i))
+        items.Add(("info", "bi-info-circle-fill", "Thông báo", i));
+}
+@if (items.Count > 0)
+{
+    <div class="sky-flash-wrapper container-fluid px-3 px-md-4 pt-3 no-print" role="status" aria-live="polite">
+        <div class="mx-auto" style="max-width: 1320px;">
+            @foreach (var item in items)
+            {
+                <div class="alert alert-@item.Kind alert-dismissible fade show shadow-sm border-0 rounded-4 d-flex align-items-start gap-2 mb-2 py-2 px-3 sky-flash-alert"
+                     data-flash-kind="@item.Kind"
+                     data-flash-title="@item.Title"
+                     data-flash-msg="@item.Message">
+                    <i class="bi @item.Icon fs-5 mt-1 flex-shrink-0"></i>
+                    <div class="flex-grow-1 small">
+                        <strong class="me-1">@item.Title:</strong>
+                        <span>@item.Message</span>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng thông báo"></button>
+                </div>
+            }
+        </div>
+    </div>
+}

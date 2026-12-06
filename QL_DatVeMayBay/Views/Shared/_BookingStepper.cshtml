@@ -1,0 +1,39 @@
+@model int
+@{
+    int step = Model;
+    var steps = new[]
+    {
+        (1, "Chọn chuyến", "/"),
+        (2, "Hành khách", ""),
+        (3, "Dịch vụ & ghế", ""),
+        (4, "Thanh toán", ""),
+        (5, "Nhận vé", "")
+    };
+}
+<nav aria-label="Tiến trình đặt vé" class="sky-stepper mb-3 shadow-sm no-print">
+    @for (int i = 0; i < steps.Length; i++)
+    {
+        var (num, label, href) = steps[i];
+        bool isDone = num < step;
+        bool isActive = num == step;
+        string cls = isDone ? "is-done" : (isActive ? "is-active" : "");
+        if (isDone && !string.IsNullOrEmpty(href))
+        {
+            <a href="@href" class="sky-step @cls" title="Quay lại bước @num">
+                <span class="sky-step-num"><i class="bi bi-check-lg"></i></span>
+                <span>@num. @label</span>
+            </a>
+        }
+        else
+        {
+            <div class="sky-step @cls" aria-current="@(isActive ? "step" : null)">
+                <span class="sky-step-num">@(isDone ? "✓" : num.ToString())</span>
+                <span>@num. @label</span>
+            </div>
+        }
+        if (i < steps.Length - 1)
+        {
+            <div class="sky-step-sep @(isDone ? "is-done" : "")"></div>
+        }
+    }
+</nav>
