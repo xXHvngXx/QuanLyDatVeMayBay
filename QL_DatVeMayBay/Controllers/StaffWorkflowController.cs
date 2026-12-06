@@ -49,18 +49,6 @@ namespace QL_DatVeMayBay.Controllers
             return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl!) : RedirectToAction(nameof(NhanSu));
         }
 
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/ThuNgan/Approve")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ApprovePayment(string maGiaoDich, bool? chapNhan, string? lyDoTuChoi,
-            string? returnUrl, [FromServices] CashierTransferService transfers)
-        {
-            var (status, message) = await transfers.ApproveAsync(maGiaoDich, chapNhan, lyDoTuChoi,
-                User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            TempData[status] = message;
-            return CashierQueueReturn(returnUrl, "vietqr");
-        }
-
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
         // =========================================================================
@@ -98,8 +86,7 @@ namespace QL_DatVeMayBay.Controllers
                 "HUY_DOI_VE" => $"/Admin/YeuCau/ChiTiet/{maDoiTuong}",
                 "HOAN_TIEN" or "DUYET_CHUYEN_KHOAN" => "/Admin/ThuNgan",
                 "CHAT_HO_TRO" => $"/Admin/HoTro?maPhong={maDoiTuong}",
-                "KHIEU_NAI" => $"/Admin/KhieuNai?id={maDoiTuong}",
-                "SU_CO_CHUYEN_BAY" => "/Admin/SuCo",
+                "SU_CO_CHUYEN_BAY" => "/Admin/ViecCuaToi",
                 _ => "/Admin/ViecCuaToi"
             };
             await _assignment.GiaoLaiThuCongAsync(loaiDoiTuong, maDoiTuong, maNVMoi, User.GetUserId()!, User.GetDisplayName(), lyDo, link, ClientIp());
@@ -120,21 +107,19 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpGet("/Admin/ThuNgan")]
-        public IActionResult ThuNgan(string tab = "vietqr", string? q = null, string? trangThai = null,
+        public IActionResult ThuNgan(string tab = "hoantien", string? q = null, string? trangThai = null,
             DateTime? tuNgay = null, DateTime? denNgay = null, int? trang = null, int? page = null, int pageSize = 20)
         {
-            tab = tab is "hoantien" or "vat" ? tab : "vietqr";
+            tab = "hoantien";
 
-            var rows = this.ShowPage(queues.GetCashierQueue(tab, q, trangThai, tuNgay, denNgay, page ?? trang ?? 1, pageSize));
+            var rows = this.ShowPage(queues.GetRefundQueue(q, trangThai, tuNgay, denNgay, page ?? trang ?? 1, pageSize));
 
             ViewBag.Tab = tab;
             ViewBag.Q = q;
             ViewBag.FilterState = trangThai;
             ViewBag.FromDate = tuNgay?.ToString("yyyy-MM-dd");
             ViewBag.ToDate = denNgay?.ToString("yyyy-MM-dd");
-            if (tab == "hoantien") ViewBag.RefundQueue = rows;
-            else if (tab == "vat") ViewBag.Invoices = rows;
-            else ViewBag.TransferQueue = rows;
+            ViewBag.RefundQueue = rows;
             return View();
         }
 
@@ -143,15 +128,6 @@ namespace QL_DatVeMayBay.Controllers
                 ? Redirect(returnUrl)
                 : RedirectToAction("ThuNgan", new { tab });
 
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/ThuNgan/LockTransfer")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LockTransfer(string maGiaoDich, string? returnUrl)
-        {
-            var (ok, msg) = await _wf.LockPaymentReviewAsync(maGiaoDich, User.GetUserId()!, User.GetDisplayName());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return CashierQueueReturn(returnUrl, "vietqr");
-        }
 
         [Authorize(Policy = AuthPolicies.ThuNgan)]
         [HttpPost("/Admin/ThuNgan/DisburseRefund")]
@@ -166,33 +142,6 @@ namespace QL_DatVeMayBay.Controllers
         // =========================================================================
         // 4.7. QUẢN LÝ HÓA ĐƠN VAT (/Admin/HoaDonVAT)
         // =========================================================================
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpGet("/Admin/HoaDonVAT")]
-        public IActionResult HoaDonVAT() => RedirectToAction("ThuNgan", new { tab = "vat" });
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/HoaDonVAT/Issue")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> IssueVat(string maHD, string? returnUrl)
-        {
-            var (ok, msg) = await _wf.ApproveVatInvoiceAsync(maHD, User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return CashierQueueReturn(returnUrl, "vat");
-        }
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/HoaDonVAT/Adjust")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AdjustVat(string maHD, string lyDo, string? returnUrl)
-        {
-            var (ok, msg) = await _wf.AdjustOrCancelVatInvoiceAsync(maHD, lyDo, User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return CashierQueueReturn(returnUrl, "vat");
-        }
-
-        // =========================================================================
-        // 4.9. QUẢN LÝ NHÂN SỰ & KHÁCH HÀNG (ADMIN)
-        // =========================================================================
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpGet("/Admin/NhanSu")]
         public IActionResult NhanSu(string? q, int page = 1, int pageSize = 20)
@@ -206,22 +155,24 @@ namespace QL_DatVeMayBay.Controllers
         [HttpPost("/Admin/NhanSu/Save")]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> SaveStaff(string? maNV, string? tenNV, string? taiKhoan, string? email,
-            string? sdt, string? chucVu, decimal luong, int roleID, bool laTruongNhom, string? caLamViec, string? matKhauMoi)
+            string? sdt, string? chucVu, int roleID, bool laTruongNhom, string? caLamViec, string? matKhauMoi)
         {
             string admin = User.GetUserId()!;
+            maNV = string.IsNullOrWhiteSpace(maNV) ? null : maNV.Trim().ToUpperInvariant();
             tenNV = tenNV?.Trim();
             taiKhoan = taiKhoan?.Trim();
             email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
             sdt = string.IsNullOrWhiteSpace(sdt) ? null : sdt.Trim();
             bool create = string.IsNullOrWhiteSpace(maNV);
-            if (!ModelState.IsValid || string.IsNullOrEmpty(tenNV) || tenNV.Length > 60 ||
+            if (!ModelState.IsValid || (!create && !System.Text.RegularExpressions.Regex.IsMatch(maNV!, "^NV[0-9]{3,8}$"))
+                || string.IsNullOrEmpty(tenNV) || tenNV.Length > 60 ||
                 string.IsNullOrEmpty(taiKhoan) || taiKhoan.Length > 50 || email?.Length > 100 ||
                 (email != null && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) ||
                 (sdt != null && (sdt.Length is < 8 or > 15 || !sdt.All(char.IsAsciiDigit))) ||
-                chucVu?.Length > 50 || caLamViec?.Length > 30 || luong is < 0 or > 1_000_000_000 ||
+                chucVu?.Length > 50 || caLamViec?.Length > 30 ||
                 (create && string.IsNullOrWhiteSpace(matKhauMoi)) || (matKhauMoi != null && matKhauMoi.Length is < 6 or > 100))
             {
-                TempData["Error"] = "Vui lòng kiểm tra hồ sơ, vai trò, lương và mật khẩu (6–100 ký tự nếu đặt mới).";
+                TempData["Error"] = "Vui lòng kiểm tra hồ sơ, vai trò và mật khẩu (6–100 ký tự nếu đặt mới).";
                 return RedirectToAction(nameof(NhanSu));
             }
             if (roleID != 1 && (string.Equals(maNV, admin, StringComparison.OrdinalIgnoreCase) || maNV == "NV001"))
@@ -233,12 +184,12 @@ namespace QL_DatVeMayBay.Controllers
             try
             {
                 string id = await StaffReportingQueries.SaveStaffAsync(_connStr, create, maNV, tenNV, taiKhoan, email, sdt,
-                    chucVu, luong, roleID, laTruongNhom, caLamViec, matKhauMoi);
+                    chucVu, roleID, laTruongNhom, caLamViec, matKhauMoi, string.Equals(maNV, admin, StringComparison.OrdinalIgnoreCase));
                 await _audit.LogAsync("NV", admin, User.GetDisplayName(), create ? "CREATE_STAFF" : "UPDATE_STAFF",
-                    "NhanVien", id, null, new { tenNV, taiKhoan, roleID, laTruongNhom, luong }, ClientIp());
+                    "NhanVien", id, null, new { tenNV, taiKhoan, roleID, laTruongNhom }, ClientIp());
                 TempData["Success"] = $"Đã lưu hồ sơ {id}.";
             }
-            catch (SqlException ex) when (ex.Number is 2601 or 2627 or 1205 or >= 51150 and <= 51154)
+            catch (SqlException ex) when (ex.Number is 2601 or 2627 or 1205 or >= 51150 and <= 51155)
             {
                 TempData["Error"] = ex.Number is 2601 or 2627 ? "Tài khoản, email hoặc số điện thoại vừa được sử dụng."
                     : ex.Number == 1205 ? "Hồ sơ đang được cập nhật ở phiên khác. Vui lòng thử lại." : ex.Message;
@@ -248,7 +199,7 @@ namespace QL_DatVeMayBay.Controllers
 
         [Authorize(Policy = AuthPolicies.QuanTri)]
         [HttpGet("/Admin/KhachHang")]
-        public IActionResult KhachHang(string? q = null, int page = 1, int pageSize = 20)
+        public IActionResult KhachHang(string? q = null, int page = 1, int pageSize = 10)
         {
             ViewBag.Q = q ?? "";
             ViewBag.Customers = this.ShowPage(queues.GetCustomers(q, page, pageSize));

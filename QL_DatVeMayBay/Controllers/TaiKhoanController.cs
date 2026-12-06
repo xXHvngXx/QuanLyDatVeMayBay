@@ -39,7 +39,6 @@ namespace QL_DatVeMayBay.Controllers
 
             ViewBag.MyEditRequests = _accounts.GetInfoEditRequests(maKH);
 
-            ViewBag.MyIncidents = _accounts.GetIncidents(maKH);
 
             ViewBag.PriceAlerts = _accounts.GetPriceAlerts(maKH);
 

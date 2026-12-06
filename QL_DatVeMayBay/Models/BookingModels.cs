@@ -86,7 +86,7 @@ namespace QL_DatVeMayBay.Models
                 {
                     if (p.LoaiHanhKhach != "Người lớn")
                         return $"Hành khách #{idx} ({p.TenHanhKhach}): Trẻ em/Em bé chọn Giấy khai sinh hoặc Hộ chiếu.";
-                    if (!Regex.IsMatch(doc, @"^\d{12}$"))
+                    if (!Regex.IsMatch(doc, @"^[0-9]{12}$"))
                         return $"Hành khách #{idx} ({p.TenHanhKhach}): Số CCCD Việt Nam phải gồm đúng 12 chữ số.";
                 }
                 else if (p.LoaiGiayTo == "Hộ chiếu")

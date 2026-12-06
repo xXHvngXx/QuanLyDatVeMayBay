@@ -43,12 +43,7 @@
             <span class="fw-bold">Điều hành cổng chuyến <span class="text-danger">@maCB</span>:</span>
             @foreach (var act in new[] { ("Mở check-in", "btn-outline-success"), ("Đóng check-in", "btn-outline-warning text-dark"), ("Đang lên tàu", "btn-danger"), ("Đã đóng cửa", "btn-dark") })
             {
-                <form method="post" action="/Admin/CheckInQuay/FlightGateAction" class="d-inline">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" name="maChuyenBay" value="@maCB" />
-                    <input type="hidden" name="trangThaiMoi" value="@act.Item1" />
-                    <button type="submit" class="btn btn-sm @act.Item2 fw-semibold">@act.Item1</button>
-                </form>
+
             }
         </div>
     </div>
@@ -90,7 +85,7 @@
                                     {
                                         <div class="d-flex flex-wrap align-items-center gap-2">
                                             <span class="text-muted">HL: @(v["HanhLyKyGuiThucTeKg"] == DBNull.Value ? "0" : v["HanhLyKyGuiThucTeKg"])kg • NV: @v["TenNVCheckIn"]</span>
-                                            <a asp-controller="CheckIn" asp-action="BoardingPassPdf" asp-route-maVe="@v["MaVe"]" class="btn btn-sm btn-danger fw-semibold">
+                                            <a asp-controller="Document" asp-action="BoardingPassPdf" asp-route-maVe="@v["MaVe"]" class="btn btn-sm btn-danger fw-semibold">
                                                 <i class="bi bi-printer me-1"></i>Boarding Pass PDF
                                             </a>
                                         </div>

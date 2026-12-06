@@ -8,20 +8,15 @@
         </div>
         <h3 class="fw-bold mb-2">Không tìm thấy trang bạn yêu cầu</h3>
         <p class="text-muted mb-4">
-            Đường dẫn có thể đã thay đổi hoặc chứng từ không còn tồn tại. Bạn có thể tra nhanh mã đặt chỗ ngay bên dưới hoặc quay lại các mục chính.
+            Đường dẫn có thể đã thay đổi hoặc chứng từ không còn tồn tại. Bạn có thể quay lại các mục chính bên dưới.
         </p>
-
-        <form method="get" asp-controller="BookingLookup" asp-action="Lookup" class="input-group mb-4 mx-auto" style="max-width: 420px;">
-            <input type="text" name="maDatCho" class="form-control" placeholder="Nhập mã đặt chỗ PNR (VD: PNR00001)..." required />
-            <button type="submit" class="btn btn-danger fw-semibold"><i class="bi bi-search me-1"></i>Tra cứu vé</button>
-        </form>
 
         <div class="d-flex justify-content-center gap-2 flex-wrap">
             <a asp-controller="Home" asp-action="Index" class="btn btn-danger rounded-pill px-4 fw-semibold">
                 <i class="bi bi-house-door me-1"></i>Tìm chuyến bay
             </a>
-            <a href="/UuDai" class="btn btn-outline-danger rounded-pill px-3">Ưu đãi</a>
-            <a asp-controller="CheckIn" asp-action="Index" class="btn btn-outline-secondary rounded-pill px-3">Làm thủ tục trực tuyến</a>
+            <a asp-controller="BookingLookup" asp-action="MyBookings" class="btn btn-outline-danger rounded-pill px-3">Chuyến bay của tôi</a>
+            <a href="/UuDai" class="btn btn-outline-secondary rounded-pill px-3">Ưu đãi</a>
             <a href="/HoTro" class="btn btn-outline-secondary rounded-pill px-3">Hỗ trợ CSKH</a>
         </div>
     </div>

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.WebEncoders;
@@ -17,17 +18,13 @@ builder.Services.Configure<WebEncoderOptions>(options =>
     options.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.All);
 });
 
-builder.Services.AddScoped<QL_DatVeMayBay.Services.CashierTransferService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.AdminReportingService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.BookingPaymentPageService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.InvoiceDocumentService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.StaffQueueService>();
-builder.Services.AddScoped<QL_DatVeMayBay.Services.FlightCatalogService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.CustomerAccountService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.SupportDeskQueries>();
-builder.Services.AddScoped<QL_DatVeMayBay.Services.OnlineCheckInQueries>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.PromotionCatalogService>();
-builder.Services.AddScoped<QL_DatVeMayBay.Services.ComplaintDataService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.BookingSelectionService>();
 builder.Services.AddControllersWithViews(options =>
     options.Filters.Add<QL_DatVeMayBay.Controllers.AdminReturnUrlFilter>());
@@ -148,7 +145,7 @@ builder.Services.AddAuthorization(options =>
 // Core Services
 builder.Services.AddScoped<IPaymentGateway, SandboxPaymentGateway>();
 builder.Services.AddScoped<IAuditService, AuditService>();
-builder.Services.AddScoped<IEmailQueueService, EmailQueueService>();
+builder.Services.AddScoped<PasswordResetMailer>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<ITimelineService, TimelineService>();
 builder.Services.AddScoped<IAssignmentService, AssignmentService>();
@@ -159,15 +156,16 @@ builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<IRefundService, RefundService>();
-builder.Services.AddScoped<IFlightOperationService, FlightOperationService>();
 builder.Services.AddScoped<IPromotionLoyaltyService, PromotionLoyaltyService>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IStaffWorkflowService, StaffWorkflowService>();
 
 // Background Services
+builder.Services.AddSingleton<PublicTunnelService>();
+builder.Services.AddSingleton<IPublicTunnelService>(sp => sp.GetRequiredService<PublicTunnelService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PublicTunnelService>());
 builder.Services.AddSingleton<SeatHoldCleanupService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SeatHoldCleanupService>());
-builder.Services.AddHostedService<EmailSenderBackgroundService>();
 builder.Services.AddHostedService<SlaMonitorBackgroundService>();
 builder.Services.AddHostedService<FlightReminderBackgroundService>();
 
@@ -200,9 +198,60 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 
+// Tự động dò SQL Server trên máy tính hiện tại khi chạy Development (hỗ trợ ., .\SQLEXPRESS, (localdb)\MSSQLLocalDB)
+static bool CanConnectSql(string connStr)
+{
+    if (string.IsNullOrWhiteSpace(connStr)) return false;
+    try
+    {
+        var csb = new SqlConnectionStringBuilder(connStr) { ConnectTimeout = 2 };
+        using var conn = new SqlConnection(csb.ConnectionString);
+        conn.Open();
+        using var cmd = new SqlCommand("SELECT 1;", conn);
+        cmd.ExecuteScalar();
+        return true;
+    }
+    catch
+    {
+        return false;
+    }
+}
+
+string? configuredConn = builder.Configuration.GetConnectionString("DefaultConnection");
+if (builder.Environment.IsDevelopment() && !CanConnectSql(configuredConn ?? string.Empty))
+{
+    string[] fallbacks =
+    {
+        "Server=.;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True;",
+        "Server=.\\SQLEXPRESS;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True;",
+        "Server=(localdb)\\MSSQLLocalDB;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True;"
+    };
+    foreach (var candidate in fallbacks)
+    {
+        if (CanConnectSql(candidate))
+        {
+            builder.Configuration["ConnectionStrings:DefaultConnection"] = candidate;
+            break;
+        }
+    }
+    if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))
+        builder.Configuration["ConnectionStrings:DefaultConnection"] = fallbacks[0];
+}
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 DatabaseHelper.Initialize(builder.Configuration);
 
 var app = builder.Build();
+
+// Tự tạo các thư mục cần thiết để không lỗi trên máy mới
+Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data", "fonts"));
+Directory.CreateDirectory(Path.Combine(app.Environment.WebRootPath, "uploads", "chat"));
 
 if (!app.Environment.IsDevelopment())
 {
@@ -214,8 +263,13 @@ else
     app.UseExceptionHandler("/Home/Error");
 }
 
+app.UseForwardedHeaders();
 app.UseStatusCodePagesWithReExecute("/Home/StatusCodeError", "?code={0}");
-app.UseHttpsRedirection();
+// Không redirect HTTPS khi chạy sau Public Tunnel (Cloudflare/localhost.run đã terminate SSL sẵn)
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 app.UseStaticFiles();
 
 app.UseRouting();

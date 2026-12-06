@@ -16,7 +16,6 @@ namespace QL_DatVeMayBay.Services
 
         Task<WorkflowActionResult> CustomerCancelOwnRequestAsync(int maYeuCau, string maKH, string tenKH, string? ip);
         Task<WorkflowActionResult> CustomerRateRequestAsync(int maYeuCau, string maKH, int sao, string? nhanXet);
-        Task<WorkflowActionResult> StaffAcceptRequestAsync(int maYeuCau, string maNV, string tenNV, string? ip);
         Task<WorkflowActionResult> StaffRequestMoreInfoAsync(int maYeuCau, string maNV, string tenNV, string noiDungYeuCau, string? ip);
         Task<WorkflowActionResult> StaffApproveOrEscalateAsync(
             int maYeuCau, string maNV, string tenNV, bool isTeamLeadOrOps, decimal? phiPhatDieuChinh, string? lyDoNgoaiLe, string? ghiChu, string? ip);
@@ -328,48 +327,6 @@ namespace QL_DatVeMayBay.Services
             return rows > 0 ? new WorkflowActionResult(true, "Cảm ơn bạn đã đánh giá chất lượng xử lý!") : new WorkflowActionResult(false, "Chỉ đánh giá được yêu cầu đã hoàn tất.");
         }
 
-        public async Task<WorkflowActionResult> StaffAcceptRequestAsync(int maYeuCau, string maNV, string tenNV, string? ip)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            string? maKH = null;
-            using (var q = new SqlCommand(@"
-                SELECT pdc.MaKH FROM dbo.YeuCauHuyDoiVe yc
-                JOIN dbo.VeMayBay v ON yc.MaVe = v.MaVe JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
-                WHERE yc.MaYeuCau = @Id;", conn))
-            {
-                q.Parameters.AddWithValue("@Id", maYeuCau);
-                maKH = (await q.ExecuteScalarAsync())?.ToString();
-            }
-
-            using var cmd = new SqlCommand(@"
-                UPDATE dbo.YeuCauHuyDoiVe
-                SET TrangThai = N'Đang thẩm định',
-                    MaNVXuLy = @NV,
-                    MaNVTiepNhan = ISNULL(MaNVTiepNhan, @NV),
-                    NgayTiepNhan = ISNULL(NgayTiepNhan, GETDATE())
-                WHERE MaYeuCau = @Id AND TrangThai IN (N'Chờ tiếp nhận', N'Đang chờ duyệt', N'Đã tiếp nhận', N'Chờ khách bổ sung');", conn);
-            cmd.Parameters.AddWithValue("@NV", maNV);
-            cmd.Parameters.AddWithValue("@Id", maYeuCau);
-            if (await cmd.ExecuteNonQueryAsync() == 0)
-                return new WorkflowActionResult(false, "Yêu cầu không ở trạng thái có thể tiếp nhận.");
-
-            await _assignment.CapNhatTrangThaiAsync("HUY_DOI_VE", maYeuCau.ToString(), "Đang xử lý", maNV, $"Tiếp nhận bởi {tenNV}");
-            await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV,
-                "Tiếp nhận và bắt đầu thẩm định hồ sơ", "Đang thẩm định", null, true);
-
-            if (!string.IsNullOrEmpty(maKH))
-            {
-                await _notification.GuiAsync("KH", maKH, "TIEP_NHAN_YEU_CAU",
-                    $"Yêu cầu #{maYeuCau} đã được tiếp nhận",
-                    $"Chuyên viên CSKH {tenNV} ({maNV}) đã tiếp nhận và đang thẩm định hồ sơ của bạn.",
-                    $"/Booking/CancellationForm?maYeuCau={maYeuCau}", maYeuCau.ToString());
-            }
-
-            await _audit.LogAsync("NV", maNV, tenNV, "ACCEPT_REQUEST", "YeuCauHuyDoiVe", maYeuCau.ToString(), null, new { TrangThai = "Đang thẩm định" }, ip);
-            return new WorkflowActionResult(true, $"Bạn đã tiếp nhận xử lý yêu cầu #{maYeuCau}.");
-        }
-
         public async Task<WorkflowActionResult> StaffRequestMoreInfoAsync(int maYeuCau, string maNV, string tenNV, string noiDungYeuCau, string? ip)
         {
             if (string.IsNullOrWhiteSpace(noiDungYeuCau))
@@ -387,10 +344,11 @@ namespace QL_DatVeMayBay.Services
                 maKH = (await q.ExecuteScalarAsync())?.ToString();
             }
 
-            using var cmd = new SqlCommand("UPDATE dbo.YeuCauHuyDoiVe SET TrangThai = N'Chờ khách bổ sung', GhiChu = ISNULL(GhiChu, N'') + N' | Yêu cầu bổ sung: ' + @ND WHERE MaYeuCau = @Id;", conn);
+            using var cmd = new SqlCommand("UPDATE dbo.YeuCauHuyDoiVe SET TrangThai = N'Chờ khách bổ sung', GhiChu = ISNULL(GhiChu, N'') + N' | Yêu cầu bổ sung: ' + @ND WHERE MaYeuCau = @Id AND TrangThai IN (N'Chờ tiếp nhận',N'Đã tiếp nhận',N'Đang thẩm định',N'Đang chờ duyệt',N'Chờ duyệt',N'Chờ khách bổ sung');", conn);
             cmd.Parameters.AddWithValue("@ND", noiDungYeuCau.Trim());
             cmd.Parameters.AddWithValue("@Id", maYeuCau);
-            await cmd.ExecuteNonQueryAsync();
+            if (await cmd.ExecuteNonQueryAsync() != 1)
+                return new WorkflowActionResult(false, "Yêu cầu đã được xử lý hoặc không còn khả dụng.");
 
             await _assignment.CapNhatTrangThaiAsync("HUY_DOI_VE", maYeuCau.ToString(), "Chờ khách bổ sung", maNV, noiDungYeuCau);
             await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV, "Yêu cầu khách hàng bổ sung thông tin", "Chờ khách bổ sung", noiDungYeuCau.Trim(), true);
@@ -429,7 +387,7 @@ namespace QL_DatVeMayBay.Services
                 JOIN dbo.VeMayBay v WITH (UPDLOCK) ON yc.MaVe = v.MaVe
                  JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
                 JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
-                WHERE yc.MaYeuCau = @Id AND yc.TrangThai IN (N'Chờ tiếp nhận', N'Đã tiếp nhận', N'Đang thẩm định', N'Chờ duyệt');", conn, tx))
+                WHERE yc.MaYeuCau = @Id AND yc.TrangThai IN (N'Chờ tiếp nhận',N'Đã tiếp nhận',N'Đang thẩm định',N'Đang chờ duyệt',N'Chờ duyệt',N'Chờ khách bổ sung');", conn, tx))
             {
                 q.Parameters.AddWithValue("@Id", maYeuCau);
                 using var rd = await q.ExecuteReaderAsync();
@@ -503,6 +461,18 @@ namespace QL_DatVeMayBay.Services
                 {
                     upVe.Parameters.AddWithValue("@MaVe", maVe);
                     await upVe.ExecuteNonQueryAsync();
+                }
+
+                // 1b. Nếu toàn bộ vé trong PNR đã bị hủy -> đồng bộ trạng thái PNR sang 'Đã hủy' để không còn hiển thị 'Đã thanh toán'
+                using (var upPnr = new SqlCommand(@"
+                    UPDATE dbo.PhieuDatCho
+                    SET TrangThai = N'Đã hủy'
+                    WHERE MaDatCho = @PNR
+                      AND TrangThai IN (N'Đã thanh toán', N'Chờ thanh toán', N'Chờ duyệt thanh toán')
+                      AND NOT EXISTS (SELECT 1 FROM dbo.VeMayBay WHERE MaDatCho = @PNR AND TrangThai <> N'Đã hủy');", conn, tx))
+                {
+                    upPnr.Parameters.AddWithValue("@PNR", maDatCho!);
+                    await upPnr.ExecuteNonQueryAsync();
                 }
 
                 string nextStatus = soTienHoan > 0 ? "Chờ chi hoàn" : "Đã hoàn tất";
@@ -681,11 +651,12 @@ namespace QL_DatVeMayBay.Services
             using var cmd = new SqlCommand(@"
                 UPDATE dbo.YeuCauHuyDoiVe
                 SET TrangThai = N'Bị từ chối', LyDoTuChoi = @LyDo, MaNVDuyet = @NV, NgayDuyet = GETDATE(), NgayXuLy = GETDATE()
-                WHERE MaYeuCau = @Id;", conn);
+                WHERE MaYeuCau = @Id AND TrangThai IN (N'Chờ tiếp nhận',N'Đã tiếp nhận',N'Đang thẩm định',N'Đang chờ duyệt',N'Chờ duyệt',N'Chờ khách bổ sung');", conn);
             cmd.Parameters.AddWithValue("@LyDo", lyDoTuChoi.Trim());
             cmd.Parameters.AddWithValue("@NV", maNV);
             cmd.Parameters.AddWithValue("@Id", maYeuCau);
-            await cmd.ExecuteNonQueryAsync();
+            if (await cmd.ExecuteNonQueryAsync() != 1)
+                return new WorkflowActionResult(false, "Yêu cầu đã được xử lý hoặc không còn khả dụng.");
 
             await _assignment.CapNhatTrangThaiAsync("HUY_DOI_VE", maYeuCau.ToString(), "Hoàn tất", maNV, $"Từ chối: {lyDoTuChoi}");
             await _timeline.AddAsync("HUY_DOI_VE", maYeuCau.ToString(), "NV", maNV, tenNV,

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -26,143 +28,347 @@ namespace QL_DatVeMayBay.Controllers
         private readonly IPaymentGateway _gateway;
         private readonly IPaymentService _paymentService;
         private readonly IBookingService _bookingService;
-        private readonly IAssignmentService _assignment;
         private readonly IAuditService _audit;
         private readonly IHubContext<SeatHub> _hubContext;
         private readonly IWebHostEnvironment _env;
         private readonly ISeatService _seats;
         private readonly INotificationService _notifications;
+        private readonly IPublicTunnelService _tunnel;
 
         public PaymentController(
             IConfiguration config,
             IPaymentGateway gateway,
             IPaymentService paymentService,
             IBookingService bookingService,
-            IAssignmentService assignment,
             IAuditService audit,
             IHubContext<SeatHub> hubContext,
-            IWebHostEnvironment env, ISeatService seats, INotificationService notifications)
+            IWebHostEnvironment env, ISeatService seats, INotificationService notifications,
+            IPublicTunnelService tunnel)
         {
             _config = config;
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _gateway = gateway;
             _paymentService = paymentService;
             _bookingService = bookingService;
-            _assignment = assignment;
             _audit = audit;
             _hubContext = hubContext;
             _env = env;
             _seats = seats;
             _notifications = notifications;
+            _tunnel = tunnel;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-        [Authorize]
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UploadProof(
-            string maGiaoDich,
-            string maDatCho,
-            string loaiGiaoDich,
-            decimal soTien,
-            string signature,
-            IFormFile? proofImage,
-            string? ghiChu)
+        private async Task<(bool Ok, string? Url, string? Error)> CreateQrSessionUrlAsync(string maGiaoDich, string maDatCho, bool forceNew = false)
         {
-            if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp()))
-                return Forbid();
+            string gd = maGiaoDich.Trim();
+            string pnr = maDatCho.Trim().ToUpperInvariant();
 
-            if (!_gateway.VerifySignature(maGiaoDich, maDatCho, soTien, loaiGiaoDich, signature))
+            // Chờ tối đa 6 giây nếu đường hầm HTTPS công khai đang khởi động để mã QR đầu tiên quét được ngay từ mọi điện thoại
+            if (string.IsNullOrWhiteSpace(_tunnel.PublicBaseUrl) && _tunnel.Status is "Starting" or "Reconnecting")
             {
-                TempData["Error"] = "Chữ ký xác thực giao dịch (HMAC) không hợp lệ!";
-                return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
+                await _tunnel.WaitForPublicUrlAsync(TimeSpan.FromSeconds(6), HttpContext.RequestAborted);
             }
-
-            if (proofImage == null || proofImage.Length == 0)
-            {
-                TempData["Error"] = "Vui lòng chọn ảnh chụp màn hình / biên lai xác nhận chuyển khoản!";
-                return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
-            }
-
-            if (proofImage.Length > 5 * 1024 * 1024)
-            {
-                TempData["Error"] = "Dung lượng ảnh xác nhận tối đa 5MB.";
-                return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
-            }
-
-            string ext = Path.GetExtension(proofImage.FileName).ToLowerInvariant();
-            if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp"))
-            {
-                TempData["Error"] = "Chỉ chấp nhận file ảnh JPG, PNG hoặc WEBP.";
-                return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
-            }
-
-            using var ms = new MemoryStream();
-            await proofImage.CopyToAsync(ms);
-            byte[] header = ms.ToArray();
-            bool validImageBytes =
-                (header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF) ||
-                (header.Length >= 4 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47) ||
-                (header.Length >= 12 && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
-                    && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P');
-            if (!validImageBytes)
-            {
-                TempData["Error"] = "Tệp tải lên không phải ảnh hợp lệ (JPG/PNG/WEBP).";
-                return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
-            }
-
-            string folder = Path.Combine(_env.WebRootPath, "uploads", "payment-proofs");
-            Directory.CreateDirectory(folder);
-            string safePrefix = string.Concat(maDatCho.Where(char.IsLetterOrDigit));
-            string fileName = $"{safePrefix}_{DateTime.Now:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
-            string fullPath = Path.Combine(folder, fileName);
-            await System.IO.File.WriteAllBytesAsync(fullPath, header);
-            string relativeUrl = $"/uploads/payment-proofs/{fileName}";
 
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            try
+            using var cmd = new SqlCommand(@"
+                SELECT TOP 1 DATEDIFF(SECOND, GETDATE(), HanThanhToan) AS RemSec
+                FROM dbo.GiaoDichThanhToan
+                WHERE MaGiaoDich = @GD AND MaDatCho = @PNR
+                  AND TrangThai = N'Chờ thanh toán'
+                  AND HanThanhToan > GETDATE();", conn);
+            cmd.Parameters.AddWithValue("@GD", gd);
+            cmd.Parameters.AddWithValue("@PNR", pnr);
+            object? remObj = await cmd.ExecuteScalarAsync();
+            if (remObj == null || remObj == DBNull.Value)
+                return (false, null, "Giao dịch không còn ở trạng thái chờ thanh toán hoặc đã hết hạn.");
+
+            int remSec = Math.Clamp(Convert.ToInt32(remObj), 60, 900);
+            if (forceNew)
             {
-                using var cmd = new SqlCommand("sp_GuiMinhChungChuyenKhoan", conn);
-                cmd.CommandType = CommandType.StoredProcedure;
-                cmd.Parameters.AddWithValue("@MaGiaoDich", maGiaoDich);
-                cmd.Parameters.AddWithValue("@AnhUrl", relativeUrl);
-                cmd.Parameters.AddWithValue("@PNR", maDatCho);
-                cmd.Parameters.AddWithValue("@BaoGia", signature);
-                cmd.Parameters.AddWithValue("@GhiChu", string.IsNullOrWhiteSpace(ghiChu) ? DBNull.Value : ghiChu.Trim());
-                await cmd.ExecuteNonQueryAsync();
-
-                // Tự động phân công giao dịch cho Nhân viên Thu ngân (RoleID = 2) kèm SLA 4 giờ + thông báo realtime
-                var assign = await _assignment.PhanCongTuDongAsync(
-                    "DUYET_CHUYEN_KHOAN",
-                    maGiaoDich,
-                    targetRoleId: 2,
-                    tieuDeThongBao: $"Duyệt chuyển khoản {maDatCho} ({soTien:N0}đ)",
-                    noiDungThongBao: $"Khách {User.GetDisplayName()} vừa tải ảnh minh chứng chuyển khoản cho PNR {maDatCho}, giao dịch {maGiaoDich}.",
-                    duongDanXuLy: "/Admin/ThuNgan",
-                    slaMinutesOverride: 240);
-
-                await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated", new
-                {
-                    maDatCho,
-                    status = "Chờ duyệt",
-                    message = $"Đã nhận ảnh xác nhận chuyển khoản, đã phân công Thu ngân {assign.TenNVDuocGiao ?? "trực ca"} kiểm tra!"
-                });
-
-                await _audit.LogAsync(User.GetUserType() ?? "KH", User.GetUserId(), User.GetDisplayName(),
-                    "UPLOAD_PAYMENT_PROOF", "GiaoDichThanhToan", maGiaoDich, null,
-                    new { maDatCho, relativeUrl, assign.MaNVDuocGiao }, ClientIp());
-
-                TempData["Success"] = $"Đã gửi ảnh xác nhận chuyển khoản cho mã PNR {maDatCho}! Giao dịch đã được giao cho Thu ngân {assign.TenNVDuocGiao ?? "trực ca"} kiểm tra và xuất vé.";
-            }
-            catch (SqlException ex)
-            {
-                TempData["Error"] = ex.Message;
+                using var expireOld = new SqlCommand(@"
+                    UPDATE dbo.PaymentQrSession
+                    SET Status = N'Hết hạn', ConsumedAtUtc = COALESCE(ConsumedAtUtc, SYSUTCDATETIME())
+                    WHERE MaGiaoDich = @GD AND ConsumedAtUtc IS NULL;", conn);
+                expireOld.Parameters.AddWithValue("@GD", gd);
+                await expireOld.ExecuteNonQueryAsync();
             }
 
-            return RedirectToAction("Payment", "Booking", new { maDatCho, maGD = maGiaoDich });
+            var (rawToken, tokenHash) = _gateway.CreateQrSessionToken();
+            using (var ins = new SqlCommand(@"
+                INSERT INTO dbo.PaymentQrSession (MaGiaoDich, MaDatCho, TokenHash, ExpiresAtUtc)
+                VALUES (@GD, @PNR, @Hash, DATEADD(SECOND, @Sec, SYSUTCDATETIME()));", conn))
+            {
+                ins.Parameters.AddWithValue("@GD", gd);
+                ins.Parameters.AddWithValue("@PNR", pnr);
+                ins.Parameters.AddWithValue("@Hash", tokenHash);
+                ins.Parameters.AddWithValue("@Sec", remSec);
+                await ins.ExecuteNonQueryAsync();
+            }
+
+            string url = $"{_gateway.ResolvePublicBaseUrl(Request)}/Payment/MobileConfirm?token={Uri.EscapeDataString(rawToken)}";
+            return (true, url, null);
         }
+
+        [Authorize]
+        [HttpGet("/Payment/TunnelStatus")]
+        public IActionResult TunnelStatus()
+        {
+            string? pub = _tunnel.PublicBaseUrl;
+            return Json(new
+            {
+                ready = !string.IsNullOrWhiteSpace(pub),
+                publicUrl = pub,
+                provider = _tunnel.Provider,
+                status = _tunnel.Status
+            });
+        }
+
+        [Authorize]
+        [HttpGet("/Payment/QrImage")]
+        public async Task<IActionResult> QrImage(string maGiaoDich, string maDatCho, bool forceNew = false)
+        {
+            if (string.IsNullOrWhiteSpace(maGiaoDich) || string.IsNullOrWhiteSpace(maDatCho))
+                return BadRequest();
+            if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp()))
+                return Forbid();
+
+            var (ok, url, _) = await CreateQrSessionUrlAsync(maGiaoDich, maDatCho, forceNew);
+            if (!ok || string.IsNullOrEmpty(url)) return NotFound();
+
+            byte[] png = _gateway.GeneratePngQrCode(url, 12);
+            Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+            return File(png, "image/png");
+        }
+
+        [Authorize]
+        [HttpGet("/Payment/QrDownload")]
+        public async Task<IActionResult> QrDownload(string maGiaoDich, string maDatCho)
+        {
+            if (string.IsNullOrWhiteSpace(maGiaoDich) || string.IsNullOrWhiteSpace(maDatCho))
+                return BadRequest();
+            if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp()))
+                return Forbid();
+
+            var (ok, url, _) = await CreateQrSessionUrlAsync(maGiaoDich, maDatCho, forceNew: false);
+            if (!ok || string.IsNullOrEmpty(url)) return NotFound();
+
+            byte[] png = _gateway.GeneratePngQrCode(url, 14);
+            Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+            return File(png, "image/png", $"SkyVN-QR-{maDatCho.Trim().ToUpperInvariant()}.png");
+        }
+
+        [Authorize]
+        [HttpGet("/Payment/QrLink")]
+        public async Task<IActionResult> QrLink(string maGiaoDich, string maDatCho)
+        {
+            if (string.IsNullOrWhiteSpace(maGiaoDich) || string.IsNullOrWhiteSpace(maDatCho))
+                return BadRequest(new { ok = false });
+            if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp()))
+                return Forbid();
+
+            var (ok, url, err) = await CreateQrSessionUrlAsync(maGiaoDich, maDatCho, forceNew: false);
+            if (!ok || string.IsNullOrEmpty(url))
+                return NotFound(new { ok = false, message = err });
+
+            // Link nội bộ theo host hiện tại để mở test trực tiếp trên cùng máy tính
+            string localUrl = url;
+            if (Uri.TryCreate(url, UriKind.Absolute, out var parsed))
+                localUrl = $"{Request.Scheme}://{Request.Host}{parsed.PathAndQuery}";
+
+            return Json(new
+            {
+                ok = true,
+                url,
+                localUrl,
+                isPublic = _gateway.IsPublicInternetUrl(url),
+                provider = _tunnel.Provider,
+                tunnelStatus = _tunnel.Status
+            });
+        }
+
+        [AllowAnonymous]
+        [HttpGet("/Payment/MobileConfirm")]
+        public async Task<IActionResult> MobileConfirm(string? token)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                ViewBag.Error = "Mã QR không hợp lệ hoặc bị thiếu thông tin phiên.";
+                return View();
+            }
+
+            string tokenHash = _gateway.HashQrToken(token);
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var cmd = new SqlCommand(@"
+                SELECT TOP 1 s.Status, s.ExpiresAtUtc, s.ConsumedAtUtc,
+                       g.MaGiaoDich, g.MaDatCho, g.LoaiGiaoDich, g.SoTien, g.NoiDungCK, g.TrangThai, g.HanThanhToan,
+                       p.NguoiLienHe, p.TrangThai AS TrangThaiPNR
+                FROM dbo.PaymentQrSession s
+                JOIN dbo.GiaoDichThanhToan g ON s.MaGiaoDich = g.MaGiaoDich
+                JOIN dbo.PhieuDatCho p ON s.MaDatCho = p.MaDatCho
+                WHERE s.TokenHash = @Hash;", conn);
+            cmd.Parameters.AddWithValue("@Hash", tokenHash);
+            using var rd = await cmd.ExecuteReaderAsync();
+            if (!await rd.ReadAsync())
+            {
+                ViewBag.Error = "Phiên mã QR không tồn tại hoặc đã bị thay thế bởi mã mới.";
+                return View();
+            }
+
+            DateTime expiresAtUtc = rd.GetDateTime(1);
+            bool consumed = !rd.IsDBNull(2);
+            string txState = rd.GetString(8);
+            DateTime hanTT = rd.GetDateTime(9);
+
+            ViewBag.Token = token;
+            ViewBag.MaGiaoDich = rd.GetString(3);
+            ViewBag.MaDatCho = rd.GetString(4);
+            ViewBag.LoaiGiaoDich = rd.GetString(5);
+            ViewBag.SoTien = rd.GetDecimal(6);
+            ViewBag.NoiDungCK = rd.IsDBNull(7) ? rd.GetString(4) : rd.GetString(7);
+            ViewBag.TrangThaiGD = txState;
+            ViewBag.NguoiLienHe = rd.IsDBNull(10) ? "" : rd.GetString(10);
+            ViewBag.IsExpired = !consumed && (expiresAtUtc <= DateTime.UtcNow || hanTT <= DateTime.Now || txState is "Hết hạn" or "Đã hủy" or "Thất bại");
+            ViewBag.IsAlreadyConfirmed = txState == "Thành công" || (consumed && txState == "Thành công");
+            return View();
+        }
+
+        [AllowAnonymous]
+        [HttpPost("/Payment/MobileConfirm")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> MobileConfirmPost(string? token)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                ViewBag.Error = "Thiếu mã phiên QR.";
+                return View("MobileConfirm");
+            }
+
+            string tokenHash = _gateway.HashQrToken(token);
+            string ip = ClientIp();
+            string? maGD = null, maDatCho = null, loaiGD = null, signature = null;
+            decimal soTien = 0m;
+
+            using (var conn = new SqlConnection(_connStr))
+            {
+                await conn.OpenAsync();
+                using var tx = conn.BeginTransaction();
+                try
+                {
+                    using (var q = new SqlCommand(@"
+                        SELECT g.MaGiaoDich, g.MaDatCho, g.LoaiGiaoDich, g.SoTien, g.TrangThai, g.HanThanhToan, g.Signature
+                        FROM dbo.PaymentQrSession s WITH (UPDLOCK, HOLDLOCK)
+                        JOIN dbo.GiaoDichThanhToan g WITH (UPDLOCK, HOLDLOCK) ON s.MaGiaoDich = g.MaGiaoDich
+                        WHERE s.TokenHash = @H;", conn, tx))
+                    {
+                        q.Parameters.AddWithValue("@H", tokenHash);
+                        using var rd = await q.ExecuteReaderAsync();
+                        if (!await rd.ReadAsync())
+                        {
+                            tx.Rollback();
+                            ViewBag.Error = "Mã QR không tồn tại hoặc không hợp lệ.";
+                            return View("MobileConfirm");
+                        }
+                        maGD = rd.GetString(0);
+                        maDatCho = rd.GetString(1);
+                        loaiGD = rd.GetString(2);
+                        soTien = rd.GetDecimal(3);
+                        string txState = rd.GetString(4);
+                        DateTime hanTT = rd.GetDateTime(5);
+                        signature = rd.IsDBNull(6) ? null : rd.GetString(6);
+                        if (txState == "Thành công")
+                        {
+                            tx.Rollback();
+                            ViewBag.MaGiaoDich = maGD;
+                            ViewBag.MaDatCho = maDatCho;
+                            ViewBag.LoaiGiaoDich = loaiGD;
+                            ViewBag.SoTien = soTien;
+                            ViewBag.IsAlreadyConfirmed = true;
+                            return View("MobileConfirm");
+                        }
+                        if (txState != "Chờ thanh toán" || hanTT <= DateTime.Now)
+                        {
+                            tx.Rollback();
+                            ViewBag.Error = $"Giao dịch đang ở trạng thái '{txState}' hoặc đã hết hạn thanh toán.";
+                            return View("MobileConfirm");
+                        }
+                    }
+
+                    using (var claim = new SqlCommand(@"
+                        UPDATE dbo.PaymentQrSession
+                        SET Status = N'Đã xác nhận trên điện thoại',
+                            ConsumedAtUtc = SYSUTCDATETIME(),
+                            MobileConfirmedAtUtc = SYSUTCDATETIME(),
+                            MobileIp = @Ip
+                        WHERE TokenHash = @H AND ConsumedAtUtc IS NULL AND ExpiresAtUtc > SYSUTCDATETIME();", conn, tx))
+                    {
+                        claim.Parameters.AddWithValue("@H", tokenHash);
+                        claim.Parameters.AddWithValue("@Ip", ip);
+                        if (await claim.ExecuteNonQueryAsync() != 1)
+                        {
+                            tx.Rollback();
+                            ViewBag.Error = "Mã QR này đã được sử dụng hoặc đã hết hạn.";
+                            return View("MobileConfirm");
+                        }
+                    }
+
+                    tx.Commit();
+                }
+                catch
+                {
+                    try { tx.Rollback(); } catch { }
+                    ViewBag.Error = "Không thể xác nhận chuyển khoản lúc này. Vui lòng thử lại.";
+                    return View("MobileConfirm");
+                }
+            }
+
+            // Gọi ConfirmTransactionAsync để xuất vé / hoàn tất đổi vé (DOI_VE) / thanh toán dịch vụ, lập Hóa đơn & đẩy SignalR realtime về PC
+            string validSig = string.IsNullOrWhiteSpace(signature)
+                ? _gateway.ComputeSignature(maGD!, maDatCho!, soTien, loaiGD!)
+                : signature;
+
+            var res = await _paymentService.ConfirmTransactionAsync(
+                maGD!, maDatCho!, loaiGD!, soTien,
+                "Chuyển khoản ngân hàng (VietQR)", "SUCCESS", validSig, ip);
+
+            if (!res.Success)
+            {
+                ViewBag.Error = res.ErrorMessage ?? "Không thể hoàn tất thanh toán giao dịch.";
+                return View("MobileConfirm");
+            }
+
+            // Liên kết đồng bộ tới Admin (Role 1) & Thu ngân (Role 2) qua Thông báo realtime + Nhật ký hệ thống
+            string loaiLabel = loaiGD switch
+            {
+                "DOI_VE" => "Phụ phí đổi vé",
+                "DICH_VU" => "Dịch vụ bổ sung",
+                _ => "Đặt vé máy bay"
+            };
+            await _notifications.GuiChoVaiTroAsync(1, "THANH_TOAN_MOBILE_QR",
+                $"Thu tiền QR thành công ({loaiLabel} • {maDatCho})",
+                $"Khách vừa xác nhận chuyển khoản QR trên điện thoại cho {maDatCho} ({soTien:N0}đ — Mã GD: {maGD}). Hệ thống đã ghi nhận doanh thu và xuất chứng từ.",
+                "/Admin/Dashboard", maDatCho, "Thông tin");
+            await _notifications.GuiChoVaiTroAsync(2, "THANH_TOAN_MOBILE_QR",
+                $"Đã thu VietQR {soTien:N0}đ ({maDatCho})",
+                $"Giao dịch {maGD} ({loaiLabel}) đã hoàn tất qua Mobile QR và đồng bộ hóa đơn.",
+                "/Admin/ThuNgan", maDatCho, "Thông tin");
+
+            await _audit.LogAsync("MOBILE_QR", tokenHash[..12], "Mobile Banking QR",
+                "MOBILE_QR_PAYMENT_SUCCESS", "GiaoDichThanhToan", maGD!,
+                new { TrangThai = "Chờ thanh toán" },
+                new { TrangThai = "Thành công", maDatCho, loaiGD, soTien, MobileIp = ip }, ip);
+
+            ViewBag.MaGiaoDich = maGD;
+            ViewBag.MaDatCho = maDatCho;
+            ViewBag.LoaiGiaoDich = loaiGD;
+            ViewBag.SoTien = soTien;
+            ViewBag.IsSuccessSubmit = true;
+            return View("MobileConfirm");
+        }
+
 
         [Authorize(Policy = AuthPolicies.KhachHang)]
         [HttpPost]
@@ -289,13 +495,29 @@ namespace QL_DatVeMayBay.Controllers
         private IActionResult PaymentPage(string pnr, string gd) =>
             RedirectToAction("Payment", "Booking", new { maDatCho = pnr, maGD = gd });
 
+        [Authorize]
+        [HttpGet("/Payment/Status")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> Status(string maDatCho, string maGiaoDich)
+        {
+            if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp())) return Forbid();
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            using var cmd = new SqlCommand("SELECT TrangThai FROM dbo.GiaoDichThanhToan WHERE MaDatCho=@PNR AND MaGiaoDich=@GD;", conn);
+            cmd.Parameters.AddWithValue("@PNR", maDatCho);
+            cmd.Parameters.AddWithValue("@GD", maGiaoDich);
+            return await cmd.ExecuteScalarAsync() is string status ? Json(new { status }) : NotFound();
+        }
+
         // Endpoint Webhook thực tế cho cổng thanh toán bên ngoài (không dùng AntiForgery, bắt buộc HMAC + chống replay + IP allow-list)
         [AllowAnonymous]
         [IgnoreAntiforgeryToken]
         [HttpPost("/api/payment/webhook")]
         public async Task<IActionResult> Webhook([FromBody] PaymentWebhookPayload payload)
         {
-            if (!_config.GetValue<bool>("PaymentGateway:EnableWebhook")) return NotFound();
+            string? webhookSecret = _config["PaymentGateway:WebhookSecret"];
+            if (!_config.GetValue<bool>("PaymentGateway:EnableWebhook") || string.IsNullOrWhiteSpace(webhookSecret) || webhookSecret.Length < 32)
+                return NotFound();
             string ip = ClientIp();
             var allowedIps = _config.GetSection("PaymentGateway:AllowedWebhookIps").Get<string[]>();
             if (allowedIps == null || !allowedIps.Contains(ip))
@@ -310,16 +532,28 @@ namespace QL_DatVeMayBay.Controllers
             // Chống replay bằng timestamp (mặc định dung sai ±300 giây)
             int tolerance = _config.GetValue<int>("PaymentGateway:WebhookToleranceSeconds", 300);
             long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            if (Math.Abs(nowUnix - payload.Timestamp) > tolerance)
+            if (payload.Timestamp < nowUnix - tolerance || payload.Timestamp > nowUnix + tolerance)
             {
                 await _audit.LogAsync("ANONYMOUS", null, "Webhook", "WEBHOOK_REPLAY_EXPIRED", "GiaoDichThanhToan", payload.MaGiaoDich,
                     null, new { payload.Timestamp, Now = nowUnix }, ip);
                 return Unauthorized(new { ok = false, error = "Timestamp webhook đã quá hạn (chống replay)." });
             }
 
+            if (payload.SoTien <= 0 || payload.SoTien != decimal.Truncate(payload.SoTien)
+                || payload.LoaiGiaoDich is not ("VE_MAY_BAY" or "DICH_VU" or "DOI_VE")
+                || payload.KetQua != "SUCCESS") return BadRequest();
+
+            string signed = FormattableString.Invariant($"{payload.Timestamp}|{payload.MaGiaoDich}|{payload.MaDatCho}|{payload.LoaiGiaoDich}|{payload.SoTien:0}|{payload.KetQua}");
+            byte[] expected = HMACSHA256.HashData(Encoding.UTF8.GetBytes(webhookSecret), Encoding.UTF8.GetBytes(signed));
+            byte[] supplied;
+            try { supplied = Convert.FromHexString(payload.Signature ?? ""); }
+            catch (FormatException) { return Unauthorized(); }
+            if (!CryptographicOperations.FixedTimeEquals(expected, supplied)) return Unauthorized();
+
+            string quoteSignature = _gateway.ComputeSignature(payload.MaGiaoDich, payload.MaDatCho, payload.SoTien, payload.LoaiGiaoDich);
             var res = await _paymentService.ConfirmTransactionAsync(
                 payload.MaGiaoDich, payload.MaDatCho, payload.LoaiGiaoDich, payload.SoTien,
-                payload.PhuongThuc ?? "VietQR Webhook", payload.KetQua, payload.Signature, ip);
+                "VietQR", payload.KetQua, quoteSignature, ip);
 
             if (res.FinalState == "INVALID_SIGNATURE")
                 return Unauthorized(new { ok = false, error = res.ErrorMessage });

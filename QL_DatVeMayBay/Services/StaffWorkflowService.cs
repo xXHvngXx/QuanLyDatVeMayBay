@@ -8,17 +8,11 @@ namespace QL_DatVeMayBay.Services
         int LevenshteinDistance(string a, string b);
         Task<(bool Ok, string Message)> SubmitInfoEditRequestAsync(string maDatCho, string? maVe, string loaiSua, string giaTriMoi, string lyDo, string? anhUrl, string maKH, string tenKH, string? ip);
         Task<(bool Ok, string Message)> ProcessInfoEditRequestAsync(int maYeuCauSua, bool chapNhan, string? ghiChu, string maNV, string tenNV, string? ip);
-        Task<(bool Ok, string Message)> LockPaymentReviewAsync(string maGiaoDich, string maNV, string tenNV);
         Task<(bool Ok, string Message, string? MaDatCho)> CreateCounterBookingAsync(
             string maCB, int maGhe, string tenHK, DateTime ngaySinh, string loaiGiayTo, string soGiayTo,
             string sdt, string email, string phuongThuc, bool thuTienNgay, string maNV, string tenNV, string? ip);
         Task<(bool Ok, string Message)> FinishCounterBookingAsync(string pnr, string? method, bool collect,
             string staff, string staffName, bool isAdmin, string? ip);
-        Task<(bool Ok, string Message)> OpenCashierShiftAsync(string maNV, string tenNV, decimal tienMatDauCa, string? ip);
-        Task<(bool Ok, string Message)> CloseCashierShiftAsync(int maKetCa, string maNV, string tenNV, decimal tienMatNopVe, string? ghiChu, string? ip);
-        Task<(bool Ok, string Message)> ConfirmCashierShiftAsync(int maKetCa, string maNVXacNhan, string tenNVXacNhan, string? ip);
-        Task<(bool Ok, string Message)> ApproveVatInvoiceAsync(string maHD, string maNV, string tenNV, string? ip);
-        Task<(bool Ok, string Message)> AdjustOrCancelVatInvoiceAsync(string maHD, string lyDo, string maNV, string tenNV, string? ip);
         Task<(bool Ok, string Message)> AirportCounterCheckInAsync(string maVe, int? maGheMoi, decimal hanhLyKg, decimal phiQuaCuoc, string maNV, string tenNV, string? ip);
     }
 
@@ -239,25 +233,6 @@ namespace QL_DatVeMayBay.Services
             return (true, $"Đã {newStatus.ToLowerInvariant()} yêu cầu sửa thông tin #{maYeuCauSua}.");
         }
 
-        public async Task<(bool Ok, string Message)> LockPaymentReviewAsync(string maGiaoDich, string maNV, string tenNV)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            using var cmd = new SqlCommand(@"
-                UPDATE dbo.GiaoDichThanhToan
-                SET MaNV_DangXuLy = @NV, KhoaXuLyLuc = GETDATE()
-                WHERE MaGiaoDich = @GD
-                  AND TrangThai = N'Chờ duyệt'
-                  AND (MaNV_DangXuLy IS NULL OR MaNV_DangXuLy = @NV OR KhoaXuLyLuc < DATEADD(MINUTE, -10, GETDATE()));", conn);
-            cmd.Parameters.AddWithValue("@NV", maNV);
-            cmd.Parameters.AddWithValue("@GD", maGiaoDich);
-            int affected = await cmd.ExecuteNonQueryAsync();
-            if (affected == 0)
-                return (false, "Giao dịch này hiện đang được một Thu ngân khác khóa xử lý! Vui lòng chọn giao dịch khác.");
-
-            await _assignment.CapNhatTrangThaiAsync("DUYET_CHUYEN_KHOAN", maGiaoDich, "Đang xử lý", maNV, $"Khóa xử lý bởi {tenNV}");
-            return (true, $"Bạn đã khóa tạm giao dịch {maGiaoDich} để kiểm tra đối soát (hiệu lực 10 phút).");
-        }
 
         public async Task<(bool Ok, string Message, string? MaDatCho)> CreateCounterBookingAsync(
             string maCB, int maGhe, string tenHK, DateTime ngaySinh, string loaiGiayTo, string soGiayTo,
@@ -457,127 +432,10 @@ namespace QL_DatVeMayBay.Services
             return (true, collect ? $"Đã thu tiền và xuất vé cho {pnr}." : $"Đã hủy đơn giữ chỗ {pnr}.");
         }
 
-        public async Task<(bool Ok, string Message)> OpenCashierShiftAsync(string maNV, string tenNV, decimal tienMatDauCa, string? ip)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            using (var check = new SqlCommand("SELECT COUNT(*) FROM dbo.KetCaThuNgan WHERE MaNV = @NV AND TrangThai = N'Đang mở ca';", conn))
-            {
-                check.Parameters.AddWithValue("@NV", maNV);
-                if (Convert.ToInt32(await check.ExecuteScalarAsync()) > 0)
-                    return (false, "Bạn đang có một ca thu ngân chưa đóng. Vui lòng kết ca hiện tại trước!");
-            }
 
-            using var ins = new SqlCommand("INSERT INTO dbo.KetCaThuNgan (MaNV, GioMoCa, TienMatDauCa, TrangThai) VALUES (@NV, GETDATE(), @Tien, N'Đang mở ca');", conn);
-            ins.Parameters.AddWithValue("@NV", maNV);
-            ins.Parameters.AddWithValue("@Tien", Math.Max(0m, tienMatDauCa));
-            await ins.ExecuteNonQueryAsync();
 
-            await _audit.LogAsync("NV", maNV, tenNV, "OPEN_CASHIER_SHIFT", "KetCaThuNgan", maNV, null, new { tienMatDauCa }, ip);
-            return (true, $"Đã mở ca thu ngân với tiền mặt đầu ca {tienMatDauCa:N0}đ.");
-        }
 
-        public async Task<(bool Ok, string Message)> CloseCashierShiftAsync(int maKetCa, string maNV, string tenNV, decimal tienMatNopVe, string? ghiChu, string? ip)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
 
-            DateTime gioMoCa;
-            decimal dauCa;
-            using (var q = new SqlCommand("SELECT GioMoCa, TienMatDauCa FROM dbo.KetCaThuNgan WHERE MaKetCa = @Id AND MaNV = @NV AND TrangThai = N'Đang mở ca';", conn))
-            {
-                q.Parameters.AddWithValue("@Id", maKetCa);
-                q.Parameters.AddWithValue("@NV", maNV);
-                using var rd = await q.ExecuteReaderAsync();
-                if (!await rd.ReadAsync()) return (false, "Không tìm thấy ca đang mở của bạn.");
-                gioMoCa = rd.GetDateTime(0); dauCa = rd.GetDecimal(1);
-            }
-
-            decimal tm = Convert.ToDecimal(await new SqlCommand("SELECT ISNULL(SUM(TongTien), 0) FROM dbo.HoaDon WHERE TrangThai = N'Đã thanh toán' AND PhuongThuc = N'Tiền mặt' AND NgayThanhToan >= @Mo;", conn) { Parameters = { new SqlParameter("@Mo", gioMoCa) } }.ExecuteScalarAsync());
-            decimal ck = Convert.ToDecimal(await new SqlCommand("SELECT ISNULL(SUM(TongTien), 0) FROM dbo.HoaDon WHERE TrangThai = N'Đã thanh toán' AND PhuongThuc LIKE N'%VietQR%' AND NgayThanhToan >= @Mo;", conn) { Parameters = { new SqlParameter("@Mo", gioMoCa) } }.ExecuteScalarAsync());
-            decimal vi = Convert.ToDecimal(await new SqlCommand("SELECT ISNULL(SUM(TongTien), 0) FROM dbo.HoaDon WHERE TrangThai = N'Đã thanh toán' AND PhuongThuc NOT IN (N'Tiền mặt') AND PhuongThuc NOT LIKE N'%VietQR%' AND NgayThanhToan >= @Mo;", conn) { Parameters = { new SqlParameter("@Mo", gioMoCa) } }.ExecuteScalarAsync());
-            decimal chiHoan = Convert.ToDecimal(await new SqlCommand("SELECT ISNULL(SUM(SoTienHoan), 0) FROM dbo.HoanTien WHERE TrangThai = N'Đã chi' AND MaNVChi = @NV AND NgayChi >= @Mo;", conn) { Parameters = { new SqlParameter("@NV", maNV), new SqlParameter("@Mo", gioMoCa) } }.ExecuteScalarAsync());
-
-            decimal kyVongMat = dauCa + tm;
-            decimal chenhLech = tienMatNopVe - kyVongMat;
-
-            using var up = new SqlCommand(@"
-                UPDATE dbo.KetCaThuNgan
-                SET GioDongCa = GETDATE(), TienMatThuTrongCa = @TM, ChuyenKhoanTrongCa = @CK, ViDienTuTrongCa = @Vi,
-                    TienChiHoanTrongCa = @Hoan, TienMatNopVe = @Nop, ChenhLech = @CL, TrangThai = N'Chờ xác nhận', GhiChu = @GC
-                WHERE MaKetCa = @Id;", conn);
-            up.Parameters.AddWithValue("@TM", tm);
-            up.Parameters.AddWithValue("@CK", ck);
-            up.Parameters.AddWithValue("@Vi", vi);
-            up.Parameters.AddWithValue("@Hoan", chiHoan);
-            up.Parameters.AddWithValue("@Nop", tienMatNopVe);
-            up.Parameters.AddWithValue("@CL", chenhLech);
-            up.Parameters.AddWithValue("@GC", string.IsNullOrWhiteSpace(ghiChu) ? DBNull.Value : ghiChu.Trim());
-            up.Parameters.AddWithValue("@Id", maKetCa);
-            await up.ExecuteNonQueryAsync();
-
-            await _notification.GuiChoVaiTroAsync(2, "KET_CA_THU_NGAN",
-                $"Biên bản kết ca #{maKetCa} chờ xác nhận ({tenNV})",
-                $"Thu ngân {tenNV} đóng ca: Tiền mặt nộp {tienMatNopVe:N0}đ, chênh lệch {chenhLech:N0}đ.",
-                "/Admin/KetCa", maKetCa.ToString(), chenhLech != 0 ? "Cảnh báo" : "Thông tin", chiTruongNhom: true);
-
-            await _audit.LogAsync("NV", maNV, tenNV, "CLOSE_CASHIER_SHIFT", "KetCaThuNgan", maKetCa.ToString(), null,
-                new { tm, ck, vi, chiHoan, tienMatNopVe, chenhLech }, ip);
-            return (true, $"Đã gửi biên bản kết ca #{maKetCa} chờ Trưởng nhóm / Admin xác nhận (Chênh lệch: {chenhLech:N0}đ).");
-        }
-
-        public async Task<(bool Ok, string Message)> ConfirmCashierShiftAsync(int maKetCa, string maNVXacNhan, string tenNVXacNhan, string? ip)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            using var up = new SqlCommand(@"
-                UPDATE dbo.KetCaThuNgan
-                SET TrangThai = N'Đã xác nhận', NguoiXacNhan = @NV, NgayXacNhan = GETDATE()
-                WHERE MaKetCa = @Id AND TrangThai = N'Chờ xác nhận';", conn);
-            up.Parameters.AddWithValue("@NV", maNVXacNhan);
-            up.Parameters.AddWithValue("@Id", maKetCa);
-            if (await up.ExecuteNonQueryAsync() == 0) return (false, "Ca thu ngân không ở trạng thái Chờ xác nhận.");
-
-            await _audit.LogAsync("NV", maNVXacNhan, tenNVXacNhan, "CONFIRM_CASHIER_SHIFT", "KetCaThuNgan", maKetCa.ToString(), null, null, ip);
-            return (true, $"Đã xác nhận biên bản kết ca #{maKetCa}. Có thể in Biên bản kết ca PDF!");
-        }
-
-        public async Task<(bool Ok, string Message)> ApproveVatInvoiceAsync(string maHD, string maNV, string tenNV, string? ip)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-
-            int seq = Convert.ToInt32(await new SqlCommand("SELECT COUNT(*) + 1 FROM dbo.HoaDon WHERE SoHoaDonVAT IS NOT NULL;", conn).ExecuteScalarAsync());
-            string soVat = $"VAT-{DateTime.Now:yyyy}-{seq:D6}";
-
-            using var up = new SqlCommand(@"
-                UPDATE dbo.HoaDon
-                SET DaXuatHoaDon = 1, TrangThaiVAT = N'Đã xuất VAT', SoHoaDonVAT = ISNULL(SoHoaDonVAT, @SoVat), MaNV_XuatVAT = @NV
-                WHERE MaHD = @HD;", conn);
-            up.Parameters.AddWithValue("@SoVat", soVat);
-            up.Parameters.AddWithValue("@NV", maNV);
-            up.Parameters.AddWithValue("@HD", maHD);
-            await up.ExecuteNonQueryAsync();
-
-            await _audit.LogAsync("NV", maNV, tenNV, "ISSUE_VAT_INVOICE", "HoaDon", maHD, null, new { soVat }, ip);
-            return (true, $"Đã cấp số hóa đơn VAT {soVat} cho hóa đơn {maHD}!");
-        }
-
-        public async Task<(bool Ok, string Message)> AdjustOrCancelVatInvoiceAsync(string maHD, string lyDo, string maNV, string tenNV, string? ip)
-        {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            using var up = new SqlCommand(@"
-                UPDATE dbo.HoaDon
-                SET TrangThaiVAT = N'Đã hủy/điều chỉnh', GhiChu = ISNULL(GhiChu, N'') + N' | Điều chỉnh VAT: ' + @LyDo
-                WHERE MaHD = @HD;", conn);
-            up.Parameters.AddWithValue("@LyDo", string.IsNullOrWhiteSpace(lyDo) ? "Điều chỉnh do hủy vé" : lyDo.Trim());
-            up.Parameters.AddWithValue("@HD", maHD);
-            await up.ExecuteNonQueryAsync();
-
-            await _audit.LogAsync("NV", maNV, tenNV, "CANCEL_ADJUST_VAT", "HoaDon", maHD, null, new { lyDo }, ip);
-            return (true, $"Đã lập điều chỉnh / hủy hóa đơn VAT cho {maHD}.");
-        }
 
         public async Task<(bool Ok, string Message)> AirportCounterCheckInAsync(
             string maVe, int? maGheMoi, decimal hanhLyKg, decimal phiQuaCuoc, string maNV, string tenNV, string? ip)

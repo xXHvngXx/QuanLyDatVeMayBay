@@ -20,7 +20,7 @@
         denNgay = Model.Through.ToString("yyyy-MM-dd"),
         maHang = Model.Airline,
         maTuyen = Model.Route,
-        tai = "xlsx"
+        tai = "hoadon"
     }) ?? "/Admin/RevenueReport";
 
     ViewData["HeaderTitle"] = "Báo cáo doanh thu";
@@ -28,8 +28,8 @@
     ViewData["HeaderSubtitle"] = $"Kỳ báo cáo: {Model.From:dd/MM/yyyy} – {Model.Through:dd/MM/yyyy} • Đơn vị: VNĐ";
     ViewData["HeaderActions"] = new (string, string, string, string?)[]
     {
-        ("Tải PDF", pdfUrl, "btn-danger fw-semibold", "bi-file-earmark-pdf"),
-        ("Tải Excel", xlsxUrl, "btn-outline-success fw-semibold", "bi-file-earmark-excel")
+        ("Xuất báo cáo", pdfUrl, "btn-danger fw-semibold", "bi-file-earmark-pdf"),
+        ("Xuất hóa đơn", xlsxUrl, "btn-outline-success fw-semibold", "bi-file-earmark-excel")
     };
 
     var periodOpts = new (string Value, string Text, bool Selected)[]

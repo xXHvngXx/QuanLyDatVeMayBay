@@ -1,6 +1,8 @@
 @{
     ViewData["Title"] = "Xác thực Chứng từ Điện tử";
     bool found = ViewBag.Found == true;
+    bool isRevoked = ViewBag.IsRevoked == true;
+    string? revokedReason = ViewBag.RevokedReason as string;
     var doc = ViewBag.Doc as Dictionary<string, object?>;
 }
 <div class="container my-5">
@@ -17,11 +19,22 @@
                 }
                 else
                 {
-                    <div class="text-center border-bottom pb-3 mb-4">
-                        <i class="bi bi-patch-check-fill text-success display-4"></i>
-                        <h4 class="fw-bold text-success mt-2">CHỨNG TỪ ĐIỆN TỬ HỢP LỆ</h4>
-                        <div class="text-muted small">Được phát hành và ký số bởi hệ thống SkyVN Air</div>
-                    </div>
+                    @if (isRevoked)
+                    {
+                        <div class="text-center border-bottom pb-3 mb-4">
+                            <i class="bi bi-x-octagon-fill text-danger display-4"></i>
+                            <h4 class="fw-bold text-danger mt-2">VÉ / CHỨNG TỪ ĐÃ HỦY — KHÔNG CÒN HIỆU LỰC</h4>
+                            <div class="text-danger small fw-semibold">@(revokedReason ?? "Chứng từ này đã bị thu hồi / hủy trên hệ thống SkyVN Air.")</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-center border-bottom pb-3 mb-4">
+                            <i class="bi bi-patch-check-fill text-success display-4"></i>
+                            <h4 class="fw-bold text-success mt-2">CHỨNG TỪ ĐIỆN TỬ HỢP LỆ</h4>
+                            <div class="text-muted small">Được phát hành và ký số bởi hệ thống SkyVN Air</div>
+                        </div>
+                    }
                     <table class="table table-sm table-borderless">
                         <tr><th style="width:38%">Mã xác thực QR:</th><td><code class="fw-bold text-danger">@doc["MaXacThuc"]</code></td></tr>
                         <tr><th>Loại chứng từ:</th><td><span class="badge bg-dark">@doc["LoaiChungTu"]</span></td></tr>

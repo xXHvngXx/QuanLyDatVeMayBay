@@ -85,7 +85,18 @@
                 </div>
 
                 <div class="col-lg-6 text-lg-end">
-                    @if (departed)
+                    @if (trangThaiVe == "Đã hủy")
+                    {
+                        <div class="d-inline-flex flex-wrap gap-2 align-items-center justify-content-lg-end">
+                            <span class="badge bg-danger-subtle text-danger border border-danger px-3 py-2 rounded-pill">
+                                <i class="bi bi-x-octagon-fill me-1"></i>Vé đã hủy — Không còn hiệu lực
+                            </span>
+                            <a asp-controller="Document" asp-action="CancellationForm" asp-route-maVe="@maVe" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold">
+                                <i class="bi bi-file-earmark-x me-1"></i>Phiếu hủy / Hoàn tiền
+                            </a>
+                        </div>
+                    }
+                    else if (departed)
                     {
                         <span class="badge bg-secondary-subtle text-secondary-emphasis border px-3 py-2 rounded-pill">
                             <i class="bi bi-airplane-engines me-1"></i>Đã khởi hành
@@ -101,22 +112,6 @@
                         }
 
                         <div class="d-inline-flex flex-wrap gap-2 align-items-start justify-content-lg-end">
-                            @if (canCheckInWindow)
-                            {
-                                <a asp-controller="CheckIn" asp-action="Index" asp-route-maDatCho="@pnr" asp-route-tenHanhKhach="@v["TenHanhKhach"]" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
-                                    <i class="bi bi-qr-code me-1"></i>Làm thủ tục
-                                </a>
-                            }
-                            else
-                            {
-                                <span class="d-inline-flex flex-column align-items-lg-end">
-                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" disabled>
-                                        <i class="bi bi-qr-code me-1"></i>Làm thủ tục
-                                    </button>
-                                    <span class="sky-disabled-hint">@checkInReason</span>
-                                </span>
-                            }
-
                             @if (isKH || isNV)
                             {
                                 <div class="dropdown">
@@ -231,7 +226,7 @@
                                         <input type="hidden" name="maVe" value="@maVe" />
                                         <div class="fw-bold small text-danger mb-1"><i class="bi bi-x-circle-fill me-1"></i>Yêu cầu Hủy vé &amp; Hoàn tiền — @maVe</div>
                                         <div class="p-2 rounded-3 bg-danger-subtle small mb-2">
-                                            <strong>Quy trình:</strong> CSKH tiếp nhận trong <strong>2h</strong> → Thẩm định &amp; duyệt trong <strong>4h</strong> → Thu ngân chi hoàn trong <strong>24h</strong>.
+                                            <strong>Quy trình:</strong> CSKH phê duyệt hoặc từ chối. Nếu có khoản hoàn, Thu ngân xác nhận chi hoàn.
                                         </div>
                                         <div class="row g-2">
                                             <div class="col-md-5"><input type="text" name="lyDo" class="form-control form-control-sm" placeholder="Lý do hủy vé..." required /></div>
@@ -301,7 +296,7 @@
                     }
                     else if (trangThaiVe == "Đã Check-in")
                     {
-                        <a asp-controller="CheckIn" asp-action="BoardingPassPdf" asp-route-maVe="@maVe" class="btn btn-sm btn-success rounded-pill px-3 fw-bold" data-no-fade="1">
+                        <a asp-controller="Document" asp-action="BoardingPassPdf" asp-route-maVe="@maVe" class="btn btn-sm btn-success rounded-pill px-3 fw-bold" data-no-fade="1">
                             <i class="bi bi-qr-code-scan me-1"></i>Thẻ lên máy bay (PDF)
                         </a>
                     }

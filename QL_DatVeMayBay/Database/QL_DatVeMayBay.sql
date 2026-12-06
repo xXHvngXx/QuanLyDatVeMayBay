@@ -1,8 +1,8 @@
--- ====================================================================================================
+﻿-- ====================================================================================================
 -- HỆ THỐNG: QUẢN LÝ ĐẶT VÉ MÁY BAY SKYVN AIR — PHIÊN BẢN HỢP NHẤT V4_010 (FULL FRESH BUILD)
 -- SQL Server 2019/2022+ | ADO.NET Stored Procedures | Transactional Concurrency | Filtered Indexes
 -- Hợp nhất đầy đủ & đồng bộ toàn bộ cấu trúc từ nền gốc + Migrations V3_001 → V4_010:
---   46 Bảng | 2 Table Types | 6 Views | 5 Functions | 6 Triggers | 16 Stored Procedures | Dữ liệu mẫu V4
+--   45 Bảng | 2 Table Types | 6 Views | 5 Functions | 6 Triggers | 14 Stored Procedures | Dữ liệu mẫu V4
 -- ====================================================================================================
 SET NOCOUNT ON;
 SET ANSI_NULLS ON;
@@ -12,10 +12,14 @@ GO
 USE master;
 GO
 
-IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_admin')    DROP LOGIN airline_admin;
-IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_thungan')  DROP LOGIN airline_thungan;
-IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_banve')    DROP LOGIN airline_banve;
-IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_cskh')     DROP LOGIN airline_cskh;
+BEGIN TRY
+    IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_admin')    DROP LOGIN airline_admin;
+    IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_thungan')  DROP LOGIN airline_thungan;
+    IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_banve')    DROP LOGIN airline_banve;
+    IF EXISTS (SELECT name FROM sys.server_principals WHERE name = 'airline_cskh')     DROP LOGIN airline_cskh;
+END TRY
+BEGIN CATCH
+END CATCH
 GO
 
 USE msdb;
@@ -237,7 +241,7 @@ CREATE TABLE dbo.NhanVien
     SDT             varchar(15)   NULL,
     Email           varchar(100)  NULL,
     ChucVu          nvarchar(50)  NULL,
-    Luong           money         NOT NULL DEFAULT 0 CHECK (Luong >= 0),
+
     TaiKhoan        varchar(50)   NOT NULL UNIQUE,
     MatKhau         varchar(255)  NOT NULL,
     RoleID          int           NOT NULL DEFAULT 2,
@@ -401,6 +405,14 @@ CREATE TABLE dbo.PhieuDatCho
 GO
 
 -- 18. Lịch Sử Dùng Khuyến Mãi (Giữ chỗ voucher theo trạng thái thanh toán V4)
+CREATE TABLE dbo.VoucherDaLuu (
+    MaKH varchar(10) NOT NULL REFERENCES dbo.KhachHang(MaKH) ON DELETE CASCADE,
+    MaKM varchar(20) NOT NULL REFERENCES dbo.KhuyenMai(MaKM) ON DELETE CASCADE,
+    NgayLuu datetime2 NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_VoucherDaLuu PRIMARY KEY (MaKH, MaKM)
+);
+GO
+
 CREATE TABLE dbo.LichSuDungKhuyenMai
 (
     MaLichSu   int IDENTITY(1,1) NOT NULL,
@@ -719,30 +731,6 @@ CREATE NONCLUSTERED INDEX IX_YCSTT_Status ON dbo.YeuCauSuaThongTin (TrangThai, N
 GO
 
 -- 29. Kết Ca Thu Ngân (Mở ca / Kết ca / Đối soát)
-CREATE TABLE dbo.KetCaThuNgan
-(
-    MaKetCa            int IDENTITY(1,1) NOT NULL,
-    MaNV               varchar(10)       NOT NULL,
-    GioMoCa            datetime          NOT NULL DEFAULT GETDATE(),
-    GioDongCa          datetime          NULL,
-    TienMatDauCa       money             NOT NULL DEFAULT 0,
-    TienMatThuTrongCa  money             NOT NULL DEFAULT 0,
-    ChuyenKhoanTrongCa money             NOT NULL DEFAULT 0,
-    ViDienTuTrongCa    money             NOT NULL DEFAULT 0,
-    TienChiHoanTrongCa money             NOT NULL DEFAULT 0,
-    TienMatNopVe       money             NULL,
-    ChenhLech          money             NULL,
-    TrangThai          nvarchar(30)      NOT NULL DEFAULT N'Đang mở ca'
-                       CHECK (TrangThai IN (N'Đang mở ca', N'Chờ xác nhận', N'Đã xác nhận')),
-    GhiChu             nvarchar(400)     NULL,
-    NguoiXacNhan       varchar(10)       NULL,
-    NgayXacNhan        datetime          NULL,
-    CONSTRAINT PK_KetCaThuNgan PRIMARY KEY (MaKetCa),
-    CONSTRAINT FK_KetCa_NV      FOREIGN KEY (MaNV)         REFERENCES dbo.NhanVien(MaNV),
-    CONSTRAINT FK_KetCa_XacNhan FOREIGN KEY (NguoiXacNhan) REFERENCES dbo.NhanVien(MaNV)
-);
-GO
-
 -- 30. Lịch Sử Trạng Thái Chuyến Bay
 CREATE TABLE dbo.LichSuTrangThaiChuyenBay
 (
@@ -804,36 +792,25 @@ CREATE TABLE dbo.KhachBiAnhHuong
 CREATE NONCLUSTERED INDEX IX_KBAH_SuCo ON dbo.KhachBiAnhHuong (MaSuCo, TrangThai);
 GO
 
--- 33. Khiếu Nại Khách Hàng (V4_009 + PhanLoai/KetQua V4_010)
-CREATE TABLE dbo.KhieuNai
+-- 33. Phiên Mã QR Thanh Toán Di Động (Hỗ trợ quét QR từ điện thoại xác nhận realtime cho Đặt vé, Dịch vụ & Phí đổi vé)
+CREATE TABLE dbo.PaymentQrSession
 (
-    MaKhieuNai   int IDENTITY(1,1) NOT NULL,
-    MaKH         varchar(10)       NOT NULL,
-    MaDatCho     varchar(15)       NULL,
-    MaVe         varchar(25)       NULL,
-    ChuDe        nvarchar(100)     NOT NULL,
-    NoiDung      nvarchar(1500)    NOT NULL,
-    TrangThai    nvarchar(20)      NOT NULL DEFAULT N'Chờ tiếp nhận'
-                 CHECK (TrangThai IN (N'Chờ tiếp nhận', N'Đang xử lý', N'Đã phản hồi')),
-    MaNV         varchar(10)       NULL,
-    PhanHoi      nvarchar(1500)    NULL,
-    MaKM         varchar(20)       NULL,
-    NgayGui      datetime          NOT NULL DEFAULT GETDATE(),
-    NgayTiepNhan datetime          NULL,
-    NgayPhanHoi  datetime          NULL,
-    PhanLoai     nvarchar(30)      NOT NULL CONSTRAINT DF_KhieuNai_PhanLoai DEFAULT N'Khác'
-                 CONSTRAINT CK_KhieuNai_PhanLoai CHECK (PhanLoai IN (N'Chuyến bay', N'Thanh toán', N'Hành lý', N'Chất lượng dịch vụ', N'Khác')),
-    KetQua       nvarchar(30)      NULL
-                 CONSTRAINT CK_KhieuNai_KetQua CHECK (KetQua IN (N'Đã giải đáp', N'Cấp voucher', N'Từ chối bồi hoàn')),
-    CONSTRAINT PK_KhieuNai PRIMARY KEY (MaKhieuNai),
-    CONSTRAINT FK_KhieuNai_KH  FOREIGN KEY (MaKH)     REFERENCES dbo.KhachHang(MaKH),
-    CONSTRAINT FK_KhieuNai_PDC FOREIGN KEY (MaDatCho) REFERENCES dbo.PhieuDatCho(MaDatCho),
-    CONSTRAINT FK_KhieuNai_Ve  FOREIGN KEY (MaVe)     REFERENCES dbo.VeMayBay(MaVe),
-    CONSTRAINT FK_KhieuNai_NV  FOREIGN KEY (MaNV)     REFERENCES dbo.NhanVien(MaNV),
-    CONSTRAINT FK_KhieuNai_KM  FOREIGN KEY (MaKM)     REFERENCES dbo.KhuyenMai(MaKM)
+    SessionId            uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    MaGiaoDich           varchar(100)     NOT NULL REFERENCES dbo.GiaoDichThanhToan(MaGiaoDich) ON DELETE CASCADE,
+    MaDatCho             varchar(15)      NOT NULL,
+    TokenHash            varchar(128)     NOT NULL,
+    ExpiresAtUtc         datetime2        NOT NULL,
+    ConsumedAtUtc        datetime2        NULL,
+    MobileConfirmedAtUtc datetime2        NULL,
+    MobileIp             varchar(64)      NULL,
+    Status               nvarchar(40)     NOT NULL DEFAULT N'Đang chờ quét'
+                         CHECK (Status IN (N'Đang chờ quét', N'Đã xác nhận trên điện thoại', N'Hết hạn')),
+    CreatedAtUtc         datetime2        NOT NULL DEFAULT SYSUTCDATETIME()
 );
-CREATE INDEX IX_KhieuNai_TrangThai ON dbo.KhieuNai(TrangThai, NgayGui DESC);
-CREATE INDEX IX_KhieuNai_Khach     ON dbo.KhieuNai(MaKH, NgayGui DESC);
+CREATE UNIQUE INDEX UX_PaymentQrSession_TokenHash ON dbo.PaymentQrSession(TokenHash);
+CREATE INDEX IX_PaymentQrSession_GD ON dbo.PaymentQrSession(MaGiaoDich, ExpiresAtUtc DESC);
+CREATE NONCLUSTERED INDEX IX_ChuyenBay_Calendar ON dbo.ChuyenBay(MaTuyenBay, TrangThai, NgayGioBay)
+    INCLUDE (MaMayBay, GiaVeCoBan, SoGheTrong, DongBanTruocPhut);
 GO
 
 -- 34. Đánh Giá Chuyến Bay (Hỗ trợ chống trùng theo vé & phản hồi từ Admin)
@@ -988,23 +965,6 @@ ON dbo.ThongBao (LoaiNguoiNhan, MaNguoiNhan, DaDoc, NgayTao DESC);
 GO
 
 -- 42. Hàng Đợi Email (SMTP hoặc Mô phỏng Demo)
-CREATE TABLE dbo.HangDoiEmail
-(
-    MaEmail     bigint IDENTITY(1,1) NOT NULL,
-    DenEmail    varchar(150)         NOT NULL,
-    TieuDe      nvarchar(250)        NOT NULL,
-    NoiDungHtml nvarchar(MAX)        NOT NULL,
-    TrangThai   nvarchar(30)         NOT NULL DEFAULT N'Chờ gửi'
-                CHECK (TrangThai IN (N'Chờ gửi', N'Đã gửi', N'Đã mô phỏng gửi', N'Lỗi')),
-    SoLanThu    int                  NOT NULL DEFAULT 0,
-    NgayTao     datetime             NOT NULL DEFAULT GETDATE(),
-    NgayGui     datetime             NULL,
-    LoiGanNhat  nvarchar(500)        NULL,
-    CONSTRAINT PK_HangDoiEmail PRIMARY KEY (MaEmail)
-);
-CREATE NONCLUSTERED INDEX IX_HangDoiEmail_Status ON dbo.HangDoiEmail (TrangThai, NgayTao ASC);
-GO
-
 -- 43. Nhật Ký Hệ Thống (Audit Log toàn hệ thống)
 CREATE TABLE dbo.NhatKyHeThong
 (
@@ -1025,7 +985,7 @@ CREATE NONCLUSTERED INDEX IX_NhatKy_NgayTao ON dbo.NhatKyHeThong (NgayTao DESC);
 CREATE NONCLUSTERED INDEX IX_NhatKy_Target  ON dbo.NhatKyHeThong (BangTacDong, KhoaBanGhi);
 GO
 
--- 44. Phân Công Xử Lý (Phân công công việc + SLA dùng chung, hỗ trợ cả KHIEU_NAI V4)
+-- 44. Phân Công Xử Lý (Phân công công việc + SLA dùng chung)
 CREATE TABLE dbo.PhanCongXuLy
 (
     MaPhanCong      int IDENTITY(1,1) NOT NULL,
@@ -1044,7 +1004,7 @@ CREATE TABLE dbo.PhanCongXuLy
     CONSTRAINT PK_PhanCongXuLy PRIMARY KEY (MaPhanCong),
     CONSTRAINT CK_PhanCongXuLy_Loai_V4 CHECK (LoaiDoiTuong IN (
         'HUY_DOI_VE', 'HOAN_TIEN', 'DUYET_CHUYEN_KHOAN', 'SUA_THONG_TIN',
-        'CHAT_HO_TRO', 'SU_CO_CHUYEN_BAY', 'XUAT_VAT', 'KHIEU_NAI'
+        'CHAT_HO_TRO', 'SU_CO_CHUYEN_BAY', 'XUAT_VAT'
     )),
     CONSTRAINT FK_PCXL_NVGiao FOREIGN KEY (MaNVPhanCong) REFERENCES dbo.NhanVien(MaNV),
     CONSTRAINT FK_PCXL_NVNhan FOREIGN KEY (MaNVDuocGiao) REFERENCES dbo.NhanVien(MaNV)
@@ -1532,6 +1492,15 @@ BEGIN
         END
     FROM PhieuDatCho p
     JOIN @BangMaDatCho b ON p.MaDatCho = b.MaDatCho;
+
+    -- Khi toàn bộ vé trong PNR đã bị hủy -> tự động đồng bộ PhieuDatCho.TrangThai = N'Đã hủy'
+    UPDATE p
+    SET p.TrangThai = N'Đã hủy'
+    FROM PhieuDatCho p
+    JOIN @BangMaDatCho b ON p.MaDatCho = b.MaDatCho
+    WHERE p.TrangThai IN (N'Đã thanh toán', N'Chờ thanh toán', N'Chờ duyệt thanh toán')
+      AND EXISTS (SELECT 1 FROM VeMayBay v WHERE v.MaDatCho = p.MaDatCho)
+      AND NOT EXISTS (SELECT 1 FROM VeMayBay v WHERE v.MaDatCho = p.MaDatCho AND v.TrangThai <> N'Đã hủy');
 END;
 GO
 
@@ -2174,7 +2143,11 @@ GO
 CREATE PROCEDURE dbo.sp_XacNhanThanhToanGiaoDich
     @MaGiaoDich varchar(100),
     @KetQua     varchar(20), -- SUCCESS | FAILED | CANCELLED
-    @MaHDMoi    varchar(15)
+    @MaHDMoi    varchar(15),
+    @ExpectedPNR varchar(15) = NULL,
+    @ExpectedType varchar(20) = NULL,
+    @ExpectedAmount money = NULL,
+    @Method nvarchar(50) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -2189,6 +2162,11 @@ BEGIN
         IF @MaDatCho IS NULL
             RAISERROR(N'Không tìm thấy mã giao dịch thanh toán!', 16, 1);
 
+        IF (@ExpectedPNR IS NOT NULL AND @ExpectedPNR <> @MaDatCho)
+            OR (@ExpectedType IS NOT NULL AND @ExpectedType <> @LoaiGD)
+            OR (@ExpectedAmount IS NOT NULL AND @ExpectedAmount <> @SoTien)
+            THROW 51006, N'Thông tin hoặc số tiền giao dịch không khớp.', 1;
+
         -- Idempotent: Nếu đã xử lý rồi thì trả về thành công không tạo trùng hóa đơn
         IF @TrangThaiHienTai IN (N'Thành công', N'Đã hủy', N'Thất bại', N'Hết hạn')
         BEGIN
@@ -2196,6 +2174,12 @@ BEGIN
             SELECT @MaDatCho AS MaDatCho, @LoaiGD AS LoaiGiaoDich, @TrangThaiHienTai AS TrangThai, 1 AS IdempotentReplay;
             RETURN;
         END
+
+        IF @Method IS NOT NULL AND @TrangThaiHienTai = N'Chờ thanh toán'
+        BEGIN
+            SET @PhuongThuc = @Method;
+            UPDATE dbo.GiaoDichThanhToan SET PhuongThuc=@Method WHERE MaGiaoDich=@MaGiaoDich;
+        END;
 
         IF @KetQua NOT IN ('SUCCESS', 'FAILED', 'CANCELLED')
             THROW 51005, N'Kết quả thanh toán không hợp lệ.', 1;
@@ -2264,137 +2248,6 @@ BEGIN
         DECLARE @ErrMsg nvarchar(4000) = ERROR_MESSAGE();
         RAISERROR(@ErrMsg, 16, 1);
     END CATCH
-END;
-GO
-
-CREATE PROCEDURE sp_GuiMinhChungChuyenKhoan
-    @MaGiaoDich varchar(100),
-    @AnhUrl     nvarchar(300),
-    @GhiChu     nvarchar(255) = NULL,
-    @PNR varchar(15) = NULL, @BaoGia varchar(256) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    BEGIN TRANSACTION;
-    BEGIN TRY
-        DECLARE @MaDatCho varchar(15), @LoaiGD varchar(20), @TrangThai nvarchar(30), @HanTT datetime;
-        SELECT @MaDatCho = MaDatCho, @LoaiGD = LoaiGiaoDich, @TrangThai = TrangThai, @HanTT = HanThanhToan
-        FROM GiaoDichThanhToan WITH (UPDLOCK, HOLDLOCK)
-        WHERE MaGiaoDich = @MaGiaoDich;
-
-        IF @PNR IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.GiaoDichThanhToan
-            WHERE MaGiaoDich=@MaGiaoDich AND MaDatCho=@PNR AND Signature=@BaoGia)
-            THROW 51103,N'Báo giá đã thay đổi. Vui lòng kiểm tra lại thông tin chuyển khoản.',1;
-
-        IF @MaDatCho IS NULL
-            RAISERROR(N'Không tìm thấy giao dịch thanh toán!', 16, 1);
-
-        IF @TrangThai <> N'Chờ thanh toán'
-            RAISERROR(N'Giao dịch hiện không nhận minh chứng chuyển khoản.', 16, 1);
-
-        IF @TrangThai = N'Chờ thanh toán' AND @HanTT < GETDATE()
-            RAISERROR(N'Đơn giữ chỗ đã quá hạn 15 phút. Vui lòng đặt lại chuyến mới.', 16, 1);
-
-        IF @LoaiGD = 'VE_MAY_BAY' AND NOT EXISTS (
-            SELECT 1 FROM dbo.PhieuDatCho WITH (UPDLOCK, HOLDLOCK)
-            WHERE MaDatCho = @MaDatCho AND TrangThai = N'Chờ thanh toán' AND HanThanhToan >= GETDATE())
-            RAISERROR(N'Đơn giữ chỗ không còn hiệu lực.', 16, 1);
-
-        UPDATE GiaoDichThanhToan
-        SET PhuongThuc = N'Chuyển khoản ngân hàng (VietQR)',
-            TrangThai = N'Chờ duyệt',
-            AnhChuyenKhoanUrl = @AnhUrl,
-            NgayGuiMinhChung = GETDATE(),
-            LyDoTuChoi = NULL,
-            GhiChu = ISNULL(@GhiChu, GhiChu),
-            NgayCapNhat = GETDATE()
-        WHERE MaGiaoDich = @MaGiaoDich;
-
-        IF @LoaiGD = 'VE_MAY_BAY'
-        BEGIN
-            UPDATE PhieuDatCho
-            SET TrangThai = N'Chờ duyệt thanh toán'
-            WHERE MaDatCho = @MaDatCho AND TrangThai = N'Chờ thanh toán';
-        END
-
-        COMMIT TRANSACTION;
-        SELECT @MaDatCho AS MaDatCho, @LoaiGD AS LoaiGiaoDich, N'Chờ duyệt' AS TrangThai;
-    END TRY
-    BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        DECLARE @ErrMsg nvarchar(4000) = ERROR_MESSAGE();
-        RAISERROR(@ErrMsg, 16, 1);
-    END CATCH
-END;
-GO
-
-CREATE PROCEDURE dbo.sp_DuyetThanhToanChuyenKhoan
-    @MaGiaoDich varchar(100),
-    @MaNV varchar(10),
-    @ChapNhan bit,
-    @LyDoTuChoi nvarchar(255) = NULL,
-    @MaHDMoi varchar(15)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    BEGIN TRY
-        BEGIN TRANSACTION;
-        DECLARE @MaDatCho varchar(15), @LoaiGD varchar(20), @TrangThai nvarchar(30),
-                @LockedBy varchar(10), @LockedAt datetime, @Now datetime = GETDATE();
-        SELECT @MaDatCho = MaDatCho, @LoaiGD = LoaiGiaoDich, @TrangThai = TrangThai,
-               @LockedBy = MaNV_DangXuLy, @LockedAt = KhoaXuLyLuc
-        FROM dbo.GiaoDichThanhToan WITH (UPDLOCK, HOLDLOCK)
-        WHERE MaGiaoDich = @MaGiaoDich;
-
-        IF @MaDatCho IS NULL
-            THROW 51008, N'Không tìm thấy giao dịch chuyển khoản.', 1;
-        IF @TrangThai = N'Thành công' AND @ChapNhan = 1
-        BEGIN
-            COMMIT;
-            SELECT @MaDatCho AS MaDatCho, @LoaiGD AS LoaiGiaoDich, @TrangThai AS TrangThai, 1 AS IdempotentReplay;
-            RETURN;
-        END;
-        IF @TrangThai <> N'Chờ duyệt'
-            THROW 51009, N'Giao dịch chưa gửi minh chứng hoặc đã được xử lý.', 1;
-        IF @LockedBy <> @MaNV AND @LockedAt > DATEADD(MINUTE, -10, @Now)
-            THROW 51010, N'Giao dịch đang được nhân viên khác đối soát.', 1;
-
-        IF @ChapNhan = 1
-        BEGIN
-            EXEC dbo.sp_XacNhanThanhToanGiaoDich @MaGiaoDich = @MaGiaoDich, @KetQua = 'SUCCESS', @MaHDMoi = @MaHDMoi;
-            UPDATE dbo.GiaoDichThanhToan SET MaNV_Duyet = @MaNV, NgayDuyet = @Now, LyDoTuChoi = NULL,
-                NgayCapNhat = @Now, MaNV_DangXuLy = NULL, KhoaXuLyLuc = NULL
-            WHERE MaGiaoDich = @MaGiaoDich AND TrangThai = N'Thành công';
-            IF @@ROWCOUNT <> 1
-                THROW 51011, N'Giao dịch chưa ghi nhận thành công.', 1;
-        END
-        ELSE
-        BEGIN
-            IF NULLIF(LTRIM(RTRIM(@LyDoTuChoi)), N'') IS NULL
-                THROW 51012, N'Vui lòng ghi lý do từ chối minh chứng.', 1;
-            DECLARE @Han datetime = DATEADD(MINUTE, 15, @Now);
-            DECLARE @ChuyenSomNhat datetime;
-            SELECT @ChuyenSomNhat = MIN(cb.NgayGioBay) FROM dbo.VeMayBay v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
-            WHERE v.MaDatCho = @MaDatCho AND v.TrangThai IN (N'Đã đặt chỗ', N'Đã xuất vé', N'Đã Check-in') AND cb.NgayGioBay > @Now;
-            IF @ChuyenSomNhat IS NOT NULL AND @Han > DATEADD(MINUTE, -60, @ChuyenSomNhat)
-                SET @Han = DATEADD(MINUTE, -60, @ChuyenSomNhat);
-
-            UPDATE dbo.GiaoDichThanhToan
-            SET TrangThai = N'Chờ thanh toán', MaNV_Duyet = @MaNV, NgayDuyet = @Now,
-                LyDoTuChoi = @LyDoTuChoi, HanThanhToan = @Han, NgayCapNhat = @Now,
-                MaNV_DangXuLy = NULL, KhoaXuLyLuc = NULL
-            WHERE MaGiaoDich = @MaGiaoDich;
-            IF @LoaiGD = 'VE_MAY_BAY'
-                UPDATE dbo.PhieuDatCho SET TrangThai = N'Chờ thanh toán', HanThanhToan = @Han
-                WHERE MaDatCho = @MaDatCho AND TrangThai = N'Chờ duyệt thanh toán';
-            SELECT @MaDatCho AS MaDatCho, @LoaiGD AS LoaiGiaoDich, N'Chờ thanh toán' AS TrangThai, 0 AS IdempotentReplay;
-        END;
-        COMMIT;
-    END TRY
-    BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK;
-        THROW;
-    END CATCH;
 END;
 GO
 
@@ -2970,21 +2823,21 @@ INSERT INTO dbo.VaiTro (RoleID, TenRole, MoTa) VALUES
 
 DECLARE @SeedPwd varchar(255) = 'PBKDF2$100000$U2t5Vk5BaXJTZWVkU2FsdA==$BjWNFuGa3Nz4jy9WtKiIWKuIp8nqlHvOCWe4VVo9TqY=';
 
-INSERT INTO dbo.NhanVien (MaNV, TenNV, SDT, Email, ChucVu, Luong, TaiKhoan, MatKhau, RoleID, LaTruongNhom, CaLamViec, TrangThai) VALUES
-('NV001', N'Nguyễn Văn Quản Trị', '0901000001', 'admin@airline.vn',     N'Trưởng phòng CNTT',         25000000, 'admin',     @SeedPwd, 1, 1, N'Ca hành chính', 1),
-('NV002', N'Lê Thị Thu Ngân',     '0901000002', 'thungan@airline.vn',   N'Kế toán trưởng',            18000000, 'thungan',   @SeedPwd, 2, 1, N'Ca sáng',       1),
-('NV003', N'Trần Văn Bán Vé',     '0901000003', 'banve@airline.vn',     N'Tổ trưởng bán vé',          14000000, 'banve',     @SeedPwd, 3, 1, N'Ca sáng',       1),
-('NV004', N'Phạm Thị CSKH',       '0901000004', 'cskh@airline.vn',      N'Chuyên viên CSKH',          12000000, 'cskh',      @SeedPwd, 4, 1, N'Ca sáng',       1),
-('NV005', N'Hoàng Đức Minh',      '0901000005', 'minh.hd@airline.vn',   N'Nhân viên bán vé',          10000000, 'banve02',   @SeedPwd, 3, 0, N'Ca chiều',      1),
-('NV006', N'Đỗ Mai Phương',       '0901000006', 'phuong.dm@airline.vn', N'Nhân viên thu ngân',        11000000, 'thungan02', @SeedPwd, 2, 0, N'Ca chiều',      1),
-('NV007', N'Vũ Quốc Tuấn',        '0901000007', 'tuan.vq@airline.vn',   N'Nhân viên CSKH',            10500000, 'cskh02',    @SeedPwd, 4, 0, N'Ca chiều',      1),
-('NV008', N'Bùi Thanh Trúc',      '0901000008', 'truc.bt@airline.vn',   N'Nhân viên bán vé',          10000000, 'banve03',   @SeedPwd, 3, 0, N'Ca chiều',      1),
-('NV009', N'Đinh Hữu Tài',        '0901000009', 'tai.dh@airline.vn',    N'Quản trị CSDL',             22000000, 'dba',       @SeedPwd, 1, 0, N'Ca hành chính', 1),
-('NV010', N'Ngô Bảo Châu',        '0901000010', 'chau.nb@airline.vn',   N'Nhân viên CSKH',            10500000, 'cskh03',    @SeedPwd, 4, 0, N'Ca chiều',      1),
-('NV011', N'Nguyễn Hữu Vận Hành', '0901000011', 'vanhanh@airline.vn',   N'Trưởng phòng Điều hành Bay',21000000, 'vanhanh',   @SeedPwd, 5, 1, N'Ca hành chính', 1),
-('NV012', N'Trần Quốc Điều Độ',   '0901000012', 'vanhanh02@airline.vn', N'Chuyên viên Điều hành Bay', 17000000, 'vanhanh02', @SeedPwd, 5, 0, N'Ca chiều',      1),
-('NV013', N'Lê Thị Sân Bay',      '0901000013', 'sanbay@airline.vn',    N'Trưởng ca Thủ tục Sân bay', 14500000, 'sanbay',    @SeedPwd, 6, 1, N'Ca sáng',       1),
-('NV014', N'Phạm Minh Cổng Bay',  '0901000014', 'sanbay02@airline.vn',  N'Nhân viên Thủ tục Sân bay', 11500000, 'sanbay02',  @SeedPwd, 6, 0, N'Ca chiều',      1);
+INSERT INTO dbo.NhanVien (MaNV, TenNV, SDT, Email, ChucVu, TaiKhoan, MatKhau, RoleID, LaTruongNhom, CaLamViec, TrangThai) VALUES
+('NV001', N'Nguyễn Văn Quản Trị', '0901000001', 'admin@airline.vn',     N'Trưởng phòng CNTT', 'admin',     @SeedPwd, 1, 1, N'Ca hành chính', 1),
+('NV002', N'Lê Thị Thu Ngân',     '0901000002', 'thungan@airline.vn',   N'Kế toán trưởng', 'thungan',   @SeedPwd, 2, 1, N'Ca sáng',       1),
+('NV003', N'Trần Văn Bán Vé',     '0901000003', 'banve@airline.vn',     N'Tổ trưởng bán vé', 'banve',     @SeedPwd, 3, 1, N'Ca sáng',       1),
+('NV004', N'Phạm Thị CSKH',       '0901000004', 'cskh@airline.vn',      N'Chuyên viên CSKH', 'cskh',      @SeedPwd, 4, 1, N'Ca sáng',       1),
+('NV005', N'Hoàng Đức Minh',      '0901000005', 'minh.hd@airline.vn',   N'Nhân viên bán vé', 'banve02',   @SeedPwd, 3, 0, N'Ca chiều',      1),
+('NV006', N'Đỗ Mai Phương',       '0901000006', 'phuong.dm@airline.vn', N'Nhân viên thu ngân', 'thungan02', @SeedPwd, 2, 0, N'Ca chiều',      1),
+('NV007', N'Vũ Quốc Tuấn',        '0901000007', 'tuan.vq@airline.vn',   N'Nhân viên CSKH', 'cskh02',    @SeedPwd, 4, 0, N'Ca chiều',      1),
+('NV008', N'Bùi Thanh Trúc',      '0901000008', 'truc.bt@airline.vn',   N'Nhân viên bán vé', 'banve03',   @SeedPwd, 3, 0, N'Ca chiều',      1),
+('NV009', N'Đinh Hữu Tài',        '0901000009', 'tai.dh@airline.vn',    N'Quản trị CSDL', 'dba',       @SeedPwd, 1, 0, N'Ca hành chính', 1),
+('NV010', N'Ngô Bảo Châu',        '0901000010', 'chau.nb@airline.vn',   N'Nhân viên CSKH', 'cskh03',    @SeedPwd, 4, 0, N'Ca chiều',      1),
+('NV011', N'Nguyễn Hữu Vận Hành', '0901000011', 'vanhanh@airline.vn',   N'Trưởng phòng Điều hành Bay', 'vanhanh',   @SeedPwd, 5, 1, N'Ca hành chính', 1),
+('NV012', N'Trần Quốc Điều Độ',   '0901000012', 'vanhanh02@airline.vn', N'Chuyên viên Điều hành Bay', 'vanhanh02', @SeedPwd, 5, 0, N'Ca chiều',      1),
+('NV013', N'Lê Thị Sân Bay',      '0901000013', 'sanbay@airline.vn',    N'Trưởng ca Thủ tục Sân bay', 'sanbay',    @SeedPwd, 6, 1, N'Ca sáng',       1),
+('NV014', N'Phạm Minh Cổng Bay',  '0901000014', 'sanbay02@airline.vn',  N'Nhân viên Thủ tục Sân bay', 'sanbay02',  @SeedPwd, 6, 0, N'Ca chiều',      1);
 
 -- 9. Khách hàng (55 hồ sơ: Việt Nam, Quốc tế có Hộ chiếu, Doanh nghiệp & đủ hạng thành viên SkyMiles)
 INSERT INTO dbo.KhachHang (MaKH, TenKH, GioiTinh, NgaySinh, SDT, Email, MatKhau, DiaChi, LoaiKhachHang, CCCD, HoChieu, HanHoChieu, QuocTich, CoQuanCongTac, SoTK_DoanhNghiep, HangThanhVien, TongDiem, TrangThaiKhoa) VALUES
@@ -3402,44 +3255,48 @@ END
 GO
 
 -- ====================================================================================================
--- PHẦN 8: RBAC SQL LOGINS & USERS (BẢO MẬT MỨC CSDL)
+-- PHẦN 8: RBAC SQL LOGINS & USERS (BẢO MẬT MỨC CSDL - BỌC TRY/CATCH ĐỂ CHẠY AN TOÀN TRÊN MỌI MÁY/LOCALDB)
 -- ====================================================================================================
-IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_admin')   CREATE LOGIN airline_admin   WITH PASSWORD='AdminPassword@2026', CHECK_POLICY=OFF;
-IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_thungan') CREATE LOGIN airline_thungan WITH PASSWORD='ThuNganPass@2026',  CHECK_POLICY=OFF;
-IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_banve')   CREATE LOGIN airline_banve   WITH PASSWORD='BanVePass@2026',    CHECK_POLICY=OFF;
-IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_cskh')    CREATE LOGIN airline_cskh    WITH PASSWORD='CSKHPass@2026',     CHECK_POLICY=OFF;
-GO
+BEGIN TRY
+    IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_admin')   CREATE LOGIN airline_admin   WITH PASSWORD='AdminPassword@2026', CHECK_POLICY=OFF;
+    IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_thungan') CREATE LOGIN airline_thungan WITH PASSWORD='ThuNganPass@2026',  CHECK_POLICY=OFF;
+    IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_banve')   CREATE LOGIN airline_banve   WITH PASSWORD='BanVePass@2026',    CHECK_POLICY=OFF;
+    IF NOT EXISTS(SELECT name FROM sys.server_principals WHERE name='airline_cskh')    CREATE LOGIN airline_cskh    WITH PASSWORD='CSKHPass@2026',     CHECK_POLICY=OFF;
 
-CREATE USER airline_admin   FOR LOGIN airline_admin;
-CREATE USER airline_thungan FOR LOGIN airline_thungan;
-CREATE USER airline_banve   FOR LOGIN airline_banve;
-CREATE USER airline_cskh    FOR LOGIN airline_cskh;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='airline_admin')   CREATE USER airline_admin   FOR LOGIN airline_admin;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='airline_thungan') CREATE USER airline_thungan FOR LOGIN airline_thungan;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='airline_banve')   CREATE USER airline_banve   FOR LOGIN airline_banve;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='airline_cskh')    CREATE USER airline_cskh    FOR LOGIN airline_cskh;
 
-CREATE ROLE db_admin_role;
-CREATE ROLE db_thungan_role;
-CREATE ROLE db_banve_role;
-CREATE ROLE db_cskh_role;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='db_admin_role')   CREATE ROLE db_admin_role;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='db_thungan_role') CREATE ROLE db_thungan_role;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='db_banve_role')   CREATE ROLE db_banve_role;
+    IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name='db_cskh_role')    CREATE ROLE db_cskh_role;
 
-GRANT CONTROL ON DATABASE::QL_DatVeMayBay TO db_admin_role;
-GRANT SELECT, INSERT, UPDATE ON HoaDon TO db_thungan_role;
-GRANT SELECT, UPDATE ON PhieuDatCho TO db_thungan_role;
-GRANT SELECT ON VeMayBay TO db_thungan_role;
-GRANT EXECUTE ON sp_ThanhToanDonVe TO db_thungan_role;
-GRANT EXECUTE ON sp_XuatHoaDonTrong72Gio TO db_thungan_role;
-GRANT SELECT ON ChuyenBay TO db_banve_role;
-GRANT SELECT ON GheNgoi TO db_banve_role;
-GRANT SELECT, INSERT, UPDATE ON PhieuDatCho TO db_banve_role;
-GRANT SELECT, INSERT, UPDATE ON VeMayBay TO db_banve_role;
-GRANT EXECUTE ON sp_TimChuyenQuaCanh TO db_banve_role;
-GRANT EXECUTE ON sp_DatVeMayBay_Batch TO db_banve_role;
-GRANT SELECT ON KhachHang TO db_cskh_role;
-GRANT SELECT, UPDATE ON VeMayBay TO db_cskh_role;
-GRANT SELECT, INSERT, UPDATE ON YeuCauHuyDoiVe TO db_cskh_role;
+    GRANT CONTROL ON DATABASE::QL_DatVeMayBay TO db_admin_role;
+    GRANT SELECT, INSERT, UPDATE ON HoaDon TO db_thungan_role;
+    GRANT SELECT, UPDATE ON PhieuDatCho TO db_thungan_role;
+    GRANT SELECT ON VeMayBay TO db_thungan_role;
+    GRANT EXECUTE ON sp_ThanhToanDonVe TO db_thungan_role;
+    GRANT EXECUTE ON sp_XuatHoaDonTrong72Gio TO db_thungan_role;
+    GRANT SELECT ON ChuyenBay TO db_banve_role;
+    GRANT SELECT ON GheNgoi TO db_banve_role;
+    GRANT SELECT, INSERT, UPDATE ON PhieuDatCho TO db_banve_role;
+    GRANT SELECT, INSERT, UPDATE ON VeMayBay TO db_banve_role;
+    GRANT EXECUTE ON sp_TimChuyenQuaCanh TO db_banve_role;
+    GRANT EXECUTE ON sp_DatVeMayBay_Batch TO db_banve_role;
+    GRANT SELECT ON KhachHang TO db_cskh_role;
+    GRANT SELECT, UPDATE ON VeMayBay TO db_cskh_role;
+    GRANT SELECT, INSERT, UPDATE ON YeuCauHuyDoiVe TO db_cskh_role;
 
-ALTER ROLE db_admin_role   ADD MEMBER airline_admin;
-ALTER ROLE db_thungan_role ADD MEMBER airline_thungan;
-ALTER ROLE db_banve_role   ADD MEMBER airline_banve;
-ALTER ROLE db_cskh_role    ADD MEMBER airline_cskh;
+    ALTER ROLE db_admin_role   ADD MEMBER airline_admin;
+    ALTER ROLE db_thungan_role ADD MEMBER airline_thungan;
+    ALTER ROLE db_banve_role   ADD MEMBER airline_banve;
+    ALTER ROLE db_cskh_role    ADD MEMBER airline_cskh;
+END TRY
+BEGIN CATCH
+    PRINT N'Bỏ qua bước tạo SQL Login/User (môi trường LocalDB hoặc không đủ quyền sysadmin).';
+END CATCH
 GO
 
 -- ====================================================================================================

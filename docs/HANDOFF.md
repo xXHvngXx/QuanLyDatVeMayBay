@@ -57,9 +57,9 @@ Các route công khai /Account/Register, ForgotPassword, ResetPassword, ChangePa
 - Chỉ hiện nút điền tài khoản demo ở Development. Thiết kế lại menu theo vai trò và bố cục tab Thu ngân.
 - Làm đẹp _Pager, tách partial/CSS/JS cho Lookup và Home, kiểm tra responsive.
 
-## Cần người dùng quyết định
+## Quyết định sau bàn giao
 
-- Giữ MauTraLoiNhanh, HanhKhachLuuSan và TheoDoiGia vì lần lượt được dùng trong Hỗ trợ, Tài khoản và tác vụ theo dõi giá. Việc ngừng sử dụng các bảng này cần quyết định về nghiệp vụ liên quan.
+Xem mục [Quyết định hợp nhất Codex và Gemini](#quyết-định-hợp-nhất-codex-và-gemini) ở cuối tài liệu.
 
 ## Kiểm chứng
 
@@ -114,9 +114,9 @@ Các route công khai /Account/Register, ForgotPassword, ResetPassword, ChangePa
 - **Chưa chạy lại toàn bộ kịch bản UAT động trên SQL Server** sau các sửa giao diện (đặc biệt: dropdown thao tác trên `Lookup`, ước tính phí đổi chuyến live với nhiều loại hành khách, modal mua dịch vụ trên `MyBookings` sau khi thêm `@Html.AntiForgeryToken()`, và đăng nhập từng role điều hướng đúng trang đích).
 - **Thư mục `wwwroot/lib/`** (jQuery, Bootstrap local mặc định của template MVC) hiện không còn được tham chiếu bởi layout nào (ứng dụng dùng Bootstrap 5.3.3 CDN); tạm giữ nguyên để tránh làm phình lịch sử Git và phòng trường hợp chạy demo không có Internet.
 
-### Cần người dùng quyết định (Gộp từ Codex + Gemini)
+### Quyết định hợp nhất Codex và Gemini
 
-1. *(Từ Codex)* **Giữ hay bỏ 3 bảng phụ trợ (`MauTraLoiNhanh`, `HanhKhachLuuSan`, `TheoDoiGia`):** Hiện đang được dùng lần lượt trong Hỗ trợ CSKH, Hồ sơ khách hàng và tác vụ nền theo dõi giá. Nếu muốn thu gọn ERD cho sát 23 lớp phân tích, cần quyết định có bỏ các tính năng này hay cập nhật thêm vào báo cáo Word.
-2. **Xử lý 3 sân bay quốc tế trong CSDL (`BKK`, `SIN`, `ICN` + 6 tuyến quốc tế):** Giao diện tìm kiếm `/` đã khóa chỉ hiển thị 20 sân bay nội địa, nhưng seed SQL và `CauHinhThuePhi` vẫn giữ dữ liệu quốc tế. Nhóm cần quyết định: (a) giữ nguyên và giải thích trong báo cáo Word là dữ liệu chuẩn bị cho giai đoạn mở rộng quốc tế, hoặc (b) xóa khỏi script SQL nếu muốn CSDL 100% thuần nội địa.
-3. **Cập nhật tệp báo cáo Word (`Nhom10_QLDatVeMayBay.docx`):** Dựa trên `docs/WORD_CODE_DELTA.md`, nhóm cần tự cập nhật lại bản Word (sửa ghi chú sai ở UC18 về mốc hoàn 80/50/0, đồng bộ số lượng **46 bảng**, bổ sung 2 vai trò Vận hành/Sân bay, hạng `FIR`, phạm vi thanh toán VietQR + VNPay/MoMo sandbox, và cập nhật Mục lục bằng `Ctrl+A` → `F9`).
-4. **Chạy trình diễn không cần Internet (nếu phòng bảo vệ mạng yếu):** Layout đang tải Bootstrap 5.3.3, Bootstrap Icons, Chart.js và SignalR từ CDN; nếu cần chạy offline hoàn toàn, cần chuyển tham chiếu sang thư mục `wwwroot/lib/` cục bộ.
+1. **Giữ ba bảng hỗ trợ.** MauTraLoiNhanh phục vụ CSKH, HanhKhachLuuSan lưu hành khách dùng lại khi đặt vé và TheoDoiGia hỗ trợ thông báo giá. Báo cáo ghi các bảng này ở thiết kế triển khai bên cạnh mô hình 23 lớp phân tích.
+2. **Giữ dữ liệu mẫu quốc tế.** BKK, SIN, ICN, các tuyến tương ứng và cấu hình thuế quốc tế phục vụ khả năng mở rộng. Phạm vi đồ án và danh mục tìm kiếm trên trang chủ là nội địa Việt Nam.
+3. **Dùng bản Word đồng bộ.** Nhom10_QLDatVeMayBay_DongBo.docx được tạo từ bản có đủ Chương 3–5 trong thư mục bài nộp. Bản đồng bộ sửa UC18, ghi rõ 46 bảng, sáu vai trò, ba hạng ghế và phạm vi VietQR, tiền mặt/POS và VNPay/MoMo mô phỏng trong Development.
+4. **Trình diễn có Internet.** Giữ cách nạp thư viện giao diện hiện tại qua CDN. Buổi trình diễn cần kết nối mạng để nạp đầy đủ thư viện và phông chữ. Chế độ offline là phương án dự phòng nếu địa điểm bảo vệ không có mạng.

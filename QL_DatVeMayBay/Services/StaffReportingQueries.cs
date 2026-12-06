@@ -37,16 +37,12 @@ namespace QL_DatVeMayBay.Services
                 m["DoanhThuThang"] = Convert.ToDecimal(DatabaseHelper.ExecuteScalar("SELECT ISNULL(SUM(TongTien), 0) FROM dbo.HoaDon WHERE MONTH(NgayThanhToan)=MONTH(GETDATE()) AND YEAR(NgayThanhToan)=YEAR(GETDATE());"));
                 m["QuaHanToanHeThong"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.PhanCongXuLy WHERE TrangThai = N'Quá hạn';"));
                 m["ChoDuyetNgoaiLe"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.YeuCauHuyDoiVe WHERE TrangThai = N'Chờ duyệt';"));
-                m["EmailLoi"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.HangDoiEmail WHERE TrangThai = N'Lỗi';"));
                 m["TaiKhoanKhoa"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.KhachHang WHERE TrangThaiKhoa = 1 OR (KhoaDenLuc IS NOT NULL AND KhoaDenLuc > GETDATE());"));
                 m["DeNghiCapQuyen"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.ThongBao WHERE LoaiThongBao = 'YEU_CAU_CAP_QUYEN' AND DaDoc = 0;"));
             }
             else if (roleId == 2) // Thu ngân
             {
-                m["CKChoDuyet"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.GiaoDichThanhToan WHERE TrangThai = N'Chờ duyệt';"));
                 m["HoanTienChoChi"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.HoanTien WHERE TrangThai = N'Chờ chi';"));
-                object? caMo = DatabaseHelper.ExecuteScalar("SELECT TOP 1 MaKetCa FROM dbo.KetCaThuNgan WHERE MaNV = @NV AND TrangThai = N'Đang mở ca' ORDER BY MaKetCa DESC;", CommandType.Text, new SqlParameter("@NV", maNV));
-                m["MaCaDangMo"] = (caMo == null || caMo == DBNull.Value) ? 0 : Convert.ToInt32(caMo);
             }
             else if (roleId == 3) // Bán vé
             {
@@ -59,12 +55,6 @@ namespace QL_DatVeMayBay.Services
                 m["YeuCauChoXuLy"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.YeuCauHuyDoiVe WHERE TrangThai IN (N'Chờ tiếp nhận', N'Đã tiếp nhận', N'Đang thẩm định', N'Chờ duyệt');"));
                 m["ChatChuaTraLoi"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.PhongChat WHERE TrangThai IN (N'Chờ tiếp nhận', N'Đang hỗ trợ');"));
                 m["SuaThongTinCho"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.YeuCauSuaThongTin WHERE TrangThai = N'Chờ duyệt';"));
-            }
-            else if (roleId == 5) // Quản lý Vận hành
-            {
-                m["ChuyenBayHomNay"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.ChuyenBay WHERE CAST(NgayGioBay AS date) = CAST(GETDATE() AS date);"));
-                m["SuCoDangMo"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.SuCoChuyenBay WHERE TrangThai <> N'Đã đóng';"));
-                m["ChuyenHoanHuy"] = Convert.ToInt32(DatabaseHelper.ExecuteScalar("SELECT COUNT(*) FROM dbo.ChuyenBay WHERE TrangThai IN (N'Hoãn chuyến', N'Đã hủy');"));
             }
             else if (roleId == 6) // Nhân viên Sân bay
             {
@@ -171,22 +161,6 @@ namespace QL_DatVeMayBay.Services
                 LEFT JOIN dbo.NhanVien nv ON pdc.MaNV_TaoDon = nv.MaNV
                 WHERE pdc.MaDatCho = @PNR;", CommandType.Text, new SqlParameter("@PNR", maDatCho));
 
-        public static DataTable GetShifts() =>
-            DatabaseHelper.ExecuteQuery(@"
-                SELECT TOP 40 kc.*, nv.TenNV, ISNULL(nvX.TenNV, N'Chưa xác nhận') AS TenNguoiXacNhan
-                FROM dbo.KetCaThuNgan kc
-                JOIN dbo.NhanVien nv ON kc.MaNV = nv.MaNV
-                LEFT JOIN dbo.NhanVien nvX ON kc.NguoiXacNhan = nvX.MaNV
-                ORDER BY kc.GioMoCa DESC;");
-
-        public static DataTable GetShiftSummary(int id) =>
-            DatabaseHelper.ExecuteQuery(@"
-                SELECT kc.*, nv.TenNV, ISNULL(nvX.TenNV + N' (' + kc.NguoiXacNhan + N')', N'Chờ xác nhận') AS NguoiXacNhanTen
-                FROM dbo.KetCaThuNgan kc
-                JOIN dbo.NhanVien nv ON kc.MaNV = nv.MaNV
-                LEFT JOIN dbo.NhanVien nvX ON kc.NguoiXacNhan = nvX.MaNV
-                WHERE kc.MaKetCa = @Id;", CommandType.Text, new SqlParameter("@Id", id));
-
         public static DataTable GetAirportFlights() =>
             DatabaseHelper.ExecuteQuery(@"
                 SELECT TOP 50 MaChuyenBay, MaTuyenBay, NgayGioBay, CongRaTau, QuayCheckIn, TrangThai
@@ -226,8 +200,8 @@ namespace QL_DatVeMayBay.Services
                 new SqlParameter("@Ma", maKH));
 
         public static async Task<string> SaveStaffAsync(string _connStr, bool create, string? maNV, string tenNV,
-            string taiKhoan, string? email, string? sdt, string? chucVu, decimal luong, int roleID, bool laTruongNhom,
-            string? caLamViec, string? matKhauMoi)
+            string taiKhoan, string? email, string? sdt, string? chucVu, int roleID, bool laTruongNhom,
+            string? caLamViec, string? matKhauMoi, bool protectPermissions)
         {
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
@@ -242,17 +216,21 @@ namespace QL_DatVeMayBay.Services
                 IF @SDT IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.NhanVien WHERE SDT=@SDT AND (@Ma IS NULL OR MaNV<>@Ma))
                     THROW 51153,N'Số điện thoại đã được sử dụng.',1;
 
+                IF @Protect = 1 AND EXISTS (SELECT 1 FROM dbo.NhanVien WITH (UPDLOCK) WHERE MaNV = @Ma
+                    AND (RoleID <> @Role OR LaTruongNhom <> @Lead))
+                    THROW 51155,N'Không thể tự thay đổi vai trò hoặc quyền trưởng nhóm.',1;
+
                 IF @Ma IS NULL
                 BEGIN
                     DECLARE @Next int;
                     SELECT @Next=ISNULL(MAX(TRY_CONVERT(int,SUBSTRING(MaNV,3,8))),0)+1 FROM dbo.NhanVien WITH (UPDLOCK,HOLDLOCK);
                     SET @Ma = 'NV'+CASE WHEN @Next<1000 THEN RIGHT('000'+CONVERT(varchar(8),@Next),3) ELSE CONVERT(varchar(8),@Next) END;
-                    INSERT dbo.NhanVien (MaNV,TenNV,SDT,Email,ChucVu,Luong,TaiKhoan,MatKhau,RoleID,LaTruongNhom,CaLamViec)
-                    VALUES (@Ma,@Ten,@SDT,@Email,@CV,@Luong,@TK,@Pwd,@Role,@Lead,@Ca);
+                    INSERT dbo.NhanVien (MaNV,TenNV,SDT,Email,ChucVu,TaiKhoan,MatKhau,RoleID,LaTruongNhom,CaLamViec)
+                    VALUES (@Ma,@Ten,@SDT,@Email,@CV,@TK,@Pwd,@Role,@Lead,@Ca);
                 END
                 ELSE
                 BEGIN
-                    UPDATE dbo.NhanVien SET TenNV=@Ten, SDT=@SDT, Email=@Email, ChucVu=@CV, Luong=@Luong,
+                    UPDATE dbo.NhanVien SET TenNV=@Ten, SDT=@SDT, Email=@Email, ChucVu=@CV,
                        TaiKhoan=@TK, RoleID=@Role, LaTruongNhom=@Lead, CaLamViec=@Ca, MatKhau=COALESCE(@Pwd,MatKhau)
                     WHERE MaNV=@Ma;
                     IF @@ROWCOUNT=0 THROW 51154,N'Không tìm thấy hồ sơ nhân sự.',1;
@@ -264,8 +242,8 @@ namespace QL_DatVeMayBay.Services
             cmd.Parameters.AddWithValue("@Ten", tenNV);
             cmd.Parameters.AddWithValue("@TK", taiKhoan);
             cmd.Parameters.AddWithValue("@Role", roleID);
+            cmd.Parameters.AddWithValue("@Protect", protectPermissions);
             cmd.Parameters.AddWithValue("@Lead", laTruongNhom);
-            cmd.Parameters.Add("@Luong", SqlDbType.Money).Value = luong;
             cmd.Parameters.Add("@Email", SqlDbType.VarChar, 100).Value = (object?)email ?? DBNull.Value;
             cmd.Parameters.Add("@SDT", SqlDbType.VarChar, 15).Value = (object?)sdt ?? DBNull.Value;
             cmd.Parameters.Add("@CV", SqlDbType.NVarChar, 50).Value = string.IsNullOrWhiteSpace(chucVu) ? DBNull.Value : chucVu.Trim();

@@ -31,14 +31,6 @@ namespace QL_DatVeMayBay.Services
                 "SELECT * FROM dbo.YeuCauSuaThongTin WHERE MaKH = @KH ORDER BY NgayYeuCau DESC;",
                 CommandType.Text, new SqlParameter("@KH", maKH));
 
-        public DataTable GetIncidents(string maKH) =>
-            DatabaseHelper.ExecuteQuery(@"
-                SELECT k.*, s.MaChuyenBay, s.LoaiSuCo, s.GioBayCu, s.GioBayMoi, s.LyDo
-                FROM dbo.KhachBiAnhHuong k
-                JOIN dbo.SuCoChuyenBay s ON k.MaSuCo = s.MaSuCo
-                WHERE k.MaKH = @KH
-                ORDER BY k.MaAnhHuong DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
 
         public DataTable GetPriceAlerts(string maKH) =>
             DatabaseHelper.ExecuteQuery(

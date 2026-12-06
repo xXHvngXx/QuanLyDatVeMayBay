@@ -84,7 +84,7 @@
                                     }
                                 </td>
                                 <td>XL: <strong>@r["TenNVXuLy"]</strong><div class="text-muted sky-xs-text">Duyệt: @r["TenNVDuyet"]</div></td>
-                                <td><span class="badge @cls">@tt</span></td>
+                                <td><span class="badge @cls">@(tt == "Chờ tiếp nhận" ? "Chờ xử lý" : tt)</span></td>
                                 <td class="text-nowrap">
                                     <a href="/Admin/YeuCau/ChiTiet/@r["MaYeuCau"]" class="btn btn-sm btn-danger fw-semibold">Xử lý</a>
                                 </td>
@@ -132,7 +132,7 @@ else
                                     <del class="text-danger">@s["GiaTriCu"]</del> → <strong class="text-success">@s["GiaTriMoi"]</strong>
                                 </td>
                                 <td>@s["LyDo"]</td>
-                                <td><span class="badge @(tt.StartsWith("Đã duyệt") ? "bg-success" : tt == "Bị từ chối" ? "bg-danger" : "bg-warning text-dark")">@tt</span></td>
+                                <td><span class="badge @(tt.StartsWith("Đã duyệt") ? "bg-success" : tt == "Bị từ chối" ? "bg-danger" : "bg-warning text-dark")">@(tt == "Chờ tiếp nhận" ? "Chờ xử lý" : tt)</span></td>
                                 <td>
                                     @if (tt == "Chờ tiếp nhận" || tt == "Đã tiếp nhận")
                                     {

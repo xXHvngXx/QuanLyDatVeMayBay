@@ -73,13 +73,6 @@ namespace QL_DatVeMayBay.Services
             await conn.OpenAsync();
             try
             {
-                using (var upMethod = new SqlCommand("UPDATE GiaoDichThanhToan SET PhuongThuc = @PT WHERE MaGiaoDich = @GD AND TrangThai = N'Chờ thanh toán'", conn))
-                {
-                    upMethod.Parameters.AddWithValue("@PT", string.IsNullOrWhiteSpace(phuongThuc) ? "VietQR" : phuongThuc);
-                    upMethod.Parameters.AddWithValue("@GD", maGiaoDich);
-                    await upMethod.ExecuteNonQueryAsync();
-                }
-
                 string newHd = "HD" + DateTime.Now.ToString("yyMMddHHmm") + Random.Shared.Next(100, 999);
                 if (newHd.Length > 15) newHd = newHd[..15];
 
@@ -92,6 +85,10 @@ namespace QL_DatVeMayBay.Services
                     cmd.Parameters.AddWithValue("@MaGiaoDich", maGiaoDich);
                     cmd.Parameters.AddWithValue("@KetQua", normalizedResult);
                     cmd.Parameters.AddWithValue("@MaHDMoi", newHd);
+                    cmd.Parameters.AddWithValue("@ExpectedPNR", maDatCho);
+                    cmd.Parameters.AddWithValue("@ExpectedType", loaiGiaoDich);
+                    cmd.Parameters.Add("@ExpectedAmount", SqlDbType.Money).Value = soTien;
+                    cmd.Parameters.AddWithValue("@Method", string.IsNullOrWhiteSpace(phuongThuc) ? "VietQR" : phuongThuc);
                     using var rd = await cmd.ExecuteReaderAsync();
                     do
                     {

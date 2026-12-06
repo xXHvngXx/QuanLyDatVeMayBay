@@ -6,7 +6,6 @@
     var savedPax = ViewBag.SavedPassengers as DataTable;
     var myReqs = ViewBag.MyRequests as DataTable;
     var myEdits = ViewBag.MyEditRequests as DataTable;
-    var myInc = ViewBag.MyIncidents as DataTable;
     var alerts = ViewBag.PriceAlerts as DataTable;
     var pts = ViewBag.PointHistory as DataTable;
     var sbs = ViewBag.SanBays as DataTable;
@@ -140,7 +139,7 @@
                                 <td><span class="badge bg-dark">@r["LoaiYeuCau"]</span> @r["MaVe"] (@r["MaDatCho"])</td>
                                 <td>@r["TenNVXuLy"]</td>
                                 <td>Hoàn: <strong class="text-success">@Convert.ToDecimal(r["SoTienHoan"]).ToString("N0")đ</strong></td>
-                                <td><span class="badge @(tt=="Đã hoàn tất"?"bg-success":tt=="Bị từ chối"?"bg-danger":"bg-primary")">@tt</span></td>
+                                <td><span class="badge @(tt=="Đã hoàn tất"?"bg-success":tt=="Bị từ chối"?"bg-danger":"bg-primary")">@(tt == "Chờ tiếp nhận" ? "Chờ xử lý" : tt)</span></td>
                                 <td>
                                     <a href="/Admin/YeuCau/PhieuPdf/@r["MaYeuCau"]" class="btn btn-sm btn-outline-danger py-0">PDF</a>
                                     @if (tt is "Chờ tiếp nhận" or "Đang chờ duyệt" or "Đã tiếp nhận" or "Đang thẩm định")
@@ -170,26 +169,6 @@
             </table>
         </div>
 
-        @if (myInc != null && myInc.Rows.Count > 0)
-        {
-            <div class="card card-modern p-3 table-responsive">
-                <h6 class="fw-bold text-warning mb-2">Sự cố chuyến bay ảnh hưởng tới vé của bạn</h6>
-                <table class="table table-sm small mb-0">
-                    <thead><tr><th>Chuyến bay / Loại</th><th>Lý do</th><th>Phương án chọn</th><th>Thao tác</th></tr></thead>
-                    <tbody>
-                        @foreach (DataRow i in myInc.Rows)
-                        {
-                            <tr>
-                                <td><strong>@i["MaChuyenBay"]</strong> — <span class="badge bg-danger">@i["LoaiSuCo"]</span></td>
-                                <td>@i["LyDo"]</td>
-                                <td><span class="badge bg-info text-dark">@i["PhuongAnChon"]</span></td>
-                                <td><a href="/SuCo/ChonPhuongAn/@i["MaAnhHuong"]" class="btn btn-sm btn-danger py-0">Chọn phương án</a></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
     }
     else if (tab == "giare")
     {

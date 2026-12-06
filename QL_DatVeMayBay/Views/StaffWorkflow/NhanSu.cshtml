@@ -33,7 +33,6 @@
         <div class="col-sm-6 col-md-2"><label class="form-label mb-1">Email</label><input name="email" class="form-control form-control-sm" /></div>
         <div class="col-sm-6 col-md-2"><label class="form-label mb-1">Điện thoại</label><input name="sdt" maxlength="15" class="form-control form-control-sm" /></div>
         <div class="col-sm-6 col-md-2"><label class="form-label mb-1">Chức vụ</label><input name="chucVu" maxlength="50" class="form-control form-control-sm" /></div>
-        <div class="col-sm-6 col-md-2"><label class="form-label mb-1">Lương (VNĐ)</label><input name="luong" type="number" min="0" max="1000000000" value="0" class="form-control form-control-sm" required /></div>
         <div class="col-sm-6 col-md-2"><label class="form-label mb-1">Mật khẩu mới *</label><input name="matKhauMoi" type="password" minlength="6" maxlength="100" autocomplete="new-password" class="form-control form-control-sm" required /></div>
         <div class="col-sm-6 col-md-2">
             <label class="form-label mb-1">Vai trò</label>
@@ -64,7 +63,7 @@
     @if (staff != null && staff.Rows.Count > 0)
     {
         <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
+            <table class="table table-bordered table-sm table-hover align-middle small mb-0 sky-staff-table">
                 <thead class="table-light">
                     <tr>
                         <th>Mã NV</th>
@@ -101,9 +100,7 @@
                                     <label class="sky-xs-text text-muted mb-0">Chức vụ
                                         <input name="chucVu" maxlength="50" value="@r["ChucVu"]" class="form-control form-control-sm sky-w-120" />
                                     </label>
-                                    <label class="sky-xs-text text-muted mb-0">Lương
-                                        <input name="luong" type="number" min="0" max="1000000000" value="@Convert.ToInt64(r["Luong"])" class="form-control form-control-sm sky-w-110" required />
-                                    </label>
+
                                     <select name="roleID" class="form-select form-select-sm sky-w-160" aria-label="Vai trò">
                                         @if (roles != null)
                                         {

@@ -81,10 +81,21 @@ namespace QL_DatVeMayBay.Controllers
             var don = await _bookingService.GetBookingHeaderDictAsync(pnr);
             if (don == null) return NotFound();
 
+            string trangThaiDon = don["TrangThaiDonHang"]?.ToString() ?? "";
+            if (trangThaiDon is "Đã hủy" or "Hết hạn giữ chỗ")
+            {
+                TempData["Error"] = $"Đơn đặt chỗ {pnr} đã bị hủy hoặc hết hạn — không còn hiệu lực in Vé điện tử (E-Ticket).";
+                return RedirectToAction("MyBookings", "BookingLookup");
+            }
+
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
             var rows = new List<List<string>>();
-            using (var cmd = new SqlCommand("SELECT MaVe, TenHanhKhach, LoaiHanhKhach, MaChuyenBay, MaSanBayDi, MaSanBayDen, NgayGioBay, SoGhe, TenHangGhe, TrangThaiVe FROM vw_ChiTietVeVaHanhKhach WHERE MaDatCho = @Ma ORDER BY HuongBay, ThuTuChang;", conn))
+            using (var cmd = new SqlCommand(@"
+                SELECT MaVe, TenHanhKhach, LoaiHanhKhach, MaChuyenBay, MaSanBayDi, MaSanBayDen, NgayGioBay, SoGhe, TenHangGhe, TrangThaiVe
+                FROM vw_ChiTietVeVaHanhKhach
+                WHERE MaDatCho = @Ma AND TrangThaiVe NOT IN (N'Đã hủy', N'Đã đổi')
+                ORDER BY HuongBay, ThuTuChang;", conn))
             {
                 cmd.Parameters.AddWithValue("@Ma", pnr);
                 using var rd = await cmd.ExecuteReaderAsync();
@@ -100,6 +111,12 @@ namespace QL_DatVeMayBay.Controllers
                         rd.GetString(9)
                     });
                 }
+            }
+
+            if (rows.Count == 0)
+            {
+                TempData["Error"] = $"Tất cả vé trong đơn {pnr} đã bị hủy hoặc không còn hiệu lực — không thể in Vé điện tử.";
+                return RedirectToAction("MyBookings", "BookingLookup");
             }
 
             var model = new PdfDocumentModel
@@ -133,6 +150,72 @@ namespace QL_DatVeMayBay.Controllers
 
             var (bytes, _) = await _pdfService.GenerateAsync(model);
             return File(bytes, "application/pdf", $"ETicket_{pnr}.pdf");
+        }
+
+        [Authorize]
+        [HttpGet("/Booking/BoardingPassPdf")]
+        public async Task<IActionResult> BoardingPassPdf(string maVe)
+        {
+            if (string.IsNullOrWhiteSpace(maVe)) return NotFound();
+            if (!await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp())) return Forbid();
+
+            using var conn = new SqlConnection(_connStr);
+            await conn.OpenAsync();
+            var dt = new DataTable();
+            using (var da = new SqlDataAdapter(@"
+                SELECT TOP 1 v.*, cb.CongRaTau, h.TenHangHangKhong AS HangBay
+                FROM vw_ChiTietVeVaHanhKhach v
+                JOIN ChuyenBay cb ON v.MaChuyenBay = cb.MaChuyenBay
+                JOIN HangHangKhong h ON cb.MaHangHangKhong = h.MaHangHangKhong
+                WHERE v.MaVe = @MaVe;", conn))
+            {
+                da.SelectCommand.Parameters.AddWithValue("@MaVe", maVe.Trim().ToUpperInvariant());
+                da.Fill(dt);
+            }
+            if (dt.Rows.Count == 0) return NotFound();
+            DataRow v = dt.Rows[0];
+            string st = v["TrangThaiVe"].ToString() ?? "";
+            if (st != "Đã Check-in")
+            {
+                TempData["Error"] = st is "Đã hủy" or "Đã đổi"
+                    ? $"Vé {maVe} đã chuyển sang trạng thái '{st}' và không còn hiệu lực in Thẻ lên máy bay."
+                    : "Chỉ xuất Thẻ lên máy bay (Boarding Pass) sau khi hành khách đã làm thủ tục tại quầy sân bay.";
+                return RedirectToAction("MyBookings", "BookingLookup");
+            }
+
+            DateTime gioBay = Convert.ToDateTime(v["NgayGioBay"]);
+            var bpModel = new PdfDocumentModel
+            {
+                LoaiChungTu = "BOARDING_PASS",
+                MaThamChieu = v["MaVe"].ToString()!,
+                TieuDe = "THẺ LÊN MÁY BAY (BOARDING PASS)",
+                PhuDe = $"Chuyến bay {v["MaChuyenBay"]} • {v["MaSanBayDi"]} → {v["MaSanBayDen"]}",
+                NguoiLap = User.IsStaff() ? $"{User.GetDisplayName()} ({User.GetUserId()})" : "Quầy thủ tục sân bay SkyVN Air",
+                NguoiDuyet = "Bộ phận Kiểm soát An ninh & Cổng lên tàu",
+                NguoiNhan = v["TenHanhKhach"].ToString(),
+                BaseVerifyUrl = $"{Request.Scheme}://{Request.Host}",
+                ThongTinChung = new()
+                {
+                    ("Mã đặt chỗ (PNR)", v["MaDatCho"].ToString()!),
+                    ("Mã vé điện tử", v["MaVe"].ToString()!),
+                    ("Hành khách", $"{v["TenHanhKhach"]} ({v["LoaiHanhKhach"]})"),
+                    ("Giấy tờ tùy thân", $"{v["LoaiGiayTo"]}: {v["SoGiayTo"]}"),
+                    ("Chuyến bay / Hãng", $"{v["MaChuyenBay"]} — {v["HangBay"]}"),
+                    ("Hành trình", $"{v["ThanhPhoDi"]} ({v["MaSanBayDi"]}) → {v["ThanhPhoDen"]} ({v["MaSanBayDen"]})"),
+                    ("Giờ khởi hành", gioBay.ToString("HH:mm dd/MM/yyyy")),
+                    ("Giờ lên tàu (Boarding)", gioBay.AddMinutes(-30).ToString("HH:mm dd/MM/yyyy")),
+                    ("Cửa lên máy bay", v["CongRaTau"] == DBNull.Value ? "Chưa công bố" : v["CongRaTau"].ToString()!),
+                    ("Số ghế / Hạng", $"{v["SoGhe"]} ({v["TenHangGhe"]})")
+                },
+                GhiChuChanTrang = new()
+                {
+                    "Vui lòng có mặt tại cửa khởi hành tối thiểu 30 phút trước giờ bay.",
+                    "Cửa khởi hành đóng trước giờ bay 15 phút. Hành khách mang theo bản gốc CCCD/Hộ chiếu khớp thông tin trên thẻ."
+                }
+            };
+
+            var (bytes, _) = await _pdfService.GenerateAsync(bpModel);
+            return File(bytes, "application/pdf", $"BoardingPass_{maVe}.pdf");
         }
 
         [Authorize]

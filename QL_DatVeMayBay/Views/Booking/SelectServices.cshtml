@@ -154,6 +154,7 @@
                              <input class="form-control" id="voucherInput" value="@draft.MaKM" maxlength="20" />
                              <button type="button" id="applyVoucher" class="btn btn-outline-primary">Áp dụng</button>
                          </div>
+                         <partial name="_SavedVouchers" model='"voucherInput"' />
                          <input type="hidden" name="appliedVoucher" id="appliedVoucher" />
                          <div class="small mt-1" id="voucherStatus" role="status"></div>
                          <div class="d-flex justify-content-between mb-1"><span>Giảm giá:</span><strong id="voucherDiscount">0 VNĐ</strong></div>

@@ -8,7 +8,7 @@
 
     var dtHang = ViewBag.DoanhThuTheoHang as DataTable;
     var dtTuyen = ViewBag.TopTuyenBay as DataTable;
-    int pendingCount = ViewBag.PendingPaymentsCount ?? 0;
+
     int overdueSla = ViewBag.OverdueSlaCount ?? 0;
 
     ViewData["HeaderTitle"] = "Tổng quan KPI & Điều hành Đại lý";
@@ -73,12 +73,6 @@
         </div>
     </div>
     <div class="col-6 col-md-4 col-xl-2">
-        <div class="card card-modern p-3 h-100 border-start border-4 border-danger">
-            <div class="sky-kpi-label">VIETQR CHỜ DUYỆT</div>
-            <div class="fs-5 fw-bold @(pendingCount > 0 ? "text-danger" : "text-success") mt-1">@pendingCount <span class="fs-6 fw-normal text-muted">GD</span></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-4 col-xl-2">
         <div class="card card-modern p-3 h-100 border-start border-4 @(overdueSla > 0 ? "border-danger" : "border-secondary")">
             <div class="sky-kpi-label">VIỆC QUÁ HẠN SLA</div>
             <div class="fs-5 fw-bold @(overdueSla > 0 ? "text-danger" : "text-success") mt-1">@overdueSla <span class="fs-6 fw-normal text-muted">việc</span></div>
@@ -93,16 +87,12 @@
     </div>
     <div class="row g-2 g-md-3">
         <div class="col-6 col-md-4 col-xl-2">
-            <a href="/Admin/ThuNgan?tab=vietqr" class="sky-quick-link-card">
+            <a href="/Admin/ThuNgan?tab=hoantien" class="sky-quick-link-card">
                 <div class="d-flex justify-content-between align-items-start">
                     <span class="sky-quick-icon bg-danger-subtle text-danger"><i class="bi bi-qr-code-scan"></i></span>
-                    @if (pendingCount > 0)
-                    {
-                        <span class="badge bg-danger rounded-pill">@pendingCount</span>
-                    }
                 </div>
                 <div class="fw-bold small mt-2">Thu ngân</div>
-                <div class="sky-xs-text text-muted">VietQR, VAT, Hoàn</div>
+                <div class="sky-xs-text text-muted">Chi hoàn tiền</div>
             </a>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
@@ -110,13 +100,6 @@
                 <span class="sky-quick-icon bg-warning-subtle text-warning-emphasis"><i class="bi bi-arrow-left-right"></i></span>
                 <div class="fw-bold small mt-2">Yêu cầu CSKH</div>
                 <div class="sky-xs-text text-muted">Hủy, đổi, sửa vé</div>
-            </a>
-        </div>
-        <div class="col-6 col-md-4 col-xl-2">
-            <a href="/Admin/VanHanh" class="sky-quick-link-card">
-                <span class="sky-quick-icon bg-primary-subtle text-primary"><i class="bi bi-radar"></i></span>
-                <div class="fw-bold small mt-2">Vận hành bay</div>
-                <div class="sky-xs-text text-muted">Lịch bay &amp; sự cố</div>
             </a>
         </div>
         <div class="col-6 col-md-4 col-xl-2">

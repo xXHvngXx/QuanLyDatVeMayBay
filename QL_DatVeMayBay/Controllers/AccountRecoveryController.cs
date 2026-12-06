@@ -17,20 +17,20 @@ namespace QL_DatVeMayBay.Controllers
     {
         private readonly string _connStr;
         private readonly IAuditService _audit;
-        private readonly IEmailQueueService _emailQueue;
+        private readonly PasswordResetMailer _resetMailer;
         private readonly INotificationService _notification;
         private readonly ILogger<AccountController> _logger;
 
         public AccountRecoveryController(
             IConfiguration config,
             IAuditService audit,
-            IEmailQueueService emailQueue,
+            PasswordResetMailer resetMailer,
             INotificationService notification,
             ILogger<AccountController> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _audit = audit;
-            _emailQueue = emailQueue;
+            _resetMailer = resetMailer;
             _notification = notification;
             _logger = logger;
         }
@@ -205,7 +205,7 @@ namespace QL_DatVeMayBay.Controllers
                     <p>Bạn vừa yêu cầu đặt lại mật khẩu tài khoản SkyVN Air. Liên kết dưới đây có hiệu lực trong <strong>30 phút</strong> (chỉ dùng 1 lần):</p>
                     <p><a href='{resetLink}' style='background:#d71920;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold'>Đặt lại mật khẩu</a></p>
                     <p>Hoặc dán mã token: <code>{rawToken}</code></p>";
-                await _emailQueue.EnqueueAsync(cleanEmail, "[SkyVN Air] Yêu cầu đặt lại mật khẩu (hạn 30 phút)", html);
+                await _resetMailer.SendAsync(cleanEmail, "[SkyVN Air] Yêu cầu đặt lại mật khẩu (hạn 30 phút)", html);
                 await _audit.LogAsync("KH", maKH, tenKH, "FORGOT_PASSWORD_REQUEST", "TokenBaoMat", maKH, null, new { Expires = expires }, ClientIp());
             }
 

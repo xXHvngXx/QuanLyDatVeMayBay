@@ -11,7 +11,7 @@
         2 => "/Admin/ThuNgan",
         3 => "/Admin/BanVeQuay",
         4 => "/Admin/YeuCau",
-        5 => "/Admin/VanHanh",
+        5 => "/Admin/ViecCuaToi",
         6 => "/Admin/CheckInQuay",
         _ => "/Admin/ViecCuaToi"
     } : "/Admin/ViecCuaToi";
@@ -81,12 +81,6 @@
                             </li>
                             <li class="nav-item">
                                 <a class="nav-link vj-nav-link @(curPath.StartsWith("/uudai") ? "text-danger fw-bold" : "")" href="/UuDai">Ưu đãi</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/checkin") ? "text-danger fw-bold" : "")" asp-controller="CheckIn" asp-action="Index">Làm thủ tục trực tuyến</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/booking/lookup") ? "text-danger fw-bold" : "")" asp-controller="BookingLookup" asp-action="Lookup" title="Tra cứu bằng Mã đặt chỗ (PNR)">Tra cứu vé</a>
                             </li>
                             <li class="nav-item">
                                 @if (isKH)

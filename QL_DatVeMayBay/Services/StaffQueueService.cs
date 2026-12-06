@@ -48,11 +48,9 @@ namespace QL_DatVeMayBay.Services
             return DatabaseHelper.QueryPage("SELECT nv.*, vt.TenRole FROM dbo.NhanVien nv JOIN dbo.VaiTro vt ON nv.RoleID = vt.RoleID WHERE (@Q IS NULL OR nv.MaNV LIKE @Q OR nv.TenNV LIKE @Q OR nv.TaiKhoan LIKE @Q) ORDER BY nv.RoleID, nv.MaNV", page, pageSize, new SqlParameter("@Q", string.IsNullOrWhiteSpace(q) ? DBNull.Value : $"%{q.Trim()}%"));
         }
 
-        public PagedResult GetCashierQueue(string tab, string? q, string? trangThai, DateTime? tuNgay, DateTime? denNgay, int page, int pageSize)
+        public PagedResult GetRefundQueue( string? q, string? trangThai, DateTime? tuNgay, DateTime? denNgay, int page, int pageSize)
         {
-            string sql = tab switch
-            {
-                "hoantien" => @"
+            const string sql = @"
                     SELECT ht.*, v.TenHanhKhach, kh.SDT, ISNULL(nvC.TenNV, N'Chưa chi') AS TenNVChi
                     FROM dbo.HoanTien ht
                     JOIN dbo.VeMayBay v ON ht.MaVe = v.MaVe
@@ -62,31 +60,7 @@ namespace QL_DatVeMayBay.Services
                     WHERE (@Tim IS NULL OR ht.MaDatCho LIKE @Tim OR ht.MaVe LIKE @Tim OR CONVERT(varchar, ht.MaHoanTien) LIKE @Tim)
                       AND (@TT IS NULL OR ht.TrangThai = @TT)
                       AND (@Tu IS NULL OR ht.NgayTao >= @Tu) AND (@Den IS NULL OR ht.NgayTao < @Den)
-                    ORDER BY CASE WHEN ht.TrangThai = N'Chờ chi' THEN 0 ELSE 1 END, ht.NgayTao DESC, ht.MaHoanTien DESC",
-                "vat" => @"
-                    SELECT hd.*, kh.TenKH, ISNULL(nv.TenNV, N'—') AS TenNVXuatVAT
-                    FROM dbo.HoaDon hd
-                    JOIN dbo.PhieuDatCho pdc ON hd.MaDatCho = pdc.MaDatCho
-                    JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
-                    LEFT JOIN dbo.NhanVien nv ON hd.MaNV_XuatVAT = nv.MaNV
-                    WHERE (@Tim IS NULL OR hd.MaHD LIKE @Tim OR hd.MaDatCho LIKE @Tim OR hd.SoHoaDonVAT LIKE @Tim)
-                      AND (@TT IS NULL OR hd.TrangThaiVAT = @TT)
-                      AND (@Tu IS NULL OR hd.NgayThanhToan >= @Tu) AND (@Den IS NULL OR hd.NgayThanhToan < @Den)
-                    ORDER BY hd.NgayThanhToan DESC, hd.MaHD DESC",
-                _ => @"
-                    SELECT g.*, pdc.NguoiLienHe, kh.TenKH, kh.SDT,
-                           ISNULL(nvL.TenNV, N'') AS TenNVDangXuLy, ISNULL(nvD.TenNV, N'') AS TenNVDuyet
-                    FROM dbo.GiaoDichThanhToan g
-                    JOIN dbo.PhieuDatCho pdc ON g.MaDatCho = pdc.MaDatCho
-                    JOIN dbo.KhachHang kh ON pdc.MaKH = kh.MaKH
-                    LEFT JOIN dbo.NhanVien nvL ON g.MaNV_DangXuLy = nvL.MaNV
-                    LEFT JOIN dbo.NhanVien nvD ON g.MaNV_Duyet = nvD.MaNV
-                    WHERE (@Tim IS NULL OR g.MaDatCho LIKE @Tim OR g.MaGiaoDich LIKE @Tim)
-                      AND (@TT IS NULL OR g.TrangThai = @TT)
-                      AND (@Tu IS NULL OR g.NgayTao >= @Tu) AND (@Den IS NULL OR g.NgayTao < @Den)
-                    ORDER BY CASE WHEN g.TrangThai = N'Chờ duyệt' THEN 0 ELSE 1 END,
-                             ISNULL(g.NgayGuiMinhChung, g.NgayTao) DESC, g.MaGiaoDich DESC"
-            };
+                    ORDER BY CASE WHEN ht.TrangThai = N'Chờ chi' THEN 0 ELSE 1 END, ht.NgayTao DESC, ht.MaHoanTien DESC";
 
             return DatabaseHelper.QueryPage(sql, page, pageSize,
                 new SqlParameter("@Tim", string.IsNullOrWhiteSpace(q) ? DBNull.Value : $"%{q.Trim()}%"),

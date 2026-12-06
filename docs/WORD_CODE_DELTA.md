@@ -2,7 +2,7 @@
 
 - **Ngày tổng hợp:** 06/12/2026
 - **Nguồn đối chiếu:** Script CSDL hợp nhất `QL_DatVeMayBay/Database/QL_DatVeMayBay.sql`, mã nguồn ASP.NET Core MVC (.NET 8) sau lượt dọn backend (Codex) và lượt dọn giao diện (Gemini).
-- **Lưu ý:** Không chỉnh sửa trực tiếp tệp `.docx`; nhóm dùng tài liệu này để cập nhật đồng bộ vào báo cáo Word trước khi nộp/bảo vệ.
+- **Lưu ý:** Bản Word đồng bộ trong thư mục bài nộp có tên `Nhom10_QLDatVeMayBay_DongBo.docx`. Bảng dưới ghi các điểm đối chiếu để tra cứu.
 
 ---
 
@@ -11,9 +11,9 @@
 | Quy tắc nghiệp vụ | Đặc tả Word (BUC/UC) | Trạng thái trong mã nguồn hiện tại |
 |---|---|---|
 | **Giữ chỗ thanh toán** | Giữ ghế **15 phút**, quá hạn tự giải phóng ghế | Đã khớp: `PhieuDatCho.HanThanhToan = +15 phút`, `SeatHoldCleanupService` quét nền mỗi 10 giây, tự hủy đơn quá hạn, nhả ghế và hoàn lượt dùng voucher. |
-| **Hoàn vé theo mốc 72h / 24h** | **≥ 72h: 80%**, **24h ≤ Δt < 72h: 50%**, **< 24h: 0%** | Đã khớp trong SQL (`fn_TinhTienHoanTaiThoiDiem`, `fn_TinhTienHoanTraHuyVe`), dịch vụ `RefundService` và nhãn hiển thị ở `Lookup` / `_ChatWidget`. |
+| **Hoàn vé theo mốc 72h / 24h** | **> 72h: 80%**, **24h ≤ Δt ≤ 72h: 50%**, **< 24h: 0%** | Đã khớp trong SQL (`fn_TinhTienHoanTaiThoiDiem`, `fn_TinhTienHoanTraHuyVe`), dịch vụ `RefundService` và nhãn hiển thị ở `Lookup` / `_ChatWidget`. |
 | **Đổi chuyến bay (≥ 24h)** | Chỉ cho phép đổi khi còn **≥ 24 giờ** trước giờ bay, cùng tuyến, còn ghế trống | Đã khớp cả backend (`RefundService.SubmitRescheduleRequestAsync`, `BookingLookupController.Lookup`) và UI (`Lookup` khóa mục Đổi chuyến kèm lý do *"Chỉ đổi được trước giờ bay 24 giờ"*). |
-| **Phí đổi vé cố định + chênh lệch** | **150.000đ** cố định + chênh lệch giá vé (nếu vé mới cao hơn) | Đã khớp: `CauHinhThuePhi` lưu khóa `PHI_DOI_VE = 150000` (áp dụng mọi hạng ghế); `PricingService.GetExchangeFeeAsync()` truyền xuống server/view; BM5 web & PDF đọc đúng phí đã lưu trên yêu cầu. |
+| **Phí đổi vé cố định + chênh lệch** | **150.000đ** cố định + chênh lệch giá vé (nếu vé mới cao hơn) | Đã khớp: `CauHinhHeThong` lưu khóa `PHI_DOI_VE = 150000` (áp dụng mọi hạng ghế); `PricingService.GetExchangeFeeAsync()` truyền xuống server/view; BM5 web & PDF đọc đúng phí đã lưu trên yêu cầu. |
 | **Cửa sổ Check-in trực tuyến** | Từ **24 giờ đến 60 phút** trước giờ khởi hành | Đã khớp cả `CheckInController` và `Lookup` (`hoursToFlight <= 24 && hoursToFlight >= 1`, đóng khi cổng đã đóng/khởi hành). |
 | **Chặn thao tác vé đã khởi hành** | Vé quá giờ bay hoặc chuyến *Đã cất cánh / Đã hạ cánh* không được check-in/đổi/hủy/sửa | Đã khớp cả backend (`RefundService.HasDepartedAsync`, `CheckInService`, `TicketService`) và giao diện `Lookup` + `MyBookings` (chỉ hiện nhãn *"Đã khởi hành"*). |
 | **Thuế & phí nội địa** | Thống nhất đọc từ cấu hình CSDL, không gán cứng | Đã khớp: `CauHinhThuePhi` qua `fn_LayThuePhi` (nội địa người lớn 220.000đ, trẻ em 110.000đ, em bé 0đ). |
@@ -31,19 +31,19 @@
 | **Phân công tự động & SLA** | Chưa mô tả cơ chế phân công và giám sát hạn xử lý | `PhanCongXuLy` (chia việc tự động theo tải + Trưởng nhóm giao lại tại `/Admin/ViecCuaToi`) + `SlaMonitorBackgroundService` cảnh báo quá hạn SLA qua `ThongBao` / `NotificationHub`. | Bổ sung cơ chế phân công SLA vào Chương 3 (thiết kế quy trình vận hành). |
 | **Hóa đơn VAT hạn 72 giờ** | Mô tả xuất hóa đơn chung (UC19) | Áp dụng quy định **giới hạn 72 giờ** từ lúc thanh toán (`sp_XuatHoaDonTrong72Gio`), hỗ trợ VAT Cá nhân / Doanh nghiệp (MST 10–13 số), ký hiệu mẫu `SKY/26E`, thuế suất GTGT mô phỏng 10% và quy trình Thu ngân cấp số/điều chỉnh tại `/Admin/ThuNgan?tab=vat`. | Ghi rõ giới hạn 72h và tính chất hóa đơn GTGT mô phỏng ở UC19 & Chương 4. |
 | **Số lượng đối tượng CSDL thực tế** | Chương 1/2 ghi 17 bảng, Chương 3 V3 ghi 45 bảng | Đếm trực tiếp câu lệnh `CREATE` trong `QL_DatVeMayBay/Database/QL_DatVeMayBay.sql`: **46 bảng**, **2 Table Type**, **6 View**, **5 Function**, **6 Trigger**, **16 Stored Procedure**. | Cập nhật đồng bộ con số **46 bảng** (và 2 Type / 6 View / 5 Function / 6 Trigger / 16 SP) thay cho 17 hoặc 45 bảng. |
-| **Sân bay quốc tế còn trong CSDL** | Phạm vi đề tài ghi **"chỉ nội địa Việt Nam"** | Bảng `SanBay` có **23 sân bay** gồm **20 sân bay nội địa Việt Nam** và **3 sân bay quốc tế** (`BKK` Bangkok, `SIN` Singapore, `ICN` Seoul) cùng 6 tuyến quốc tế (`SGN-SIN`, `SIN-SGN`, `SGN-BKK`, `BKK-SGN`, `HAN-ICN`, `ICN-HAN`) và cấu hình thuế quốc tế trong `CauHinhThuePhi`. Giao diện tìm kiếm `/` đã lọc chỉ hiển thị 20 sân bay nội địa. | Giải thích rõ trong Chương 3/5: CSDL giữ sẵn 3 sân bay quốc tế làm dữ liệu mở rộng tương lai, còn phạm vi tìm kiếm & vận hành đồ án khóa ở 20 sân bay nội địa (hoặc quyết định xóa 3 sân bay quốc tế khỏi seed nếu muốn thuần nội địa). |
+| **Sân bay quốc tế còn trong CSDL** | Phạm vi đề tài ghi **"chỉ nội địa Việt Nam"** | Bảng `SanBay` có **23 sân bay** gồm **20 sân bay nội địa Việt Nam** và **3 sân bay quốc tế** (`BKK` Bangkok, `SIN` Singapore, `ICN` Seoul) cùng 6 tuyến quốc tế (`SGN-SIN`, `SIN-SGN`, `SGN-BKK`, `BKK-SGN`, `HAN-ICN`, `ICN-HAN`) và cấu hình thuế quốc tế trong `CauHinhThuePhi`. Giao diện tìm kiếm `/` đã lọc chỉ hiển thị 20 sân bay nội địa. | Giải thích rõ trong Chương 3/5: CSDL giữ sẵn 3 sân bay quốc tế làm dữ liệu mở rộng tương lai, phạm vi trình diễn và danh mục sân bay trên trang tìm kiếm là nội địa. |
 
 ---
 
-## 3. Lỗi mô tả cần sửa ngay trong Word — UC18 (Quy định hoàn vé)
+## 3. Đồng bộ UC18 và ranh giới hoàn vé
 
-> **Cần sửa trong Word (UC18):** Tài liệu Word hiện còn ghi chú cũ *"SQL gộp mốc `0 < Δt ≤ 72h` về 50%"*.
+> **Ghi chú đã sửa trong bản Word đồng bộ (UC18):** Tài liệu Word hiện còn ghi chú cũ *"SQL gộp mốc `0 < Δt ≤ 72h` về 50%"*.
 > **Thực tế mã nguồn hiện tại:** Hàm `dbo.fn_TinhTienHoanTaiThoiDiem` và `dbo.fn_TinhTienHoanTraHuyVe` đã cài đặt đúng 3 mốc **80% / 50% / 0%** theo ranh giới **72 giờ / 24 giờ** (giới hạn thêm theo `GoiGia.PhanTramHoanToiDa` nếu có):
-> - `Δt ≥ 72 giờ` → hoàn **80%** (mặc định).
-> - `24 giờ ≤ Δt < 72 giờ` → hoàn **50%**.
+> - `Δt > 72 giờ` → hoàn **80%** (mặc định).
+> - `24 giờ ≤ Δt ≤ 72 giờ` → hoàn **50%**.
 > - `Δt < 24 giờ` (hoặc đã khởi hành) → hoàn **0%**.
 >
-> Nhóm cần xóa ghi chú sai cũ ở UC18 trong Word để khớp với mã nguồn và kết quả kiểm thử biên.
+> Bản Word đồng bộ áp dụng ba mốc như trên. Tại đúng 72 giờ, mức hoàn cơ sở là 50%.
 
 ---
 
@@ -87,4 +87,4 @@ Tổng cộng CSDL có **46 bảng** = **18 bảng lõi** ánh xạ trực tiế
 4. **Nhóm hỗ trợ realtime & tiện ích khách hàng (6 bảng):** `PhongChat`, `TinNhanChat`, `MauTraLoiNhanh`, `HanhKhachLuuSan`, `TheoDoiGia`, `NhacNhoChuyenBayDaGui`.
 5. **Nhóm phân công SLA, thông báo & truy vết (5 bảng):** `ThongBao`, `HangDoiEmail`, `NhatKyHeThong`, `PhanCongXuLy`, `LichSuXuLyYeuCau`.
 
-> *Lưu ý nghiệp vụ:* Ba bảng `MauTraLoiNhanh`, `HanhKhachLuuSan` và `TheoDoiGia` hiện đang được dùng trong các chức năng Hỗ trợ CSKH, Hồ sơ khách hàng và tác vụ nền theo dõi giá (chi tiết xem mục *"Cần người dùng quyết định"* trong `docs/HANDOFF.md`).
+> *Lưu ý nghiệp vụ:* Ba bảng `MauTraLoiNhanh`, `HanhKhachLuuSan` và `TheoDoiGia` hiện đang được dùng trong các chức năng Hỗ trợ CSKH, Hồ sơ khách hàng và tác vụ nền theo dõi giá (chi tiết xem mục *"Quyết định hợp nhất Codex và Gemini"* trong `docs/HANDOFF.md`).

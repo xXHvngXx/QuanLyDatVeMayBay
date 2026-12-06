@@ -164,7 +164,12 @@ namespace QL_DatVeMayBay.Controllers
         [HttpGet("/Booking/Lookup")]
         public async Task<IActionResult> Lookup(string? maDatCho, string? hoTenHoacSdt = null)
         {
-            if (string.IsNullOrWhiteSpace(maDatCho)) return View("~/Views/Booking/Lookup.cshtml");
+            if (string.IsNullOrWhiteSpace(maDatCho))
+            {
+                if (User.IsStaff()) return Redirect("/Admin/Dashboard");
+                if (User.IsCustomer()) return RedirectToAction("MyBookings");
+                return RedirectToAction("Login", "Account", new { returnUrl = "/Booking/MyBookings" });
+            }
 
             string pnr = maDatCho.Trim().ToUpperInvariant();
             string ip = ClientIp();

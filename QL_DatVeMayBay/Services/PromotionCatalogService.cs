@@ -62,8 +62,7 @@ namespace QL_DatVeMayBay.Services
             DatabaseHelper.ExecuteNonQuery("""
                     DELETE FROM dbo.KhuyenMai WHERE MaKM=@Ma
                         AND NOT EXISTS (SELECT 1 FROM dbo.PhieuDatCho WHERE MaKM=@Ma)
-                        AND NOT EXISTS (SELECT 1 FROM dbo.LichSuDungKhuyenMai WHERE MaKM=@Ma)
-                        AND NOT EXISTS (SELECT 1 FROM dbo.KhieuNai WHERE MaKM=@Ma);
+                        AND NOT EXISTS (SELECT 1 FROM dbo.LichSuDungKhuyenMai WHERE MaKM=@Ma);
                     """, CommandType.Text, new SqlParameter("@Ma", maKM));
     }
 }

@@ -11,18 +11,14 @@ namespace QL_DatVeMayBay.Controllers
     {
         private readonly IStaffWorkflowService _wf;
         private readonly IPdfDocumentService _pdf;
-        private readonly IFlightOperationService _flightOps;
 
         public CounterOperationsController(
             IStaffWorkflowService wf,
-            IPdfDocumentService pdf,
-            IFlightOperationService flightOps)
+            IPdfDocumentService pdf)
         {
             _wf = wf;
             _pdf = pdf;
-            _flightOps = flightOps;
         }
-
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
@@ -98,79 +94,6 @@ namespace QL_DatVeMayBay.Controllers
             return File(bytes, "application/pdf", $"PhieuThuQuay_{maDatCho}.pdf");
         }
 
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpGet("/Admin/KetCa")]
-        public IActionResult KetCa()
-        {
-            ViewBag.Shifts = StaffReportingQueries.GetShifts();
-            return View("~/Views/StaffWorkflow/KetCa.cshtml");
-        }
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/KetCa/Open")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> OpenShift(decimal tienMatDauCa)
-        {
-            var (ok, msg) = await _wf.OpenCashierShiftAsync(User.GetUserId()!, User.GetDisplayName(), tienMatDauCa, ClientIp());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("KetCa");
-        }
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpPost("/Admin/KetCa/Close")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> CloseShift(int maKetCa, decimal tienMatNopVe, string? ghiChu)
-        {
-            var (ok, msg) = await _wf.CloseCashierShiftAsync(maKetCa, User.GetUserId()!, User.GetDisplayName(), tienMatNopVe, ghiChu, ClientIp());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("KetCa");
-        }
-
-        [Authorize(Policy = AuthPolicies.TruongNhom)]
-        [HttpPost("/Admin/KetCa/Confirm")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ConfirmShift(int maKetCa)
-        {
-            var (ok, msg) = await _wf.ConfirmCashierShiftAsync(maKetCa, User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("KetCa");
-        }
-
-        [Authorize(Policy = AuthPolicies.ThuNgan)]
-        [HttpGet("/Admin/KetCa/Pdf/{id:int}")]
-        public async Task<IActionResult> ShiftHandoverPdf(int id)
-        {
-            var dt = StaffReportingQueries.GetShiftSummary(id);
-            if (dt.Rows.Count == 0) return NotFound();
-            DataRow r = dt.Rows[0];
-
-            var model = new PdfDocumentModel
-            {
-                LoaiChungTu = "BIEN_BAN_KET_CA",
-                MaThamChieu = $"CA-{id}",
-                TieuDe = "BIÊN BẢN BÀN GIAO & KẾT CA THU NGÂN",
-                PhuDe = $"Ca #{id} • Thu ngân {r["TenNV"]}",
-                NguoiLap = $"{r["TenNV"]} ({r["MaNV"]})",
-                NguoiDuyet = r["NguoiXacNhanTen"].ToString(),
-                NguoiNhan = "Phòng Tài chính – Kế toán SkyVN Air",
-                TongTien = r["TienMatNopVe"] != DBNull.Value ? Convert.ToDecimal(r["TienMatNopVe"]) : 0m,
-                BaseVerifyUrl = $"{Request.Scheme}://{Request.Host}",
-                ThongTinChung = new()
-                {
-                    ("Mã ca / Trạng thái", $"#{id} — {r["TrangThai"]}"),
-                    ("Giờ mở ca / đóng ca", $"{Convert.ToDateTime(r["GioMoCa"]):HH:mm dd/MM/yyyy} → {(r["GioDongCa"] == DBNull.Value ? "Đang mở" : Convert.ToDateTime(r["GioDongCa"]).ToString("HH:mm dd/MM/yyyy"))}"),
-                    ("Tiền mặt đầu ca", $"{Convert.ToDecimal(r["TienMatDauCa"]):N0} VNĐ"),
-                    ("Thu tiền mặt trong ca", $"{Convert.ToDecimal(r["TienMatThuTrongCa"]):N0} VNĐ"),
-                    ("Thu chuyển khoản VietQR", $"{Convert.ToDecimal(r["ChuyenKhoanTrongCa"]):N0} VNĐ"),
-                    ("Thu ví điện tử / thẻ", $"{Convert.ToDecimal(r["ViDienTuTrongCa"]):N0} VNĐ"),
-                    ("Chi hoàn tiền trong ca", $"{Convert.ToDecimal(r["TienChiHoanTrongCa"]):N0} VNĐ"),
-                    ("Tiền mặt thực nộp / Chênh lệch", $"{(r["TienMatNopVe"] == DBNull.Value ? 0 : Convert.ToDecimal(r["TienMatNopVe"])):N0} VNĐ (Chênh lệch: {(r["ChenhLech"] == DBNull.Value ? 0 : Convert.ToDecimal(r["ChenhLech"])):N0} VNĐ)")
-                }
-            };
-            var (bytes, _) = await _pdf.GenerateAsync(model);
-            return File(bytes, "application/pdf", $"BienBanKetCa_{id}.pdf");
-        }
-
         [Authorize(Policy = AuthPolicies.SanBay)]
         [HttpGet("/Admin/CheckInQuay")]
         public IActionResult CheckInQuay(string? maChuyenBay = null, string? tuKhoa = null)
@@ -197,15 +120,5 @@ namespace QL_DatVeMayBay.Controllers
             return RedirectToAction("CheckInQuay", new { maChuyenBay, tuKhoa });
         }
 
-        [Authorize(Policy = AuthPolicies.SanBay)]
-        [HttpPost("/Admin/CheckInQuay/FlightGateAction")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> FlightGateAction(string maChuyenBay, string trangThaiMoi, string? congRaTau)
-        {
-            var (ok, msg) = await _flightOps.UpdateOperationalStatusAsync(maChuyenBay, trangThaiMoi, "Cập nhật tại quầy sân bay", congRaTau, null, null,
-                User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            TempData[ok ? "Success" : "Error"] = msg;
-            return RedirectToAction("CheckInQuay", new { maChuyenBay });
-        }
     }
 }

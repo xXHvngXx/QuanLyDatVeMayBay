@@ -5,7 +5,7 @@ using QL_DatVeMayBay.Models;
 
 namespace QL_DatVeMayBay.Services;
 
-public sealed record AdminDashboard(decimal TongDoanhThu, int TongVeDaBan, int SoChuyenMoBan, int TongKhachHang, int PendingPaymentsCount, int OverdueSlaCount, DataTable DoanhThuTheoHang, DataTable TopTuyenBay);
+public sealed record AdminDashboard(decimal TongDoanhThu, int TongVeDaBan, int SoChuyenMoBan, int TongKhachHang, int OverdueSlaCount, DataTable DoanhThuTheoHang, DataTable TopTuyenBay);
 
 public sealed class AdminReportingService
 {
@@ -18,8 +18,6 @@ public sealed class AdminReportingService
                 "SELECT COUNT(*) FROM ChuyenBay WHERE TrangThai = N'Đang mở bán' AND NgayGioBay > GETDATE()")),
         Convert.ToInt32(DatabaseHelper.ExecuteScalar(
                 "SELECT COUNT(*) FROM KhachHang")),
-        Convert.ToInt32(DatabaseHelper.ExecuteScalar(
-                "SELECT COUNT(*) FROM GiaoDichThanhToan WHERE TrangThai = N'Chờ duyệt'")),
         Convert.ToInt32(DatabaseHelper.ExecuteScalar(
                 "SELECT COUNT(*) FROM dbo.PhanCongXuLy WHERE TrangThai = N'Quá hạn'")),
         DatabaseHelper.ExecuteQuery("SELECT * FROM vw_BaoCaoDoanhThuTheoHang ORDER BY TongDoanhThuVe DESC"),
@@ -39,6 +37,4 @@ public sealed class AdminReportingService
                 new SqlParameter("@TK", string.IsNullOrWhiteSpace(tuKhoa) ? DBNull.Value : tuKhoa.Trim()));
     }
 
-    public DataTable GetEmailQueue() => DatabaseHelper.ExecuteQuery(
-        "SELECT TOP 100 * FROM dbo.HangDoiEmail ORDER BY NgayTao DESC;");
 }

@@ -16,7 +16,6 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.TongVeDaBan = dashboard.TongVeDaBan;
             ViewBag.SoChuyenMoBan = dashboard.SoChuyenMoBan;
             ViewBag.TongKhachHang = dashboard.TongKhachHang;
-            ViewBag.PendingPaymentsCount = dashboard.PendingPaymentsCount;
             ViewBag.OverdueSlaCount = dashboard.OverdueSlaCount;
             ViewBag.DoanhThuTheoHang = dashboard.DoanhThuTheoHang;
             ViewBag.TopTuyenBay = dashboard.TopTuyenBay;
@@ -36,14 +35,6 @@ namespace QL_DatVeMayBay.Controllers
             return View();
         }
 
-        [Authorize(Policy = AuthPolicies.QuanTri)]
-        [HttpGet]
-        public IActionResult EmailQueue()
-        {
-            var dt = reports.GetEmailQueue();
-            ViewBag.Emails = dt;
-            return View();
-        }
 
     }
 }

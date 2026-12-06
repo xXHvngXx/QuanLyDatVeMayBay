@@ -23,7 +23,9 @@
         @if (User.IsCustomer() && r["TrangThaiYeuCau"].ToString() == "Chờ thanh toán thêm" && r["MaGiaoDichThuThem"] != DBNull.Value)
         {
             <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" asp-route-maGD="@r["MaGiaoDichThuThem"]"
-               class="btn btn-primary btn-sm">Thanh toán phụ phí đổi vé</a>
+               class="btn btn-danger btn-sm rounded-pill px-3 fw-bold shadow-sm">
+                <i class="bi bi-qr-code-scan me-1"></i>Quét mã QR thanh toán phí đổi vé (@tongThuThem.ToString("N0")đ) →
+            </a>
         }
         <a asp-controller="Document" asp-action="ItineraryForm" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
             <i class="bi bi-file-earmark-text me-1"></i>Xem &amp; In Lịch trình bay mới

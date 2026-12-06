@@ -19,6 +19,17 @@ namespace QL_DatVeMayBay.Controllers
             _catalog = catalog;
         }
 
+        [Authorize(Policy = AuthPolicies.KhachHang)]
+        [HttpPost("/UuDai/LuuVoucher")]
+        [ValidateAntiForgeryToken]
+        public IActionResult SaveVoucher(string? maKM)
+        {
+            string code = maKM?.Trim().ToUpperInvariant() ?? "";
+            bool ok = code.Length is > 0 and <= 20 && SavedVoucherService.Save(User.GetUserId()!, code);
+            TempData[ok ? "Success" : "Error"] = ok ? "Đã lưu voucher." : "Mã ưu đãi không còn khả dụng.";
+            return RedirectToAction(nameof(Index));
+        }
+
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
         [HttpGet("/UuDai")]

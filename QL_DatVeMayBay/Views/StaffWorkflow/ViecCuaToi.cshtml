@@ -47,8 +47,8 @@
                 <div class="fs-4 fw-bold text-warning">@m.GetValueOrDefault("ChoDuyetNgoaiLe", 0)</div>
             </div>
             <div class="col-md-2">
-                <div class="small text-muted">Email lỗi / TK khóa</div>
-                <div class="fs-5 fw-bold">@m.GetValueOrDefault("EmailLoi", 0) / @m.GetValueOrDefault("TaiKhoanKhoa", 0)</div>
+                <div class="small text-muted">Tài khoản bị khóa</div>
+                <div class="fs-5 fw-bold">@m.GetValueOrDefault("TaiKhoanKhoa", 0)</div>
             </div>
             <div class="col-md-3 d-flex flex-wrap gap-2 justify-content-md-end">
                 <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">Tổng quan KPI</a>
@@ -64,30 +64,8 @@
     }
     else if (roleId == 2)
     {
-        int maCa = Convert.ToInt32(m.GetValueOrDefault("MaCaDangMo", 0));
-        <div class="row g-3 align-items-center">
-            <div class="col-md-3">
-                <div class="small text-muted">Chuyển khoản chờ duyệt</div>
-                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("CKChoDuyet", 0)</div>
-                <div class="small text-muted">Khóa tạm 10p khi nhận duyệt</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Lệnh hoàn tiền chờ chi</div>
-                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("HoanTienChoChi", 0)</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Trạng thái ca hiện tại</div>
-                <div class="fw-bold fs-5 @(maCa > 0 ? "text-success" : "text-danger")">
-                    @(maCa > 0 ? $"Đang mở ca #{maCa}" : "Chưa mở ca hôm nay")
-                </div>
-            </div>
-            <div class="col-md-3 d-flex flex-column gap-2">
-                <a href="/Admin/ThuNgan" class="btn btn-danger btn-sm rounded-pill fw-bold">Duyệt CK &amp; Chi hoàn ngay →</a>
-                <a href="/Admin/KetCa" class="btn @(maCa > 0 ? "btn-outline-success" : "btn-warning") btn-sm rounded-pill fw-bold">
-                    @(maCa > 0 ? "Kết ca & In biên bản" : "Mở ca thu ngân ngay")
-                </a>
-            </div>
-        </div>
+        <p class="mb-2">Lệnh hoàn tiền chờ chi <strong>@m.GetValueOrDefault("HoanTienChoChi", 0)</strong></p>
+        <a href="/Admin/ThuNgan?tab=hoantien" class="btn btn-danger btn-sm">Chi hoàn tiền</a>
     }
     else if (roleId == 3)
     {
@@ -134,27 +112,6 @@
             <div class="col-md-3 d-flex flex-column gap-2">
                 <a href="/Admin/YeuCau" class="btn btn-danger btn-sm rounded-pill fw-bold">Mở hàng đợi Hủy/Đổi →</a>
                 <a href="/Admin/HoTro" class="btn btn-outline-primary btn-sm rounded-pill fw-bold">Trả lời Hộp thư Chat</a>
-            </div>
-        </div>
-    }
-    else if (roleId == 5)
-    {
-        <div class="row g-3 align-items-center">
-            <div class="col-md-3">
-                <div class="small text-muted">Chuyến bay hôm nay</div>
-                <div class="fs-3 fw-bold text-primary">@m.GetValueOrDefault("ChuyenBayHomNay", 0)</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Sự cố đang mở</div>
-                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("SuCoDangMo", 0)</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Chuyến đang Hoãn / Hủy</div>
-                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("ChuyenHoanHuy", 0)</div>
-            </div>
-            <div class="col-md-3 d-flex flex-column gap-2">
-                <a href="/Admin/SuCo" class="btn btn-danger btn-sm rounded-pill fw-bold">Báo sự cố / Hoãn / Hủy →</a>
-                <a href="/Admin/VanHanh" class="btn btn-outline-dark btn-sm rounded-pill fw-bold">Điều hành lịch bay</a>
             </div>
         </div>
     }
@@ -229,7 +186,7 @@
                             "SUA_THONG_TIN" => "/Admin/YeuCau?tab=suathongtin",
                             "DUYET_CHUYEN_KHOAN" or "HOAN_TIEN" => "/Admin/ThuNgan",
                             "CHAT_HO_TRO" => $"/Admin/HoTro?maPhong={ma}",
-                            "SU_CO_CHUYEN_BAY" => "/Admin/SuCo",
+                            "SU_CO_CHUYEN_BAY" => "/Admin/ViecCuaToi",
                             _ => "/Admin/Dashboard"
                         };
                         <tr class="@(overdue ? "table-danger" : urgent ? "table-warning" : "")">

@@ -1,0 +1,18 @@
+@using System.Data
+@using QL_DatVeMayBay.Security
+@using QL_DatVeMayBay.Services
+@model string
+@if (User.IsCustomer())
+{
+    var vouchers=SavedVoucherService.List(User.GetUserId()!);
+    if (vouchers.Rows.Count>0)
+    {
+        <select aria-label="Voucher đã lưu" class="form-select form-select-sm my-2" onchange="const input=document.getElementById('@Model');if(this.value && input){input.value=this.value;if(input.id==='voucherInput'){document.getElementById('applyVoucher').click();}else{input.form.requestSubmit();}}">
+            <option value="">Chọn voucher đã lưu</option>
+            @foreach (DataRow v in vouchers.Rows)
+            {
+                <option value="@v["MaKM"]">@v["MaKM"] · @v["TenKM"]</option>
+            }
+        </select>
+    }
+}

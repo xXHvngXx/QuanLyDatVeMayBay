@@ -195,38 +195,59 @@
         window.loadFareCalendar();
     };
 
+    let calAbort = null;
     window.loadFareCalendar = async function () {
         const di = document.getElementById('sbDiSelect')?.value;
         const den = document.getElementById('sbDenSelect')?.value;
         if (!di || !den || di === den) return;
 
+        // Cập nhật nền Hero mượt mà theo sân bay đích
+        const hero = document.getElementById('skyDynamicHero');
+        if (hero) {
+            hero.style.backgroundImage = `linear-gradient(125deg, rgba(15, 23, 42, 0.78) 0%, rgba(185, 28, 28, 0.72) 55%, rgba(23, 50, 86, 0.78) 100%), url('/images/destinations/${den}.jpg')`;
+        }
+
+        const grid = document.getElementById('fareCalGrid');
+        const title = document.getElementById('calMonthTitle');
+        if (title) title.textContent = `Đang tải lịch giá ${di} → ${den}...`;
+
+        if (calAbort) { try { calAbort.abort(); } catch { } }
+        calAbort = new AbortController();
+
         const selectedDi = document.getElementById('ngayDiInput')?.value || '';
         const dataForm = new FormData(document.getElementById('searchForm'));
         const query = new URLSearchParams({ di, den, thang: calMonth, nam: calYear, soNguoi: nl + te });
         ['hangGhe', 'maHang', 'cheDoBay', 'khungGio'].forEach(k => { if (dataForm.get(k)) query.set(k, dataForm.get(k)); });
-        const res = await window.skyFetch('/Home/GiaTheoThang?' + query, { skySilent: true });
-        const grid = document.getElementById('fareCalGrid');
-        const title = document.getElementById('calMonthTitle');
-        if (!res.ok || !res.data) {
+
+        let data = null;
+        try {
+            const resp = await fetch('/Home/GiaTheoThang?' + query, { signal: calAbort.signal, cache: 'no-store' });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            data = await resp.json();
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
             if (grid) grid.replaceChildren();
             if (title) title.textContent = 'Chưa tải được lịch giá. Vui lòng thử lại.';
             return;
         }
-        const data = res.data;
+
         if (title) title.textContent = `${data.tenThang} (${data.di} → ${data.den})`;
         if (!grid) return;
         grid.innerHTML = '';
         if (!data.days || data.days.length === 0) return;
-        const firstDow = (new Date(data.days[0].ngay).getDay() + 6) % 7;
-        for (let b = 0; b < firstDow; b++) grid.innerHTML += '<div></div>';
+
+        const firstDow = (new Date(data.days[0].ngay + 'T00:00:00').getDay() + 6) % 7;
+        let html = '';
+        for (let b = 0; b < firstDow; b++) html += '<div></div>';
         data.days.forEach(d => {
             const dis = !d.giaThapNhat || d.soChuyenBay <= 0;
-            const cls = ['cal-day', dis ? 'disabled' : '', d.laNgayReNhat ? 'cheapest' : '', d.ngay === selectedDi ? 'selected' : ''].join(' ');
+            const cls = ['cal-day', 'sky-fade-item', dis ? 'disabled' : '', d.laNgayReNhat ? 'cheapest' : '', d.ngay === selectedDi ? 'selected' : ''].join(' ');
             const p = d.giaRutGon
                 ? `<div class="fw-bold ${d.laNgayReNhat ? 'text-success' : 'text-danger'}">${window.escapeHtml(d.giaRutGon)}</div>`
-                : '<div class="small">—</div>';
-            grid.innerHTML += `<div class="${cls}" ${dis ? '' : `onclick="pickCalendarDate('${d.ngay}')"`}><div>${d.ngayTrongThang}</div>${p}</div>`;
+                : '<div class="small text-muted">—</div>';
+            html += `<div class="${cls}" ${dis ? '' : `onclick="pickCalendarDate('${d.ngay}')"`}><div class="small fw-semibold">${d.ngayTrongThang}</div>${p}</div>`;
         });
+        grid.innerHTML = html;
     };
 
     window.selectNearbyDate = function (id, iso) {

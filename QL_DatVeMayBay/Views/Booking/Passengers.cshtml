@@ -111,7 +111,7 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-bold" id="docNumLbl_@i">@initialDocLabel</label>
-                                <input type="text" name="passengers[@i].SoGiayTo" id="docNumInput_@i" class="form-control text-uppercase" required placeholder="@initialDocPlaceholder" />
+                                <input type="text" name="passengers[@i].SoGiayTo" id="docNumInput_@i" class="form-control text-uppercase" required pattern="@(initialDocType == "CCCD" ? "[0-9]{12}" : null)" inputmode="@(initialDocType == "CCCD" ? "numeric" : "text")" placeholder="@initialDocPlaceholder" />
                             </div>
                             <div class="col-md-4" id="passportExpCol_@i" style="display:@(initialDocType == "Hộ chiếu" ? "block" : "none")">
                                 <label class="form-label small fw-bold">Ngày hết hạn Hộ chiếu *</label>
@@ -176,6 +176,18 @@
         const lbl = document.getElementById('docNumLbl_' + idx);
         const inp = document.getElementById('docNumInput_' + idx);
         const expCol = document.getElementById('passportExpCol_' + idx);
+
+        if (type === 'CCCD') {
+            inp.pattern = '[0-9]{12}';
+            inp.inputMode = 'numeric';
+            inp.maxLength = 12;
+            inp.title = 'Nhập đúng 12 chữ số CCCD';
+        } else {
+            inp.removeAttribute('pattern');
+            inp.removeAttribute('maxlength');
+            inp.removeAttribute('title');
+            inp.inputMode = 'text';
+        }
 
         if (type === 'Hộ chiếu') {
             lbl.textContent = 'Số Hộ chiếu *';

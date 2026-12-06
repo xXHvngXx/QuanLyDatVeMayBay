@@ -17,7 +17,7 @@
         {
             ("hanhDong", "Hành động", "text", (string?)ViewBag.HanhDong, "VD: LOGIN, IDOR, APPROVE...", "col-sm-6 col-md-3", null),
             ("bang", "Bảng tác động", "text", (string?)ViewBag.Bang, "VD: VeMayBay, NhanVien...", "col-sm-6 col-md-3", null),
-            ("tuKhoa", "Từ khóa (Người / Khóa bản ghi)", "text", (string?)ViewBag.TuKhoa, "VD: NV001, PNR...", "col-md-4", null)
+            ("tuKhoa", "Từ khóa người thực hiện", "text", (string?)ViewBag.TuKhoa, "VD: NV001, PNR...", "col-md-4", null)
         }
     );
 }
@@ -35,8 +35,7 @@
                         <th>Thời gian</th>
                         <th>Người thực hiện</th>
                         <th>Hành động</th>
-                        <th>Bảng / Khóa</th>
-                        <th>Giá trị cũ → Mới</th>
+                        <th>Bảng</th>
                         <th>IP</th>
                     </tr>
                 </thead>
@@ -52,18 +51,8 @@
                                 <strong>@r["TenNguoiThucHien"]</strong>
                                 <div class="text-muted sky-xs-text">@r["MaNguoiThucHien"]</div>
                             </td>
-                            <td><span class="badge @(isAlert ? "bg-danger" : "bg-primary")">@actionName</span></td>
-                            <td><code>@r["BangTacDong"]</code> / <strong>@r["KhoaBanGhi"]</strong></td>
-                            <td class="sky-audit-diff">
-                                @if (r["GiaTriCu"] != DBNull.Value)
-                                {
-                                    <div class="text-muted">Cũ: <code>@r["GiaTriCu"]</code></div>
-                                }
-                                @if (r["GiaTriMoi"] != DBNull.Value)
-                                {
-                                    <div>Mới: <code>@r["GiaTriMoi"]</code></div>
-                                }
-                            </td>
+                            <td><span class="badge @(isAlert ? "bg-danger" : "bg-primary")">@ActionLabel(actionName)</span></td>
+                            <td>@TableLabel(r["BangTacDong"].ToString() ?? "")</td>
                             <td class="text-nowrap"><code>@r["DiaChiIP"]</code></td>
                         </tr>
                     }
@@ -78,3 +67,33 @@
 </div>
 
 <partial name="_Pager" />
+
+@functions {
+    private static string ActionLabel(string code) => code.Split('_')[0] switch
+    {
+        "CREATE" or "ADD" or "REGISTER" or "INSERT" => "Thêm",
+        "SAVE" or "EDIT" => "Chỉnh sửa",
+        "UPDATE" or "CHANGE" or "TOGGLE" => "Cập nhật",
+        "DELETE" or "REMOVE" => "Xóa",
+        "APPROVE" or "CONFIRM" => "Phê duyệt",
+        "REJECT" => "Từ chối",
+        "LOGIN" => code.Contains("FAIL") ? "Đăng nhập thất bại" : "Đăng nhập",
+        "LOGOUT" => "Đăng xuất",
+        "SUBMIT" or "REQUEST" => "Gửi yêu cầu",
+        _ => "Ghi nhận thao tác"
+    };
+
+    private static string TableLabel(string table) => table switch
+    {
+        "HoaDon" => "Bảng hóa đơn",
+        "YeuCauHuyDoiVe" => "Bảng yêu cầu đổi/hủy vé",
+        "YeuCauSuaThongTin" => "Bảng yêu cầu sửa thông tin",
+        "VeMayBay" => "Bảng vé máy bay",
+        "NhanVien" => "Bảng nhân viên",
+        "KhachHang" => "Bảng khách hàng",
+        "GiaoDichThanhToan" => "Bảng giao dịch thanh toán",
+        "Auth" => "Xác thực tài khoản",
+        "" => "—",
+        _ => "Bảng " + table
+    };
+}

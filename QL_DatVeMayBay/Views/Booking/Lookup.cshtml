@@ -1,31 +1,35 @@
 @using System.Data
 @using QL_DatVeMayBay.Security
 @{
-    ViewData["Title"] = "Tra cứu vé / Mã đặt chỗ (PNR)";
+    ViewData["Title"] = "Chi tiết đơn đặt chỗ";
     var don = ViewBag.DonDatCho as DataRow;
     var reviews = ViewBag.ReviewOptions as List<QL_DatVeMayBay.Models.FlightReviewOption> ?? [];
     bool isAuth = ViewBag.CanMutate == true;
     bool isKH = isAuth && User.IsCustomer();
 }
 
-<div class="container my-4 my-md-5">
-    <partial name="_LookupSearchForm" />
+<div class="container my-4 my-md-5 sky-fade-section">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <a asp-controller="BookingLookup" asp-action="MyBookings" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+            <i class="bi bi-arrow-left me-1"></i>Quay lại Chuyến bay của tôi
+        </a>
+    </div>
 
     @if (don != null)
     {
         <div class="card card-modern border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4">
-            <partial name="_LookupActionCards" />
-            <partial name="_LookupTicketList" />
+            <partial name="~/Views/Booking/_LookupActionCards.cshtml" />
+            <partial name="~/Views/Booking/_LookupTicketList.cshtml" />
         </div>
 
         @foreach (var review in reviews)
         {
-            <partial name="_FlightReview" model="review" />
+            <partial name="~/Views/Booking/_FlightReview.cshtml" model="review" />
         }
 
         @if (isKH)
         {
-            <partial name="_LookupModals" />
+            <partial name="~/Views/Booking/_LookupModals.cshtml" />
         }
     }
 </div>

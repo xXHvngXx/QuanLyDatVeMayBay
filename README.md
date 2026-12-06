@@ -1,5 +1,7 @@
 <img src="docs/skyvn_banner.svg" alt="SkyVN Air" width="100%" />
 
+Xem [phạm vi hiện tại, nâng cấp SQL và cấu hình VietQR tự động](docs/SIMPLIFIED_BOOKING.md).
+
 # Hệ Thống Quản Lý Đặt Vé Máy Bay Nội Địa Việt Nam — SkyVN Air V4 (`QL_DatVeMayBay`)
 
 Đồ án môn **Phân tích Thiết kế Hệ thống Thông tin (PTTK HTTT) — Nhóm 10 (HUIT)** xây dựng trên nền tảng **ASP.NET Core MVC (.NET 8) + SQL Server (ADO.NET / Stored Procedures) + SignalR + QuestPDF + QRCoder**.
@@ -14,32 +16,23 @@ Bản V4 dùng để trình diễn và kiểm thử đồ án với sáu vai tr�
 - .NET 8 SDK
 - SQL Server 2019 / 2022 (hoặc SQL Express) + `sqlcmd` / SSMS
 
-### Bước 1: Khởi tạo hoặc nâng cấp cơ sở dữ liệu
-Profile Development mặc định kết nối CSDL `QL_DatVeMayBay` trên instance SQL Server `.` bằng xác thực Windows. Dùng cùng tên instance khi chạy `sqlcmd` và khi cấu hình ứng dụng.
-
-- **Dựng CSDL V4_010 mới và nạp dữ liệu mẫu (Khuyến nghị — 1 file hợp nhất duy nhất)**
-  File `QL_DatVeMayBay\Database\QL_DatVeMayBay.sql` đã hợp nhất sạch toàn bộ cấu trúc và dữ liệu từ nền gốc + các migration `V3_001` → `V4_010` (**46 bảng, 2 Table Type, 6 View, 5 Function, 6 Trigger, 16 Stored Procedure**). Cài mới chỉ cần chạy đúng 1 lệnh này, không cần chạy thêm file trong `Migrations\`:
+### Bước 1: Khởi tạo cơ sở dữ liệu (1 file SQL duy nhất)
+Thư mục `QL_DatVeMayBay\Database` chỉ gồm **duy nhất 1 file `QL_DatVeMayBay.sql`** đã hợp nhất toàn bộ cấu trúc, bảng, view, function, trigger, stored procedure và dữ liệu mẫu.
+- Mở `QL_DatVeMayBay\Database\QL_DatVeMayBay.sql` bằng **SSMS** và bấm **Execute (F5)**, hoặc chạy 1 lệnh trong PowerShell:
   ```powershell
-  sqlcmd -S "." -E -C -b -I -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
+  sqlcmd -S "." -E -C -b -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
   ```
-- **Nâng cấp CSDL đời cũ đang có dữ liệu (giữ nguyên thư mục `Migrations\`):** tạo bản sao lưu rồi chạy các file nâng cấp tăng dần `V4_008`, `V4_009`, `V4_010` theo thứ tự trên đúng CSDL đích (nếu CSDL còn trước V3, áp dụng đủ `V3_001` → `V3_007` trước). Các script đều idempotent, hỗ trợ chạy lại.
-  ```powershell
-  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_008_ExchangeRefundPayment.sql"
-  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_009_VoucherInsuranceComplaints.sql"
-  sqlcmd -S "." -E -C -b -I -f 65001 -d "QL_DatVeMayBay" -i "QL_DatVeMayBay\Database\Migrations\V4_010_WordWorkflowParity.sql"
-  ```
+- Ở môi trường Development, ứng dụng tự động dò chuỗi kết nối trên máy tính hiện tại theo thứ tự: `DefaultConnection` đã cấu hình → `.` → `.\SQLEXPRESS` → `(localdb)\MSSQLLocalDB`.
 
 Chạy script hợp nhất `QL_DatVeMayBay.sql` sẽ xóa và tạo lại CSDL cùng tên. Kết quả kiểm tra từng dòng và đối chiếu Word nằm trong [UAT ngày 04/12](docs/UAT_2026-12-04.md).
 
-**Máy dùng SQL Express.** Thay `-S "."` bằng `-S ".\SQLEXPRESS"` trong các lệnh SQL. Đặt chuỗi kết nối trong phiên PowerShell dùng để chạy ứng dụng.
+**Máy dùng SQL Express hoặc LocalDB.** Thay `-S "."` bằng `-S ".\SQLEXPRESS"` hoặc `-S "(localdb)\MSSQLLocalDB"` khi chạy `sqlcmd`. Bạn cũng có thể tự chỉ định chuỗi kết nối bằng biến môi trường:
 
 ```powershell
 $env:ConnectionStrings__DefaultConnection = 'Server=.\SQLEXPRESS;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True'
 ```
 
-Với instance hoặc tên CSDL khác, thay `Server` và `Database` bằng giá trị tương ứng. Khi trang chủ báo chưa tải được dữ liệu, kiểm tra `/health` để xác nhận kết nối, rồi kiểm tra CSDL đã được cài hoặc nâng cấp đến V4_010. Thuộc tính `TrustServerCertificate=True` trong ví dụ dùng cho môi trường phát triển cục bộ.
-
-Với cơ sở dữ liệu hiện hữu, chạy `QL_DatVeMayBay/Database/BackendCleanupUpgrade.sql` để bổ sung khóa phí đổi vé và nâng cấp các đối tượng SQL liên quan mà giữ dữ liệu.
+Với instance hoặc tên CSDL khác, thay `Server` và `Database` bằng giá trị tương ứng. Khi trang chủ báo chưa tải được dữ liệu, kiểm tra `/health` để xác nhận kết nối. Thuộc tính `TrustServerCertificate=True` trong ví dụ dùng cho môi trường phát triển cục bộ.
 
 Cấu hình chuỗi kết nối và bí mật thanh toán bằng biến môi trường PowerShell.
 

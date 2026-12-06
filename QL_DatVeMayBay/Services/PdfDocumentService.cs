@@ -42,20 +42,49 @@ namespace QL_DatVeMayBay.Services
             QuestPDF.Settings.License = LicenseType.Community;
             QuestPDF.Settings.UseSystemFonts = true;
 
-            string fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-            string[] arialFiles = { "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" };
-            bool registered = false;
-            foreach (var f in arialFiles)
+            string appFontsDir = Path.Combine(AppContext.BaseDirectory, "App_Data", "fonts");
+            string contentFontsDir = Path.Combine(Directory.GetCurrentDirectory(), "App_Data", "fonts");
+            string sysFontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            string[] searchDirs = { appFontsDir, contentFontsDir, sysFontsDir, "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/truetype/noto", "/Library/Fonts" };
+
+            (string Family, string[] Files)[] candidates =
             {
-                string full = Path.Combine(fontsDir, f);
-                if (File.Exists(full))
+                ("Arial", new[] { "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" }),
+                ("Segoe UI", new[] { "segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf" }),
+                ("Tahoma", new[] { "tahoma.ttf", "tahomabd.ttf" }),
+                ("DejaVu Sans", new[] { "DejaVuSans.ttf", "DejaVuSans-Bold.ttf" }),
+                ("Liberation Sans", new[] { "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf" }),
+                ("Noto Sans", new[] { "NotoSans-Regular.ttf", "NotoSans-Bold.ttf" })
+            };
+
+            string resolved = "Lato";
+            foreach (var (family, files) in candidates)
+            {
+                bool registeredAny = false;
+                foreach (var dir in searchDirs.Where(d => !string.IsNullOrWhiteSpace(d) && Directory.Exists(d)))
                 {
-                    using var fs = File.OpenRead(full);
-                    FontManager.RegisterFontFromStream(fs);
-                    registered = true;
+                    foreach (var f in files)
+                    {
+                        string full = Path.Combine(dir, f);
+                        if (File.Exists(full))
+                        {
+                            try
+                            {
+                                using var fs = File.OpenRead(full);
+                                FontManager.RegisterFontFromStream(fs);
+                                registeredAny = true;
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                if (registeredAny)
+                {
+                    resolved = family;
+                    break;
                 }
             }
-            _fontFamily = registered ? "Arial" : "Lato";
+            _fontFamily = resolved;
         }
 
         public PdfDocumentService(IConfiguration config)

@@ -1,34 +1,19 @@
 @using System.Data
 @{
     Layout = "_StaffLayout";
-    ViewData["Title"] = "Thu ngân — Đối soát & Hoàn tiền";
-    string tab = ViewBag.Tab ?? "vietqr";
+    ViewData["Title"] = "Chi hoàn tiền";
+    string tab = "hoantien";
     string queueUrl = Context.Request.Path + Context.Request.QueryString;
     string filterState = (string?)ViewBag.FilterState ?? "";
 
-    string[] statuses = tab switch
-    {
-        "hoantien" => ["Chờ chi", "Đã chi"],
-        "vat" => ["Chưa xuất", "Đã xuất VAT", "Đã hủy/điều chỉnh"],
-        _ => ["Chờ duyệt", "Chờ thanh toán", "Thành công", "Thất bại", "Hết hạn", "Đã hủy"]
-    };
-
-    var tabs = new[]
-    {
-        ("vietqr", "Đối soát VietQR", "bi-qr-code-scan"),
-        ("vat", "Hóa đơn VAT", "bi-receipt"),
-        ("hoantien", "Hoàn tiền", "bi-arrow-counterclockwise")
-    };
-
-    var transfers = ViewBag.TransferQueue as DataTable;
+    string[] statuses = ["Chờ chi", "Đã chi"];
     var refunds = ViewBag.RefundQueue as DataTable;
 
-    ViewData["HeaderTitle"] = "Bàn làm việc Thu ngân";
+    ViewData["HeaderTitle"] = "Chi hoàn tiền";
     ViewData["HeaderIcon"] = "bi-cash-coin";
-    ViewData["HeaderSubtitle"] = "Đối soát chuyển khoản VietQR (khóa tạm 10 phút), xuất hóa đơn VAT 72h và chi hoàn tiền đã duyệt.";
+    ViewData["HeaderSubtitle"] = "Theo dõi và xác nhận các khoản hoàn tiền đã duyệt.";
     ViewData["HeaderActions"] = new (string, string, string, string?)[]
     {
-        ("Mở / Kết ca", "/Admin/KetCa", "btn-outline-danger fw-semibold", "bi-journal-check"),
         ("Báo cáo doanh thu", "/Admin/RevenueReport", "btn-outline-secondary", "bi-graph-up-arrow")
     };
 
@@ -55,24 +40,9 @@
 
 <partial name="_PageHeader" />
 
-<!-- 3 TAB NGHIỆP VỤ THU NGÂN -->
-<nav class="sky-staff-tabs nav nav-tabs mb-3" aria-label="Nghiệp vụ thu ngân">
-    @foreach (var item in tabs)
-    {
-        <a class="nav-link @(tab == item.Item1 ? "active" : "")" href="/Admin/ThuNgan?tab=@item.Item1">
-            <i class="bi @item.Item3 me-1" aria-hidden="true"></i>@item.Item2
-        </a>
-    }
-</nav>
-
 <partial name="_FilterBar" model="filterModel" />
 
-@if (tab == "vat")
-{
-    <partial name="_VatQueue" />
-}
-else if (tab == "hoantien")
-{
+
     <div class="card card-modern p-3">
         <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
             <h2 class="h6 fw-bold text-danger mb-0"><i class="bi bi-arrow-counterclockwise me-1"></i>Danh sách lệnh chi hoàn tiền</h2>
@@ -142,110 +112,5 @@ else if (tab == "hoantien")
             <partial name="_EmptyState" model='("Chưa có lệnh hoàn tiền nào theo bộ lọc.", "Các yêu cầu hủy vé sau khi CSKH phê duyệt sẽ tự động xuất hiện tại đây.", "bi-arrow-counterclockwise")' />
         }
     </div>
-}
-else
-{
-    <div class="card card-modern p-3">
-        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-            <h2 class="h6 fw-bold text-primary mb-0"><i class="bi bi-qr-code me-1"></i>Danh sách đối soát chuyển khoản VietQR</h2>
-            <span class="small text-muted">Nhận khóa tạm 10 phút trước khi duyệt để chống duyệt trùng</span>
-        </div>
-        @if (transfers != null && transfers.Rows.Count > 0)
-        {
-            <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Giao dịch / PNR</th>
-                            <th>Khách hàng</th>
-                            <th class="text-end">Số tiền / Nội dung</th>
-                            <th>Biên lai</th>
-                            <th>Khóa xử lý</th>
-                            <th>Trạng thái &amp; Duyệt</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (DataRow g in transfers.Rows)
-                        {
-                            string tt = g["TrangThai"].ToString()!;
-                            string lockBy = g["TenNVDangXuLy"].ToString() ?? "";
-                            <tr>
-                                <td class="text-nowrap">
-                                    <strong>@g["MaGiaoDich"]</strong>
-                                    <div class="text-danger fw-semibold">@g["MaDatCho"] <span class="text-muted fw-normal">(@g["LoaiGiaoDich"])</span></div>
-                                </td>
-                                <td>
-                                    <div class="fw-semibold">@g["TenKH"]</div>
-                                    <div class="text-muted">@g["SDT"]</div>
-                                </td>
-                                <td class="text-end">
-                                    <strong class="text-danger text-nowrap">@Convert.ToDecimal(g["SoTien"]).ToString("N0")đ</strong>
-                                    <div class="text-muted sky-xs-text">@g["NoiDungCK"]</div>
-                                </td>
-                                <td class="text-nowrap">
-                                    @if (g["AnhChuyenKhoanUrl"] != DBNull.Value && !string.IsNullOrEmpty(g["AnhChuyenKhoanUrl"].ToString()))
-                                    {
-                                        <a href="@g["AnhChuyenKhoanUrl"]" target="_blank" class="btn btn-sm btn-outline-info">Xem ảnh</a>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted">Chưa gửi</span>
-                                    }
-                                </td>
-                                <td class="text-nowrap">
-                                    @if (tt == "Chờ duyệt")
-                                    {
-                                        if (!string.IsNullOrEmpty(lockBy))
-                                        {
-                                            <div class="mb-1"><span class="badge bg-info text-dark">@lockBy</span></div>
-                                        }
-                                        <form method="post" action="/Admin/ThuNgan/LockTransfer">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="returnUrl" value="@queueUrl" />
-                                            <input type="hidden" name="maGiaoDich" value="@g["MaGiaoDich"]" />
-                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Nhận khóa</button>
-                                        </form>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted">—</span>
-                                    }
-                                </td>
-                                <td>
-                                    <div class="mb-1">
-                                        <span class="badge @(tt == "Thành công" ? "bg-success" : tt == "Chờ duyệt" ? "bg-warning text-dark" : "bg-secondary")">@tt</span>
-                                    </div>
-                                    @if (tt == "Chờ duyệt")
-                                    {
-                                        <form method="post" asp-controller="StaffWorkflow" asp-action="ApprovePayment" class="d-flex flex-wrap gap-1 align-items-center">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="returnUrl" value="@queueUrl" />
-                                            <input type="hidden" name="maGiaoDich" value="@g["MaGiaoDich"]" />
-                                            <button type="submit" name="chapNhan" value="true" class="btn btn-sm btn-success fw-semibold">Duyệt</button>
-                                            <select name="lyDoTuChoi" class="form-select form-select-sm sky-w-150" aria-label="Lý do từ chối">
-                                                <option value="Ảnh biên lai mờ, không rõ mã giao dịch">Ảnh mờ / không rõ</option>
-                                                <option value="Số tiền chuyển khoản không khớp tổng đơn">Sai số tiền CK</option>
-                                                <option value="Chưa ghi nhận tiền vào tài khoản ngân hàng">Chưa nhận tiền</option>
-                                            </select>
-                                            <button type="submit" name="chapNhan" value="false" class="btn btn-sm btn-outline-danger">Từ chối</button>
-                                        </form>
-                                    }
-                                    else if (!string.IsNullOrEmpty(g["TenNVDuyet"].ToString()))
-                                    {
-                                        <div class="text-muted sky-xs-text">Duyệt: @g["TenNVDuyet"]</div>
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-        else
-        {
-            <partial name="_EmptyState" model='("Chưa có giao dịch VietQR nào theo bộ lọc.", "Thử đổi trạng thái hoặc khoảng ngày lọc để xem các giao dịch khác.", "bi-qr-code")' />
-        }
-    </div>
-}
 
 <partial name="_Pager" />

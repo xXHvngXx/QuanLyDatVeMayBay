@@ -64,15 +64,6 @@ namespace QL_DatVeMayBay.Controllers
             return View("~/Views/StaffWorkflow/ChiTietYeuCau.cshtml");
         }
 
-        [Authorize(Policy = AuthPolicies.CSKH)]
-        [HttpPost("/Admin/YeuCau/Accept")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AcceptRequest(int maYeuCau)
-        {
-            var res = await _refund.StaffAcceptRequestAsync(maYeuCau, User.GetUserId()!, User.GetDisplayName(), ClientIp());
-            TempData[res.Ok ? "Success" : "Error"] = res.Message;
-            return RedirectToAction("ChiTietYeuCau", new { id = maYeuCau });
-        }
 
         [Authorize(Policy = AuthPolicies.CSKH)]
         [HttpPost("/Admin/YeuCau/RequestMoreInfo")]
