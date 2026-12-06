@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # Đặt vé nội địa sau khi rút gọn
 
 ## Nâng cấp cơ sở dữ liệu hiện có

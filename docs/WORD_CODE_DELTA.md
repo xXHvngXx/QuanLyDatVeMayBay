@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # Đối chiếu Sai khác giữa Báo cáo Word (`Nhom10_QLDatVeMayBay.docx`) và Mã nguồn (`QL_DatVeMayBay`)
 
 - **Ngày tổng hợp:** 06/12/2026

@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # BẢNG ĐỐI CHIẾU BÁO CÁO WORD (`Nhom10_QLDatVeMayBay.docx`) VÀ MÃ NGUỒN SKYVN AIR V3
 
 - **Tệp báo cáo chính:** `D:\Phân tích thiết kế hệ thống thông tin\Đồ án Quản lý đặt vé máy bay\Nhom10_QLDatVeMayBay.docx`
