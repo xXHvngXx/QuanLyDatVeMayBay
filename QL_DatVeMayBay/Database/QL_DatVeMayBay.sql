@@ -2,7 +2,7 @@
 -- HỆ THỐNG: QUẢN LÝ ĐẶT VÉ MÁY BAY SKYVN AIR — PHIÊN BẢN HỢP NHẤT V4_010 (FULL FRESH BUILD)
 -- SQL Server 2019/2022+ | ADO.NET Stored Procedures | Transactional Concurrency | Filtered Indexes
 -- Hợp nhất đầy đủ & đồng bộ toàn bộ cấu trúc từ nền gốc + Migrations V3_001 → V4_010:
---   46 Bảng | 2 Table Types | 6 Views | 6 Functions | 6 Triggers | 21 Stored Procedures | Dữ liệu mẫu V4
+--   46 Bảng | 2 Table Types | 6 Views | 5 Functions | 6 Triggers | 16 Stored Procedures | Dữ liệu mẫu V4
 -- ====================================================================================================
 SET NOCOUNT ON;
 SET ANSI_NULLS ON;
