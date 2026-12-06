@@ -1,28 +1,35 @@
 @model QL_DatVeMayBay.Models.FlightReviewOption
 @{
     bool fromMyBookings = ViewContext.RouteData.Values["action"]?.ToString() == "MyBookings";
+    string safeKey = $"{Model.BookingCode}_{Model.FlightCode}".Replace("-", "_");
 }
-<form method="post" asp-controller="BookingLookup" asp-action="SubmitReview" class="card card-body mt-3">
-    <h6 class="fw-bold">Đánh giá chuyến @Model.FlightCode (@Model.Origin → @Model.Destination)</h6>
+<form method="post" asp-controller="BookingLookup" asp-action="SubmitReview" class="card card-modern border-warning-subtle p-3 mb-3" data-sky-lock-submit="Đang gửi đánh giá...">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <h6 class="fw-bold mb-0">
+            <i class="bi bi-star-fill text-warning me-1" aria-hidden="true"></i>
+            Gửi đánh giá chuyến <span class="text-danger">@Model.FlightCode</span> (@Model.Origin → @Model.Destination)
+        </h6>
+        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">PNR @Model.BookingCode</span>
+    </div>
     <input type="hidden" name="maDatCho" value="@Model.BookingCode" />
     <input type="hidden" name="maChuyenBay" value="@Model.FlightCode" />
     <input type="hidden" name="fromMyBookings" value="@(fromMyBookings ? "true" : "false")" />
-    <div class="row g-2">
-        <div class="col-md-2">
-            <label class="form-label" for="stars_@Model.FlightCode">Điểm đánh giá</label>
-            <select id="stars_@Model.FlightCode" name="soSao" class="form-select" required>
+    <div class="row g-2 align-items-end">
+        <div class="col-sm-4 col-md-3 col-lg-2">
+            <label class="form-label small fw-semibold mb-1" for="stars_@safeKey">Điểm đánh giá</label>
+            <select id="stars_@safeKey" name="soSao" class="form-select form-select-sm" required>
                 @for (int score = 5; score >= 1; score--)
                 {
                     <option value="@score">@score sao</option>
                 }
             </select>
         </div>
-        <div class="col-md">
-            <label class="form-label" for="comment_@Model.FlightCode">Nhận xét</label>
-            <input id="comment_@Model.FlightCode" name="binhLuan" maxlength="500" class="form-control" />
+        <div class="col-sm-8 col-md">
+            <label class="form-label small fw-semibold mb-1" for="comment_@safeKey">Nhận xét trải nghiệm chuyến bay</label>
+            <input id="comment_@safeKey" name="binhLuan" maxlength="500" class="form-control form-control-sm" placeholder="Chia sẻ trải nghiệm check-in, tiếp viên, đúng giờ..." />
         </div>
-        <div class="col-md-auto align-self-end">
-            <button type="submit" class="btn btn-outline-primary">Gửi đánh giá</button>
+        <div class="col-md-auto">
+            <button type="submit" class="btn btn-sm btn-warning fw-bold px-3 w-100">Gửi đánh giá</button>
         </div>
     </div>
 </form>

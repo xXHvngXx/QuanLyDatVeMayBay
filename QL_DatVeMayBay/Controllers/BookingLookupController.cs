@@ -50,7 +50,24 @@ namespace QL_DatVeMayBay.Controllers
             await conn.OpenAsync();
 
             var list = new List<Dictionary<string, object>>();
-            using (var cmd = new SqlCommand("SELECT v.* FROM vw_LichSuDatVeKhachHang v WHERE v.MaKH = @MaKH ORDER BY v.NgayDat DESC;", conn))
+            using (var cmd = new SqlCommand(@"
+                SELECT v.*,
+                       CASE WHEN EXISTS (
+                           SELECT 1 FROM dbo.VeMayBay vm
+                           JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = vm.MaChuyenBay
+                           WHERE vm.MaDatCho = v.MaDatCho
+                             AND vm.TrangThai NOT IN (N'Đã hủy', N'Đã đổi')
+                       ) AND NOT EXISTS (
+                           SELECT 1 FROM dbo.VeMayBay vm
+                           JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = vm.MaChuyenBay
+                           WHERE vm.MaDatCho = v.MaDatCho
+                             AND vm.TrangThai NOT IN (N'Đã hủy', N'Đã đổi')
+                             AND cb.NgayGioBay > GETDATE()
+                             AND cb.TrangThai NOT IN (N'Đã cất cánh', N'Đã hạ cánh')
+                       ) THEN 1 ELSE 0 END AS DaKhoiHanh
+                FROM vw_LichSuDatVeKhachHang v
+                WHERE v.MaKH = @MaKH
+                ORDER BY v.NgayDat DESC;", conn))
             {
                 cmd.Parameters.AddWithValue("@MaKH", maKH);
                 using var rd = await cmd.ExecuteReaderAsync();
@@ -248,7 +265,7 @@ namespace QL_DatVeMayBay.Controllers
             var dtCB = new DataTable();
             using (var daCB = new SqlDataAdapter(@"
                 WITH Available AS (
-                    SELECT v.MaVe, cb.MaChuyenBay, cb.MaTuyenBay, cb.MaSanBayDi, cb.MaSanBayDen, cb.NgayGioBay,
+                    SELECT v.MaVe, cb.MaChuyenBay, cb.MaTuyenBay, cb.MaSanBayDi, cb.MaSanBayDen, cb.NgayGioBay, cb.LaTuyenQuocTe,
                            ROW_NUMBER() OVER (PARTITION BY v.MaVe ORDER BY cb.NgayGioBay, cb.MaChuyenBay) AS Position
                     FROM dbo.VeMayBay v
                     JOIN dbo.ChuyenBay oldFlight ON oldFlight.MaChuyenBay = v.MaChuyenBay
@@ -277,7 +294,13 @@ namespace QL_DatVeMayBay.Controllers
             }
             ViewBag.ChuyenBayKhac = dtCB;
             if (dtCB.Rows.Count > 0)
+            {
                 ViewBag.ExchangeFee = await _pricingService.GetExchangeFeeAsync();
+                ViewBag.DomesticAdultTax = await _pricingService.GetTaxFeeAsync(false, "Người lớn");
+                ViewBag.DomesticChildTax = await _pricingService.GetTaxFeeAsync(false, "Trẻ em");
+                ViewBag.IntlAdultTax = await _pricingService.GetTaxFeeAsync(true, "Người lớn");
+                ViewBag.IntlChildTax = await _pricingService.GetTaxFeeAsync(true, "Trẻ em");
+            }
             if (User.IsCustomer() && isOwnerOrStaff)
                 ViewBag.ReviewOptions = await BookingReviewQueries.LoadReviewOptionsAsync(conn, User.GetUserId()!, pnr);
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();

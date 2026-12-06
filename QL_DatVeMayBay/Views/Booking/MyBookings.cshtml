@@ -7,16 +7,15 @@
 
 <div class="container py-4">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h3 class="fw-bold mb-0"><i class="bi bi-briefcase-fill text-danger me-2"></i>Quản lý vé đã đặt &amp; Dịch vụ bổ sung</h3>
+        <h3 class="fw-bold mb-0"><i class="bi bi-briefcase-fill text-danger me-2"></i>Chuyến bay của tôi</h3>
         <a asp-controller="BookingLookup" asp-action="Lookup" class="btn btn-outline-primary btn-sm rounded-pill px-3">
             Tra cứu theo PNR / SĐT
         </a>
     </div>
 
-
     @if (bookings.Count == 0)
     {
-        <div class="alert alert-info rounded-4 p-4 text-center">Bạn chưa có đơn đặt chỗ nào.</div>
+        <partial name="_EmptyState" model='("Bạn chưa có đơn đặt chỗ nào.", "Hãy tìm chuyến bay nội địa và đặt vé ngay để theo dõi hành trình tại đây.", "bi-briefcase")' />
     }
 
     @foreach (var b in bookings)
@@ -25,17 +24,24 @@
         string st = b["TrangThaiDonHang"].ToString()!;
         bool daTT = st == "Đã thanh toán";
         bool duocXuatHD = Convert.ToInt32(b["DuocXuatHoaDon72h"]) == 1;
+        bool daKhoiHanh = b.TryGetValue("DaKhoiHanh", out var dkh) && Convert.ToInt32(dkh) == 1;
 
-        <div class="card shadow-sm border-0 rounded-4 mb-3 p-4 bg-white">
+        <div class="card card-modern shadow-sm border-0 rounded-4 mb-3 p-3 p-md-4 bg-white">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                 <div>
-                    <span class="badge bg-danger fs-6">@pnr</span>
-                    <span class="badge bg-secondary">@b["LoaiHanhTrinh"]</span>
-                    @if (Convert.ToBoolean(b["LaHanhTrinhQuaCanh"]))
-                    {
-                        <span class="badge bg-warning text-dark">Có nối chuyến</span>
-                    }
-                    <span class="badge @(daTT ? "bg-success" : st == "Chờ duyệt thanh toán" ? "bg-info text-dark" : st == "Chờ thanh toán" ? "bg-warning text-dark" : "bg-secondary")">@st</span>
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                        <span class="badge bg-danger fs-6">@pnr</span>
+                        <span class="badge bg-secondary">@b["LoaiHanhTrinh"]</span>
+                        @if (Convert.ToBoolean(b["LaHanhTrinhQuaCanh"]))
+                        {
+                            <span class="badge bg-warning text-dark">Có nối chuyến</span>
+                        }
+                        <span class="badge @(daTT ? "bg-success" : st == "Chờ duyệt thanh toán" ? "bg-info text-dark" : st == "Chờ thanh toán" ? "bg-warning text-dark" : "bg-secondary")">@st</span>
+                        @if (daKhoiHanh)
+                        {
+                            <span class="badge bg-secondary"><i class="bi bi-airplane-engines me-1"></i>Đã khởi hành</span>
+                        }
+                    </div>
                     <div class="mt-2 small text-muted">
                         Ngày đặt: @Convert.ToDateTime(b["NgayDat"]).ToString("dd/MM/yyyy HH:mm") •
                         Tiền vé: <strong>@Convert.ToDecimal(b["TongTienSauGiam"]).ToString("N0")đ</strong> •
@@ -43,49 +49,55 @@
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap gap-2">
+                <div class="d-flex flex-wrap gap-2 align-items-start">
                     <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-dark btn-sm fw-semibold">
-                        Chi tiết / Check-in / Đổi hủy
+                        @(daKhoiHanh ? "Xem chi tiết" : "Chi tiết / Check-in / Đổi hủy")
                     </a>
-                    <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@pnr" class="btn btn-danger btn-sm fw-bold">
-                        <i class="bi bi-file-earmark-pdf me-1"></i>Tải E-Ticket PDF
+                    <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@pnr" class="btn btn-danger btn-sm fw-semibold" data-no-fade="1">
+                        <i class="bi bi-file-earmark-pdf me-1"></i>E-Ticket PDF
                     </a>
-                    <a href="/TaiKhoan/ExportIcs?maDatCho=@pnr" class="btn btn-outline-info btn-sm fw-semibold" title="Thêm lịch bay vào Google/Apple Calendar">
-                        <i class="bi bi-calendar-plus me-1"></i>Lịch (.ics)
-                    </a>
+                    @if (!daKhoiHanh)
+                    {
+                        <a href="/TaiKhoan/ExportIcs?maDatCho=@pnr" class="btn btn-outline-info btn-sm fw-semibold" title="Thêm lịch bay vào Google/Apple Calendar">
+                            <i class="bi bi-calendar-plus me-1"></i>Lịch (.ics)
+                        </a>
+                    }
                     <a href="/HoTro?chuDe=%C4%90%E1%BA%B7t%20v%C3%A9&pnr=@pnr" class="btn btn-outline-secondary btn-sm fw-semibold">
                         <i class="bi bi-chat-dots me-1"></i>Hỗ trợ
                     </a>
 
                     @if (daTT)
                     {
-                        <button class="btn btn-outline-primary btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#addonModal_@pnr">
-                            + Mua dịch vụ (VietQR)
-                        </button>
+                        @if (!daKhoiHanh)
+                        {
+                            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addonModal_@pnr">
+                                + Mua dịch vụ
+                            </button>
+                        }
 
                         @if (duocXuatHD)
                         {
-                            <a asp-controller="Document" asp-action="Invoice" asp-route-maDatCho="@pnr" class="btn btn-success btn-sm fw-bold">
-                                <i class="bi bi-receipt me-1"></i>Xuất Hóa đơn VAT (≤72h)
+                            <a asp-controller="Document" asp-action="Invoice" asp-route-maDatCho="@pnr" class="btn btn-success btn-sm fw-semibold">
+                                <i class="bi bi-receipt me-1"></i>Hóa đơn VAT
                             </a>
                         }
                         else
                         {
                             <div class="d-inline-flex flex-column align-items-start">
-                                <button class="btn btn-secondary btn-sm" disabled>
-                                    Quá hạn 72h xuất VAT
+                                <button type="button" class="btn btn-secondary btn-sm" disabled>
+                                    Quá hạn 72h VAT
                                 </button>
-                                <span class="sky-disabled-hint"><i class="bi bi-info-circle"></i>Đã quá 72 giờ từ lúc thanh toán — nhắn CSKH nếu cần hỗ trợ.</span>
+                                <span class="sky-disabled-hint"><i class="bi bi-info-circle"></i>Quá 72 giờ từ lúc thanh toán</span>
                             </div>
                         }
                     }
-                    else if (st == "Chờ thanh toán")
+                    else if (st == "Chờ thanh toán" && !daKhoiHanh)
                     {
-                        <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-warning btn-sm fw-bold">Chuyển khoản &amp; Gửi ảnh CK</a>
+                        <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-warning btn-sm fw-bold">Thanh toán</a>
                     }
                     else if (st == "Chờ duyệt thanh toán")
                     {
-                        <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm fw-bold">Đang chờ Admin duyệt</a>
+                        <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-outline-primary btn-sm fw-semibold">Chờ duyệt CK</a>
                     }
                 </div>
             </div>
@@ -96,14 +108,15 @@
             <partial name="_FlightReview" model="review" />
         }
 
-        @if (daTT)
+        @if (daTT && !daKhoiHanh)
         {
             <div class="modal fade" id="addonModal_@pnr" tabindex="-1">
                 <div class="modal-dialog modal-lg">
-                    <form method="post" asp-controller="BookingLookup" asp-action="BuyAddonAfterBooking" class="modal-content">
+                    <form method="post" asp-controller="BookingLookup" asp-action="BuyAddonAfterBooking" class="modal-content rounded-4" data-sky-lock-submit="Đang tạo giao dịch...">
+                        @Html.AntiForgeryToken()
                         <div class="modal-header">
-                            <h5 class="modal-title fw-bold">Mua thêm dịch vụ cho PNR @pnr (Yêu cầu ≥ 3h trước bay)</h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold">Mua thêm dịch vụ cho PNR @pnr (trước giờ bay ≥ 3h)</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                         </div>
                         <div class="modal-body">
                             <input type="hidden" name="maDatCho" value="@pnr" />
@@ -111,7 +124,7 @@
                                 @foreach (var dv in dichVus)
                                 {
                                     <div class="col-md-6">
-                                        <div class="form-check border rounded p-2 h-100">
+                                        <div class="form-check border rounded-3 p-2 ps-4 h-100">
                                             <input class="form-check-input" type="checkbox" name="serviceIds" value="@dv["MaDV"]" id="m_@(pnr)_@dv["MaDV"]">
                                             <label class="form-check-label w-100" for="m_@(pnr)_@dv["MaDV"]">
                                                 <strong>@dv["TenDV"]</strong>
@@ -123,11 +136,12 @@
                                 }
                             </div>
                             <div class="alert alert-warning small mt-3 mb-0">
-                                Sau khi bấm xác nhận, hệ thống sẽ chuyển tới màn hình <strong>Thanh toán VietQR (Giao dịch DICH_VU)</strong>. Dịch vụ chỉ có hiệu lực và lên Hóa đơn VAT sau khi thanh toán thành công.
+                                Sau khi xác nhận, hệ thống chuyển tới màn hình <strong>Thanh toán VietQR (DICH_VU)</strong>. Dịch vụ có hiệu lực sau khi thanh toán thành công.
                             </div>
                         </div>
                         <div class="modal-footer">
-                            <button type="submit" class="btn btn-primary fw-bold">Tạo giao dịch &amp; Thanh toán VietQR →</button>
+                            <button type="button" class="btn btn-light btn-sm rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
+                            <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold">Thanh toán VietQR →</button>
                         </div>
                     </form>
                 </div>

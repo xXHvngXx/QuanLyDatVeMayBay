@@ -974,3 +974,11 @@ main.sky-main-leaving {
 .sky-w-140 { width: 140px; }
 .sky-w-150 { width: 150px; }
 .sky-w-160 { width: 160px; }
+
+.sky-ticket-menu {
+    min-width: 250px;
+}
+
+.sky-ticket-menu .dropdown-item {
+    white-space: normal;
+}
