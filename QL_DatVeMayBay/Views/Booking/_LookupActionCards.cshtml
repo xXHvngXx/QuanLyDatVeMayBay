@@ -11,10 +11,13 @@
     bool duocXuatHD = Convert.ToInt32(don["DuocXuatHoaDon72h"]) == 1;
     bool hasInvoice = don["MaHD"] != DBNull.Value && !string.IsNullOrWhiteSpace(don["MaHD"].ToString());
     bool isPaid = status == "Đã thanh toán";
-    bool isCancelled = status is "Đã hủy" or "Hết hạn giữ chỗ"
-        || (ves != null && ves.Rows.Count > 0 && ves.Rows.Cast<DataRow>().All(r => r["TrangThaiVe"].ToString() is "Đã hủy" or "Đã đổi"));
-    string displayStatus = isCancelled ? "Đã hủy vé" : status;
-    string statusBadgeCls = isCancelled ? "bg-danger" : isPaid ? "bg-success" : status == "Chờ duyệt thanh toán" ? "bg-info text-dark" : "bg-warning text-dark";
+    int tongVe = ves?.Rows.Count ?? 0;
+    int veHieuLuc = ves == null ? 0 : ves.Rows.Cast<DataRow>().Count(r => r["TrangThaiVe"].ToString() is not ("Đã hủy" or "Đã đổi"));
+    decimal tongDaHoan = ves == null || !ves.Columns.Contains("SoTienDaHoan") ? 0m
+        : ves.Rows.Cast<DataRow>().Sum(r => r["TrangThaiHoan"].ToString() == "Đã chi" ? Convert.ToDecimal(r["SoTienDaHoan"]) : 0m);
+    bool isCancelled = status is "Đã hủy" or "Hết hạn giữ chỗ" || (tongVe > 0 && veHieuLuc == 0);
+    string displayStatus = isCancelled ? "Đã hủy vé" : (tongVe > 1 && veHieuLuc < tongVe ? $"Còn {veHieuLuc}/{tongVe} vé hiệu lực" : status);
+    string statusBadgeCls = isCancelled ? "bg-danger" : (tongVe > 1 && veHieuLuc < tongVe) ? "bg-warning text-dark" : isPaid ? "bg-success" : status == "Chờ duyệt thanh toán" ? "bg-info text-dark" : "bg-warning text-dark";
     string lookupSelfUrl = $"/Booking/Lookup?maDatCho={Uri.EscapeDataString(pnr)}";
 
     bool allTicketsDeparted = ves != null && ves.Rows.Count > 0 && ves.Rows.Cast<DataRow>().All(row =>
@@ -43,6 +46,10 @@
     <div class="text-md-end">
         <div class="small text-muted">Dịch vụ mua thêm</div>
         <div class="fw-bold text-primary fs-6">@Convert.ToDecimal(don["TienDichVuThem"]).ToString("N0") đ</div>
+        @if (tongDaHoan > 0)
+        {
+            <div class="small text-success fw-semibold mt-1">Đã hoàn tiền: @tongDaHoan.ToString("N0") đ</div>
+        }
         @if (status == "Chờ thanh toán" && !allTicketsDeparted)
         {
             <a asp-controller="Booking" asp-action="Payment" asp-route-maDatCho="@pnr" class="btn btn-warning btn-sm rounded-pill fw-bold mt-2">

@@ -87,9 +87,18 @@
                 <div class="col-lg-6 text-lg-end">
                     @if (trangThaiVe == "Đã hủy")
                     {
+                        bool airlineCancel = v.Table.Columns.Contains("DoSuCoChuyenBay") && Convert.ToBoolean(v["DoSuCoChuyenBay"]);
+                        string htSt = v.Table.Columns.Contains("TrangThaiHoan") ? v["TrangThaiHoan"].ToString() ?? "" : "";
+                        string ycSt = v.Table.Columns.Contains("TrangThaiYC") ? v["TrangThaiYC"].ToString() ?? "" : "";
                         <div class="d-inline-flex flex-wrap gap-2 align-items-center justify-content-lg-end">
-                            <span class="badge bg-danger-subtle text-danger border border-danger px-3 py-2 rounded-pill">
-                                <i class="bi bi-x-octagon-fill me-1"></i>Vé đã hủy — Không còn hiệu lực
+                            @if (airlineCancel)
+                            {
+                                <span class="badge bg-warning text-dark px-3 py-2 rounded-pill">
+                                    Hãng huỷ chuyến – hoàn 100% (@(string.IsNullOrEmpty(htSt) ? ycSt : htSt))
+                                </span>
+                            }
+                            <span class="badge @(htSt == "Đã chi" ? "bg-success-subtle text-success border border-success" : "bg-danger-subtle text-danger border border-danger") px-3 py-2 rounded-pill">
+                                <i class="bi @(htSt == "Đã chi" ? "bi-check-circle-fill" : "bi-x-octagon-fill") me-1"></i>@(htSt == "Đã chi" ? "Đã hoàn tiền" : "Vé đã hủy — Không còn hiệu lực")
                             </span>
                             <a asp-controller="Document" asp-action="CancellationForm" asp-route-maVe="@maVe" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold">
                                 <i class="bi bi-file-earmark-x me-1"></i>Phiếu hủy / Hoàn tiền

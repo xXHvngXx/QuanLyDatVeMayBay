@@ -2,6 +2,7 @@
     ViewData["Title"] = "Chuyến Bay Của Tôi";
     var reviews = ViewBag.ReviewOptions as List<QL_DatVeMayBay.Models.FlightReviewOption> ?? [];
     var bookings = ViewBag.Bookings as List<Dictionary<string, object>> ?? new();
+    var ticketsByPnr = ViewBag.TicketsByPnr as Dictionary<string, List<Dictionary<string, object>>> ?? new();
     var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
 }
 
@@ -19,7 +20,12 @@
     {
         string pnr = b["MaDatCho"].ToString()!;
         string st = b["TrangThaiDonHang"].ToString()!;
-        bool daHuy = st is "Đã hủy" or "Hết hạn giữ chỗ";
+        var pnrTickets = ticketsByPnr.TryGetValue(pnr, out var tList) ? tList : new List<Dictionary<string, object>>();
+        int tongSoVe = pnrTickets.Count;
+        int soVeHieuLuc = pnrTickets.Count(t => t["TrangThaiVe"].ToString() is not ("Đã hủy" or "Đã đổi"));
+        decimal tongTienHoan = pnrTickets.Sum(t => t["TrangThaiHoan"].ToString() == "Đã chi" ? Convert.ToDecimal(t["SoTienDaHoan"]) : 0m);
+        bool daHuy = st is "Đã hủy" or "Hết hạn giữ chỗ" || (tongSoVe > 0 && soVeHieuLuc == 0);
+        bool huyMotPhan = !daHuy && tongSoVe > 1 && soVeHieuLuc < tongSoVe;
         bool daTT = st == "Đã thanh toán";
         bool duocXuatHD = Convert.ToInt32(b["DuocXuatHoaDon72h"]) == 1;
         bool daKhoiHanh = b.TryGetValue("DaKhoiHanh", out var dkh) && Convert.ToInt32(dkh) == 1;
@@ -38,9 +44,17 @@
                         {
                             <span class="badge bg-danger"><i class="bi bi-x-octagon-fill me-1"></i>@(st == "Đã hủy" ? "Đã hủy vé" : st)</span>
                         }
+                        else if (huyMotPhan)
+                        {
+                            <span class="badge bg-warning text-dark"><i class="bi bi-pie-chart-fill me-1"></i>Còn @soVeHieuLuc/@tongSoVe vé hiệu lực</span>
+                        }
                         else
                         {
                             <span class="badge @(daTT ? "bg-success" : st == "Chờ duyệt thanh toán" ? "bg-info text-dark" : st == "Chờ thanh toán" ? "bg-warning text-dark" : "bg-secondary")">@st</span>
+                            if (tongSoVe > 1)
+                            {
+                                <span class="badge bg-light text-dark border">Còn @soVeHieuLuc/@tongSoVe vé hiệu lực</span>
+                            }
                         }
                         @if (daKhoiHanh && !daHuy)
                         {
@@ -49,8 +63,12 @@
                     </div>
                     <div class="mt-2 small text-muted">
                         Ngày đặt: @Convert.ToDateTime(b["NgayDat"]).ToString("dd/MM/yyyy HH:mm") •
-                        Tiền vé: <strong>@Convert.ToDecimal(b["TongTienSauGiam"]).ToString("N0")đ</strong> •
+                        Tiền vé hiệu lực: <strong>@Convert.ToDecimal(b["TongTienSauGiam"]).ToString("N0")đ</strong> •
                         Dịch vụ thêm: <strong class="text-primary">@Convert.ToDecimal(b["TienDichVuThem"]).ToString("N0")đ</strong>
+                        @if (tongTienHoan > 0)
+                        {
+                            <span class="text-success fw-semibold ms-2">• Đã hoàn: @tongTienHoan.ToString("N0")đ</span>
+                        }
                         @if (daHuy)
                         {
                             <span class="text-danger fw-semibold ms-2">• Vé đã hủy, không còn hiệu lực sử dụng / in vé</span>
@@ -58,14 +76,14 @@
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap gap-2 align-items-start">
+                <div class="d-flex flex-wrap gap-2 align-items-start sky-mybooking-actions">
                     <a asp-controller="BookingLookup" asp-action="Lookup" asp-route-maDatCho="@pnr" class="btn btn-outline-dark btn-sm fw-semibold">
                         @(daHuy || daKhoiHanh ? "Xem chi tiết" : "Chi tiết / Đổi & Hủy vé")
                     </a>
-                    @if (!daHuy && daTT)
+                    @if (!daHuy && daTT && soVeHieuLuc > 0)
                     {
                         <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@pnr" class="btn btn-danger btn-sm fw-semibold" data-no-fade="1">
-                            <i class="bi bi-file-earmark-pdf me-1"></i>E-Ticket PDF
+                            <i class="bi bi-file-earmark-pdf me-1"></i>Vé điện tử PDF
                         </a>
                         @if (!daKhoiHanh)
                         {
@@ -78,7 +96,7 @@
                         <i class="bi bi-chat-dots me-1"></i>Hỗ trợ
                     </a>
 
-                    @if (daTT && !daHuy)
+                    @if (daTT && !daHuy && soVeHieuLuc > 0)
                     {
                         @if (!daKhoiHanh)
                         {
@@ -113,6 +131,56 @@
                     }
                 </div>
             </div>
+
+            @if (pnrTickets.Count > 0)
+            {
+                <div class="border-top mt-3 pt-2 d-flex flex-column gap-2 small">
+                    @foreach (var t in pnrTickets)
+                    {
+                        string tSt = t["TrangThaiVe"].ToString()!;
+                        string flSt = t["TinhTrangChuyen"].ToString()!;
+                        DateTime gioBay = Convert.ToDateTime(t["NgayGioBay"]);
+                        bool tDeparted = gioBay <= DateTime.Now || flSt is "Đã cất cánh" or "Đã hạ cánh";
+                        bool airlineCancel = t["DoSuCoChuyenBay"] is bool bSc && bSc || t["DoSuCoChuyenBay"].ToString() == "True" || t["DoSuCoChuyenBay"].ToString() == "1";
+                        string htSt = t["TrangThaiHoan"].ToString()!;
+                        string ycSt = t["TrangThaiYC"].ToString()!;
+                        string tBadgeCls = tSt == "Đã hủy" ? (htSt == "Đã chi" ? "bg-success-subtle text-success border border-success" : "bg-danger")
+                            : tDeparted ? "bg-secondary"
+                            : tSt == "Đã Check-in" ? "bg-info text-dark"
+                            : "bg-success";
+                        string tBadgeText = tSt == "Đã hủy"
+                            ? (htSt == "Đã chi" ? "Đã hoàn tiền" : "Đã hủy")
+                            : tDeparted ? "Đã bay"
+                            : tSt == "Đã Check-in" ? "Đã Check-in"
+                            : "Còn hiệu lực";
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-1 rounded-3 @(tSt == "Đã hủy" ? "bg-danger-subtle bg-opacity-25" : "bg-light")">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span class="badge bg-dark">@t["MaVe"]</span>
+                                <span class="badge @(t["HuongBay"].ToString() == "VE" ? "bg-info text-dark" : "bg-danger-subtle text-danger")">
+                                    @(t["HuongBay"].ToString() == "VE" ? "Lượt về" : "Lượt đi")
+                                </span>
+                                <strong>@t["TenHanhKhach"]</strong>
+                                <span class="text-muted">@t["MaChuyenBay"] (@t["MaSanBayDi"] → @t["MaSanBayDen"]) • @gioBay.ToString("dd/MM/yyyy HH:mm") • Ghế <strong>@t["SoGhe"]</strong></span>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-1">
+                                @if (airlineCancel)
+                                {
+                                    <span class="badge bg-warning text-dark">Hãng huỷ chuyến – hoàn 100%</span>
+                                    if (!string.IsNullOrEmpty(htSt))
+                                    {
+                                        <span class="badge bg-light text-dark border">Hoàn tiền: @htSt</span>
+                                    }
+                                    else if (!string.IsNullOrEmpty(ycSt))
+                                    {
+                                        <span class="badge bg-light text-dark border">@ycSt</span>
+                                    }
+                                }
+                                <span class="badge @tBadgeCls">@tBadgeText</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
         </div>
 
         @foreach (var review in reviews.Where(r => r.BookingCode == pnr))

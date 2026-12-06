@@ -79,7 +79,53 @@ namespace QL_DatVeMayBay.Controllers
                 }
             }
 
+            var ticketsByPnr = new Dictionary<string, List<Dictionary<string, object>>>(StringComparer.OrdinalIgnoreCase);
+            using (var cmdVe = new SqlCommand(@"
+                SELECT v.MaVe, v.MaDatCho, v.TenHanhKhach, v.LoaiHanhKhach, v.MaChuyenBay,
+                       v.MaSanBayDi, v.MaSanBayDen, v.NgayGioBay, v.SoGhe, v.TenHangGhe,
+                       v.GiaVe, v.TrangThaiVe, v.HuongBay, v.ThuTuChang,
+                       cb.TrangThai AS TinhTrangChuyen,
+                       ISNULL(yc.DoSuCoChuyenBay, 0) AS DoSuCoChuyenBay,
+                       ISNULL(yc.TrangThai, N'') AS TrangThaiYC,
+                       ISNULL(yc.SoTienHoan, 0) AS SoTienHoanYC,
+                       ISNULL(ht.TrangThai, N'') AS TrangThaiHoan,
+                       ISNULL(ht.SoTienHoan, 0) AS SoTienDaHoan
+                FROM dbo.vw_ChiTietVeVaHanhKhach v
+                JOIN dbo.PhieuDatCho p ON v.MaDatCho = p.MaDatCho
+                JOIN dbo.ChuyenBay cb ON v.MaChuyenBay = cb.MaChuyenBay
+                OUTER APPLY (
+                    SELECT TOP 1 y.DoSuCoChuyenBay, y.TrangThai, y.SoTienHoan, y.MaYeuCau
+                    FROM dbo.YeuCauHuyDoiVe y
+                    WHERE y.MaVe = v.MaVe AND y.LoaiYeuCau = N'Hủy vé'
+                    ORDER BY y.MaYeuCau DESC
+                ) yc
+                OUTER APPLY (
+                    SELECT TOP 1 h.TrangThai, h.SoTienHoan
+                    FROM dbo.HoanTien h
+                    WHERE h.MaVe = v.MaVe
+                    ORDER BY h.MaHoanTien DESC
+                ) ht
+                WHERE p.MaKH = @MaKH
+                ORDER BY v.MaDatCho, v.HuongBay, v.ThuTuChang, v.MaVe;", conn))
+            {
+                cmdVe.Parameters.AddWithValue("@MaKH", maKH);
+                using var rdv = await cmdVe.ExecuteReaderAsync();
+                while (await rdv.ReadAsync())
+                {
+                    var d = new Dictionary<string, object>();
+                    for (int i = 0; i < rdv.FieldCount; i++) d[rdv.GetName(i)] = rdv.IsDBNull(i) ? "" : rdv.GetValue(i);
+                    string pnrKey = d["MaDatCho"].ToString()!;
+                    if (!ticketsByPnr.TryGetValue(pnrKey, out var bucket))
+                    {
+                        bucket = new List<Dictionary<string, object>>();
+                        ticketsByPnr[pnrKey] = bucket;
+                    }
+                    bucket.Add(d);
+                }
+            }
+
             ViewBag.Bookings = list;
+            ViewBag.TicketsByPnr = ticketsByPnr;
             ViewBag.ReviewOptions = await BookingReviewQueries.LoadReviewOptionsAsync(conn, maKH, null);
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();
             return View("~/Views/Booking/MyBookings.cshtml");
@@ -234,7 +280,28 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.CanMutate = isOwnerOrStaff;
 
             var dtVe = new DataTable();
-            using (var daVe = new SqlDataAdapter("SELECT v.*, cb.TrangThai AS TinhTrangChuyen FROM dbo.vw_ChiTietVeVaHanhKhach v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay WHERE v.MaDatCho = @Ma ORDER BY v.HuongBay, v.ThuTuChang", conn))
+            using (var daVe = new SqlDataAdapter(@"
+                SELECT v.*, cb.TrangThai AS TinhTrangChuyen,
+                       ISNULL(yc.DoSuCoChuyenBay, 0) AS DoSuCoChuyenBay,
+                       ISNULL(yc.TrangThai, N'') AS TrangThaiYC,
+                       ISNULL(ht.TrangThai, N'') AS TrangThaiHoan,
+                       ISNULL(ht.SoTienHoan, 0) AS SoTienDaHoan
+                FROM dbo.vw_ChiTietVeVaHanhKhach v
+                JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
+                OUTER APPLY (
+                    SELECT TOP 1 y.DoSuCoChuyenBay, y.TrangThai
+                    FROM dbo.YeuCauHuyDoiVe y
+                    WHERE y.MaVe = v.MaVe AND y.LoaiYeuCau = N'Hủy vé'
+                    ORDER BY y.MaYeuCau DESC
+                ) yc
+                OUTER APPLY (
+                    SELECT TOP 1 h.TrangThai, h.SoTienHoan
+                    FROM dbo.HoanTien h
+                    WHERE h.MaVe = v.MaVe
+                    ORDER BY h.MaHoanTien DESC
+                ) ht
+                WHERE v.MaDatCho = @Ma
+                ORDER BY v.HuongBay, v.ThuTuChang", conn))
             {
                 daVe.SelectCommand.Parameters.AddWithValue("@Ma", pnr);
                 daVe.Fill(dtVe);
