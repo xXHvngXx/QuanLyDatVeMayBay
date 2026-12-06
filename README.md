@@ -16,13 +16,14 @@ Bản V4 dùng để trình diễn và kiểm thử đồ án với sáu vai tr�
 - .NET 8 SDK
 - SQL Server 2019 / 2022 (hoặc SQL Express) + `sqlcmd` / SSMS
 
-### Bước 1: Khởi tạo cơ sở dữ liệu (1 file SQL duy nhất)
-Thư mục `QL_DatVeMayBay\Database` chỉ gồm **duy nhất 1 file `QL_DatVeMayBay.sql`** đã hợp nhất toàn bộ cấu trúc, bảng, view, function, trigger, stored procedure và dữ liệu mẫu.
-- Mở `QL_DatVeMayBay\Database\QL_DatVeMayBay.sql` bằng **SSMS** và bấm **Execute (F5)**, hoặc chạy 1 lệnh trong PowerShell:
+### Bước 1: Khởi tạo cơ sở dữ liệu
+Thư mục `QL_DatVeMayBay\Database` gồm file chính **`QL_DatVeMayBay.sql`** (toàn bộ cấu trúc, bảng, view, function, trigger, stored procedure, dữ liệu gốc) và file bổ sung tùy chọn **`Seed_DemoBoSung.sql`** (thêm dữ liệu mẫu 6 tháng doanh thu, đơn hủy 1 phần, chuyến hãng hủy, yêu cầu sửa thông tin — chạy nhiều lần không trùng).
+- Mở `QL_DatVeMayBay\Database\QL_DatVeMayBay.sql` bằng **SSMS** và bấm **Execute (F5)** (sau đó chạy thêm `Seed_DemoBoSung.sql` nếu muốn đủ dữ liệu trình diễn), hoặc chạy PowerShell:
   ```powershell
-  sqlcmd -S "." -E -C -b -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
+  sqlcmd -S "." -E -C -I -b -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
+  sqlcmd -S "." -d QL_DatVeMayBay -E -C -I -b -f 65001 -i "QL_DatVeMayBay\Database\Seed_DemoBoSung.sql"
   ```
-- Ở môi trường Development, ứng dụng tự động dò chuỗi kết nối trên máy tính hiện tại theo thứ tự: `DefaultConnection` đã cấu hình → `.` → `.\SQLEXPRESS` → `(localdb)\MSSQLLocalDB`.
+- Ở môi trường Development, ứng dụng tự động dò chuỗi kết nối trên máy tính hiện tại theo thứ tự: `DefaultConnection` đã cấu hình → `.` → `.\SQLEXPRESS` → `(localdb)\MSSQLLocalDB`. Nếu cần tùy chỉnh riêng, sao chép `QL_DatVeMayBay\appsettings.Development.example.json` thành `appsettings.Development.json` và điền thông số (khi không có file này, ứng dụng vẫn tự dò kết nối mặc định).
 
 Chạy script hợp nhất `QL_DatVeMayBay.sql` sẽ xóa và tạo lại CSDL cùng tên. Kết quả kiểm tra từng dòng và đối chiếu Word nằm trong [UAT ngày 04/12](docs/UAT_2026-12-04.md).
 
@@ -50,6 +51,10 @@ dotnet build
 dotnet run
 ```
 Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe DB tại `http://localhost:5245/health`).
+
+> **Thanh toán QR bằng điện thoại:** Cần kết nối Internet để ứng dụng tự tải `cloudflared` (lần chạy đầu) và mở đường hầm HTTPS công khai. Nếu máy không có mạng hoặc bị chặn tường lửa, ứng dụng không lỗi — tự chuyển sang chế độ nội bộ và dùng nút **"Mở màn hình điện thoại"** ngay dưới mã QR để mô phỏng trực tiếp trên máy tính.
+
+Xem bảng tài khoản chi tiết và thứ tự demo gợi ý (3 tài khoản) tại [`docs/TAI_KHOAN_DEMO.md`](docs/TAI_KHOAN_DEMO.md).
 
 ---
 

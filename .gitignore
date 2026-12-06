@@ -488,3 +488,6 @@ $RECYCLE.BIN/
 *.db-wal
 **/wwwroot/uploads/*
 !**/wwwroot/uploads/.gitkeep
+
+**/App_Data/tools/
+**/.vs/
