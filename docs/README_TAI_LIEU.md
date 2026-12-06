@@ -43,4 +43,4 @@
 - **Phân hệ đã gỡ:** 0 lần nhắc nhầm như tính năng đang hoạt động (`KetCa`, `KhieuNai`, `EmailQueue`, `/Admin/SuCo`, `/Admin/DanhMuc`, `Gantt`).
 - **CSDL:** 45/45 bảng trong `05_TU_DIEN_DU_LIEU.md` và 24/24 thực thể trong `04_SO_DO.md` khớp 100% `QL_DatVeMayBay/Database/QL_DatVeMayBay.sql`.
 - **Dữ liệu & Tài khoản demo:** 11/11 mã (`DEMO_FULL1`, `DEMO_FULL2`, `DEMO_CANCEL`, `PNRDM_CANC`, `PNRDM_PART`, `DEMO_OFF26`, `HDDM_M1`..`HDDM_M5`) khớp `Seed_DemoBoSung.sql`; 6 tài khoản nhân viên (`admin`, `cskh`, `thungan`, `vanhanh`, `banve`, `sanbay`) + `duyenan@gmail.com` khớp `TAI_KHOAN_DEMO.md` và CSDL.
-- **Chưa tự kiểm tra bằng máy:** Các sơ đồ Mermaid trong `02_USE_CASE.md` và `04_SO_DO.md` đã rà cú pháp thủ công nhưng chưa xuất ảnh vì máy chưa cài `mermaid-cli`.
+- **Sơ đồ Mermaid:** 13/13 sơ đồ trong `02_USE_CASE.md` (3) và `04_SO_DO.md` (10) đã biên dịch thật bằng `@mermaid-js/mermaid-cli` (0 lỗi cú pháp) và xuất ảnh PNG tại `docs/BAO_VE/hinh/`.
