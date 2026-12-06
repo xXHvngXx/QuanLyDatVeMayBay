@@ -7,17 +7,20 @@
     var sales = ViewBag.CounterSales as DataTable;
     var byStaff = ViewBag.SalesByStaff as DataTable;
     string? lastPnr = TempData["LastCounterPnr"]?.ToString();
-}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h4 class="fw-bold mb-0"><i class="bi bi-ticket-detailed-fill text-danger me-2"></i>Bàn làm việc Bán vé tại Quầy (POS)</h4>
-    @if (!string.IsNullOrEmpty(lastPnr))
+
+    ViewData["HeaderTitle"] = "Bán vé tại Quầy (POS)";
+    ViewData["HeaderIcon"] = "bi-ticket-detailed-fill";
+    ViewData["HeaderSubtitle"] = "Lập đơn nhanh, giữ chỗ 15 phút hoặc thu tiền và xuất vé điện tử tại quầy.";
+    if (!string.IsNullOrEmpty(lastPnr))
     {
-        <div class="d-flex gap-2">
-            <a href="/Admin/BanVeQuay/ReceiptPdf?maDatCho=@lastPnr" class="btn btn-success btn-sm fw-bold"><i class="bi bi-printer me-1"></i>In Phiếu thu @lastPnr</a>
-            <a asp-controller="Document" asp-action="ExportETicketPdf" asp-route-maDatCho="@lastPnr" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>In E-Ticket @lastPnr</a>
-        </div>
+        ViewData["HeaderActions"] = new (string, string, string, string?)[]
+        {
+            ($"In Phiếu thu {lastPnr}", $"/Admin/BanVeQuay/ReceiptPdf?maDatCho={lastPnr}", "btn-success fw-semibold", "bi-printer"),
+            ($"In E-Ticket {lastPnr}", Url.Action("ExportETicketPdf", "Document", new { maDatCho = lastPnr }) ?? $"/Booking/ExportETicketPdf?maDatCho={lastPnr}", "btn-danger fw-semibold", "bi-file-earmark-pdf")
+        };
     }
-</div>
+}
+<partial name="_PageHeader" />
 
 
 <div class="row g-3">

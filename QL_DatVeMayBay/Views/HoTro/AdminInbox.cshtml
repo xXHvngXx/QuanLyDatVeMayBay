@@ -11,19 +11,20 @@
     var custBookings = ViewBag.CustomerBookings as DataTable;
     var stats = ViewBag.SupportStats as DataTable;
     string filter = ViewBag.Filter ?? "ALL";
+
+    ViewData["HeaderTitle"] = "Hộp thư Hỗ trợ Khách hàng (CSKH Realtime)";
+    ViewData["HeaderIcon"] = "bi-chat-square-heart-fill";
+    ViewData["HeaderSubtitle"] = "Trả lời tin nhắn khách hàng theo thời gian thực, dùng câu trả lời mẫu và tiếp quản phòng hỗ trợ.";
+    ViewData["HeaderActions"] = new (string, string, string, string?)[]
+    {
+        ("Tất cả", "/Admin/HoTro?filter=ALL", filter == "ALL" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Của tôi", "/Admin/HoTro?filter=MINE", filter == "MINE" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Chưa phân công", "/Admin/HoTro?filter=UNASSIGNED", filter == "UNASSIGNED" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Chờ khách", "/Admin/HoTro?filter=WAITING", filter == "WAITING" ? "btn-danger fw-semibold" : "btn-outline-secondary", null),
+        ("Đã giải quyết", "/Admin/HoTro?filter=RESOLVED", filter == "RESOLVED" ? "btn-danger fw-semibold" : "btn-outline-secondary", null)
+    };
 }
-<div class="container-fluid my-3 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="fw-bold mb-0"><i class="bi bi-chat-square-heart-fill text-danger me-2"></i>Hộp thư Hỗ trợ Khách hàng (CSKH Realtime)</h4>
-        <div class="d-flex gap-1 small">
-            <a href="/Admin/HoTro?filter=ALL" class="btn btn-sm @(filter=="ALL"?"btn-danger":"btn-outline-secondary")">Tất cả</a>
-            <a href="/Admin/HoTro?filter=MINE" class="btn btn-sm @(filter=="MINE"?"btn-danger":"btn-outline-secondary")">Của tôi</a>
-            <a href="/Admin/HoTro?filter=UNASSIGNED" class="btn btn-sm @(filter=="UNASSIGNED"?"btn-danger":"btn-outline-secondary")">Chưa phân công</a>
-            <a href="/Admin/HoTro?filter=WAITING" class="btn btn-sm @(filter=="WAITING"?"btn-danger":"btn-outline-secondary")">Chờ khách</a>
-            <a href="/Admin/HoTro?filter=RESOLVED" class="btn btn-sm @(filter=="RESOLVED"?"btn-danger":"btn-outline-secondary")">Đã giải quyết</a>
-            <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-sm btn-outline-dark ms-2">← Dashboard</a>
-        </div>
-    </div>
+<partial name="_PageHeader" />
 
 
     <div class="row g-3">
@@ -204,7 +205,6 @@
             </div>
         </div>
     </div>
-</div>
 
 @if (active != null)
 {

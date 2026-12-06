@@ -247,7 +247,17 @@ namespace QL_DatVeMayBay.Controllers
                 TempData["Success"] = $"Xin chào {tenNV} ({tenRole})! Chào mừng bạn quay lại bàn làm việc.";
                 if (!string.IsNullOrWhiteSpace(safeReturn) && Url.IsLocalUrl(safeReturn) && safeReturn.StartsWith("/Admin", StringComparison.OrdinalIgnoreCase))
                     return Redirect(safeReturn);
-                return Redirect("/Admin/ViecCuaToi");
+                string defaultStaffLanding = roleId switch
+                {
+                    1 => "/Admin/Dashboard",
+                    2 => "/Admin/ThuNgan",
+                    3 => "/Admin/BanVeQuay",
+                    4 => "/Admin/YeuCau",
+                    5 => "/Admin/VanHanh",
+                    6 => "/Admin/CheckInQuay",
+                    _ => "/Admin/ViecCuaToi"
+                };
+                return Redirect(defaultStaffLanding);
             }
             else
             {

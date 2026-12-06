@@ -5,6 +5,16 @@
     bool isNV = User.IsStaff();
     string displayName = isAuth ? User.GetDisplayName() : "";
     string roleLabel = isNV ? User.GetRoleName() : "";
+    string staffHomeUrl = isNV ? User.GetRoleId() switch
+    {
+        1 => "/Admin/Dashboard",
+        2 => "/Admin/ThuNgan",
+        3 => "/Admin/BanVeQuay",
+        4 => "/Admin/YeuCau",
+        5 => "/Admin/VanHanh",
+        6 => "/Admin/CheckInQuay",
+        _ => "/Admin/ViecCuaToi"
+    } : "/Admin/ViecCuaToi";
     string curPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "/";
 }
 <!DOCTYPE html>
@@ -58,7 +68,7 @@
                             <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 rounded-pill">
                                 <i class="bi bi-person-badge me-1"></i>Bạn đang đăng nhập tài khoản Nhân viên (@roleLabel)
                             </span>
-                            <a href="/Admin/ViecCuaToi" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+                            <a href="@staffHomeUrl" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
                                 <i class="bi bi-speedometer2 me-1"></i>Về bàn làm việc
                             </a>
                         </div>
@@ -164,7 +174,7 @@
                                     }
                                     @if (isNV)
                                     {
-                                        <li><a class="dropdown-item fw-semibold text-danger" href="/Admin/ViecCuaToi"><i class="bi bi-speedometer2 me-2"></i>Về bàn làm việc</a></li>
+                                        <li><a class="dropdown-item fw-semibold text-danger" href="@staffHomeUrl"><i class="bi bi-speedometer2 me-2"></i>Về bàn làm việc</a></li>
                                     }
                                     <li><a class="dropdown-item" asp-controller="ThongBao" asp-action="Index"><i class="bi bi-bell me-2"></i>Trung tâm thông báo</a></li>
                                     <li><hr class="dropdown-divider" /></li>

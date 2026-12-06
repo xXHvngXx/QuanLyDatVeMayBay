@@ -1,10 +1,37 @@
 @using QL_DatVeMayBay.Security
 @{
     int roleId = User.GetRoleId();
+    bool isAdmin = roleId == 1;
     string displayName = User.GetDisplayName();
     string roleName = User.GetRoleName();
     bool isLead = User.IsTeamLead();
     string path = Context.Request.Path.Value?.ToLowerInvariant() ?? "";
+
+    string staffHomeUrl = roleId switch
+    {
+        1 => "/Admin/Dashboard",
+        2 => "/Admin/ThuNgan",
+        3 => "/Admin/BanVeQuay",
+        4 => "/Admin/YeuCau",
+        5 => "/Admin/VanHanh",
+        6 => "/Admin/CheckInQuay",
+        _ => "/Admin/ViecCuaToi"
+    };
+
+    bool showWork = true;
+    bool showSalesFinance = User.HasStaffRole(2, 3);
+    bool showOps = User.HasStaffRole(5, 6);
+    bool showSystem = isAdmin;
+
+    bool activeWork = path.StartsWith("/admin/vieccuatoi") || path.StartsWith("/admin/yeucau") || path.StartsWith("/admin/hotro") || path.StartsWith("/admin/khieunai");
+    bool activeSales = path.StartsWith("/admin/thungan") || path.StartsWith("/admin/ketca") || path.StartsWith("/admin/hoadonvat") || path.StartsWith("/admin/revenuereport") || path.StartsWith("/admin/banvequay");
+    bool activeOps = path.StartsWith("/admin/vanhanh") || path.StartsWith("/admin/suco") || path.StartsWith("/admin/danhmuc") || path.StartsWith("/admin/checkinquay");
+    bool activeSystem = path.StartsWith("/admin/dashboard") || path.StartsWith("/admin/khuyenmai") || path.StartsWith("/admin/danhgia") || path.StartsWith("/admin/nhansu") || path.StartsWith("/admin/khachhang") || path.StartsWith("/admin/auditlog") || path.StartsWith("/admin/emailqueue");
+
+    bool openWork = !isAdmin || activeWork;
+    bool openSales = !isAdmin || activeSales;
+    bool openOps = !isAdmin || activeOps;
+    bool openSystem = !isAdmin || activeSystem || (!activeWork && !activeSales && !activeOps);
 }
 <!DOCTYPE html>
 <html lang="vi" data-bs-theme="light">
@@ -20,165 +47,233 @@
 </head>
 <body data-sky-auth="1">
     <div class="d-flex min-vh-100">
-        <!-- Sidebar nhân viên: nhóm theo công việc, chỉ hiện mục đúng quyền -->
-        <aside id="staffSidebar" class="bg-dark text-white d-flex flex-column p-3 no-print" style="width: 256px; min-width: 256px;">
-            <a href="/Admin/ViecCuaToi" class="text-decoration-none d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom border-secondary">
-                <span class="fw-bold fs-5 text-warning fst-italic">SkyVN Air</span>
-                <span class="badge bg-danger small">OPS V4</span>
-            </a>
+        <!-- Sidebar nhân viên: nhóm theo vai trò, Admin thu gọn được, Offcanvas trên mobile -->
+        <aside id="staffSidebar" class="sky-staff-sidebar offcanvas-lg offcanvas-start bg-dark text-white d-flex flex-column p-3 no-print" tabindex="-1" aria-labelledby="staffSidebarLabel">
+            <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom border-secondary">
+                <a href="@staffHomeUrl" id="staffSidebarLabel" class="text-decoration-none d-flex align-items-center gap-2">
+                    <span class="fw-bold fs-5 text-warning fst-italic">SkyVN Air</span>
+                    <span class="badge bg-danger small">OPS</span>
+                </a>
+                <button type="button" class="btn-close btn-close-white d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#staffSidebar" aria-label="Đóng menu"></button>
+            </div>
 
-            <div class="small text-secondary text-uppercase fw-bold mb-2">Hôm nay cần làm</div>
-            <ul class="nav nav-pills flex-column gap-1 small mb-auto">
-                <li class="nav-item">
-                    <a class="nav-link text-white @(path.StartsWith("/admin/vieccuatoi")?"active bg-danger":"")" href="/Admin/ViecCuaToi">
-                        <i class="bi bi-house-check me-2"></i>Trang chủ &amp; Việc của tôi @(isLead ? "/ Nhóm" : "")
-                    </a>
-                </li>
-
-                @if (User.HasStaffRole(4))
+            <nav class="flex-grow-1 overflow-auto pe-1" aria-label="Điều hướng nhân viên">
+                @if (showWork)
                 {
-                    <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Chăm sóc khách hàng</li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/yeucau")?"active bg-danger":"")" href="/Admin/YeuCau">
-                            <i class="bi bi-arrow-left-right me-2"></i>Xử lý Hủy / Đổi / Sửa vé
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/hotro")?"active bg-danger":"")" href="/Admin/HoTro">
-                            <i class="bi bi-chat-dots me-2"></i>Hộp thư Chat khách hàng
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/khieunai") ? "active bg-danger" : "")" href="/Admin/KhieuNai">
-                            <i class="bi bi-inbox me-2"></i>Khiếu nại khách hàng
-                        </a>
-                    </li>
+                    <div class="sky-nav-group mb-2">
+                        @if (isAdmin)
+                        {
+                            <button type="button" class="sky-nav-group-toggle @(openWork ? "" : "collapsed")" data-bs-toggle="collapse" data-bs-target="#navGroupWork" aria-expanded="@(openWork ? "true" : "false")">
+                                <span>Công việc</span>
+                                <i class="bi bi-chevron-down sky-nav-chevron"></i>
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="sky-nav-group-title">Công việc</div>
+                        }
+                        <div id="navGroupWork" class="@(isAdmin ? $"collapse {(openWork ? "show" : "")}" : "")">
+                            <ul class="nav nav-pills flex-column gap-1 small">
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/vieccuatoi") ? "active bg-danger" : "")" href="/Admin/ViecCuaToi">
+                                        <i class="bi bi-house-check me-2"></i>Việc của tôi @(isLead ? "/ Nhóm" : "")
+                                    </a>
+                                </li>
+                                @if (User.HasStaffRole(4))
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/yeucau") ? "active bg-danger" : "")" href="/Admin/YeuCau">
+                                            <i class="bi bi-arrow-left-right me-2"></i>Hủy / Đổi / Sửa vé
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/hotro") ? "active bg-danger" : "")" href="/Admin/HoTro">
+                                            <i class="bi bi-chat-dots me-2"></i>Hộp thư Chat
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/khieunai") ? "active bg-danger" : "")" href="/Admin/KhieuNai">
+                                            <i class="bi bi-inbox me-2"></i>Khiếu nại
+                                        </a>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
                 }
 
-                @if (User.HasStaffRole(2))
+                @if (showSalesFinance)
                 {
-                    <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Tài chính &amp; Thu ngân</li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/thungan")?"active bg-danger":"")" href="/Admin/ThuNgan">
-                            <i class="bi bi-cash-coin me-2"></i>Duyệt chuyển khoản &amp; Hoàn tiền
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/ketca")?"active bg-danger":"")" href="/Admin/KetCa">
-                            <i class="bi bi-journal-check me-2"></i>Mở ca &amp; Kết ca thu ngân
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/hoadonvat")?"active bg-danger":"")" href="/Admin/HoaDonVAT">
-                            <i class="bi bi-receipt me-2"></i>Hóa đơn VAT (72 giờ)
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/revenuereport")?"active bg-danger":"")" href="/Admin/RevenueReport">
-                            <i class="bi bi-graph-up-arrow me-2"></i>Báo cáo doanh thu
-                        </a>
-                    </li>
+                    <div class="sky-nav-group mb-2 pt-2 border-top border-secondary">
+                        @if (isAdmin)
+                        {
+                            <button type="button" class="sky-nav-group-toggle @(openSales ? "" : "collapsed")" data-bs-toggle="collapse" data-bs-target="#navGroupSales" aria-expanded="@(openSales ? "true" : "false")">
+                                <span>Bán hàng &amp; Tiền</span>
+                                <i class="bi bi-chevron-down sky-nav-chevron"></i>
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="sky-nav-group-title">Bán hàng &amp; Tiền</div>
+                        }
+                        <div id="navGroupSales" class="@(isAdmin ? $"collapse {(openSales ? "show" : "")}" : "")">
+                            <ul class="nav nav-pills flex-column gap-1 small">
+                                @if (User.HasStaffRole(2))
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/thungan") || path.StartsWith("/admin/hoadonvat") ? "active bg-danger" : "")" href="/Admin/ThuNgan">
+                                            <i class="bi bi-cash-coin me-2"></i>Thu ngân (QR / VAT / Hoàn)
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/ketca") ? "active bg-danger" : "")" href="/Admin/KetCa">
+                                            <i class="bi bi-journal-check me-2"></i>Mở / Kết ca
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/revenuereport") ? "active bg-danger" : "")" href="/Admin/RevenueReport">
+                                            <i class="bi bi-graph-up-arrow me-2"></i>Báo cáo doanh thu
+                                        </a>
+                                    </li>
+                                }
+                                @if (User.HasStaffRole(3))
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/banvequay") ? "active bg-danger" : "")" href="/Admin/BanVeQuay">
+                                            <i class="bi bi-ticket-detailed me-2"></i>Bán vé tại quầy
+                                        </a>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
                 }
 
-                @if (User.HasStaffRole(3))
+                @if (showOps)
                 {
-                    <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Bán vé tại quầy</li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/banvequay")?"active bg-danger":"")" href="/Admin/BanVeQuay">
-                            <i class="bi bi-ticket-detailed me-2"></i>Bán vé mới &amp; Phiếu thu
-                        </a>
-                    </li>
+                    <div class="sky-nav-group mb-2 pt-2 border-top border-secondary">
+                        @if (isAdmin)
+                        {
+                            <button type="button" class="sky-nav-group-toggle @(openOps ? "" : "collapsed")" data-bs-toggle="collapse" data-bs-target="#navGroupOps" aria-expanded="@(openOps ? "true" : "false")">
+                                <span>Vận hành</span>
+                                <i class="bi bi-chevron-down sky-nav-chevron"></i>
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="sky-nav-group-title">Vận hành</div>
+                        }
+                        <div id="navGroupOps" class="@(isAdmin ? $"collapse {(openOps ? "show" : "")}" : "")">
+                            <ul class="nav nav-pills flex-column gap-1 small">
+                                @if (User.HasStaffRole(5))
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/vanhanh") ? "active bg-danger" : "")" href="/Admin/VanHanh">
+                                            <i class="bi bi-radar me-2"></i>Lịch bay &amp; Điều hành
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/suco") ? "active bg-danger" : "")" href="/Admin/SuCo">
+                                            <i class="bi bi-exclamation-triangle me-2"></i>Sự cố Hoãn / Hủy
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/danhmuc") ? "active bg-danger" : "")" href="/Admin/DanhMuc">
+                                            <i class="bi bi-database-gear me-2"></i>Danh mục &amp; Ghế
+                                        </a>
+                                    </li>
+                                }
+                                @if (User.HasStaffRole(6))
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/checkinquay") ? "active bg-danger" : "")" href="/Admin/CheckInQuay">
+                                            <i class="bi bi-qr-code-scan me-2"></i>Check-in &amp; Boarding
+                                        </a>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
                 }
 
-                @if (User.HasStaffRole(5))
+                @if (showSystem)
                 {
-                    <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Điều hành bay</li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/vanhanh")?"active bg-danger":"")" href="/Admin/VanHanh">
-                            <i class="bi bi-radar me-2"></i>Lịch bay &amp; Xung đột tàu
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/suco")?"active bg-danger":"")" href="/Admin/SuCo">
-                            <i class="bi bi-exclamation-triangle me-2"></i>Báo sự cố / Hoãn / Hủy bay
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/danhmuc")?"active bg-danger":"")" href="/Admin/DanhMuc">
-                            <i class="bi bi-database-gear me-2"></i>Sân bay, Tàu bay &amp; Ghế
-                        </a>
-                    </li>
+                    <div class="sky-nav-group mb-2 pt-2 border-top border-secondary">
+                        <button type="button" class="sky-nav-group-toggle @(openSystem ? "" : "collapsed")" data-bs-toggle="collapse" data-bs-target="#navGroupSystem" aria-expanded="@(openSystem ? "true" : "false")">
+                            <span>Hệ thống</span>
+                            <i class="bi bi-chevron-down sky-nav-chevron"></i>
+                        </button>
+                        <div id="navGroupSystem" class="collapse @(openSystem ? "show" : "")">
+                            <ul class="nav nav-pills flex-column gap-1 small">
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/dashboard") ? "active bg-danger" : "")" asp-controller="Admin" asp-action="Dashboard">
+                                        <i class="bi bi-speedometer2 me-2"></i>Tổng quan KPI
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/khuyenmai") ? "active bg-danger" : "")" href="/Admin/KhuyenMai">
+                                        <i class="bi bi-tags me-2"></i>Khuyến mãi &amp; Voucher
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/danhgia") ? "active bg-danger" : "")" href="/Admin/DanhGia">
+                                        <i class="bi bi-star-half me-2"></i>Đánh giá chuyến bay
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/nhansu") ? "active bg-danger" : "")" href="/Admin/NhanSu">
+                                        <i class="bi bi-people me-2"></i>Nhân sự
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/khachhang") ? "active bg-danger" : "")" href="/Admin/KhachHang">
+                                        <i class="bi bi-person-lines-fill me-2"></i>Khách hàng
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/auditlog") ? "active bg-danger" : "")" asp-controller="Admin" asp-action="AuditLog">
+                                        <i class="bi bi-journal-text me-2"></i>Nhật ký hệ thống
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white @(path.StartsWith("/admin/emailqueue") ? "active bg-danger" : "")" asp-controller="Admin" asp-action="EmailQueue">
+                                        <i class="bi bi-envelope-paper me-2"></i>Hàng đợi Email
+                                    </a>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
                 }
+            </nav>
 
-                @if (User.HasStaffRole(6))
-                {
-                    <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Thủ tục sân bay</li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/checkinquay")?"active bg-danger":"")" href="/Admin/CheckInQuay">
-                            <i class="bi bi-qr-code-scan me-2"></i>Check-in &amp; Thẻ lên máy bay
-                        </a>
-                    </li>
-                }
-
-                @if (User.HasStaffRole(1))
-                {
-                    <li class="nav-item mt-2 pt-2 border-top border-secondary text-secondary text-uppercase" style="font-size:0.7rem;">Quản trị hệ thống</li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/dashboard")?"active bg-danger":"")" asp-controller="Admin" asp-action="Dashboard">
-                            <i class="bi bi-speedometer2 me-2"></i>Tổng quan KPI &amp; Doanh thu
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/khuyenmai")?"active bg-danger":"")" href="/Admin/KhuyenMai">
-                            <i class="bi bi-tags me-2"></i>Khuyến mãi &amp; Voucher
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/nhansu")?"active bg-danger":"")" href="/Admin/NhanSu">
-                            <i class="bi bi-people me-2"></i>Quản lý Nhân sự
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/khachhang")?"active bg-danger":"")" href="/Admin/KhachHang">
-                            <i class="bi bi-person-lines-fill me-2"></i>Quản lý Khách hàng
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/auditlog")?"active bg-danger":"")" asp-controller="Admin" asp-action="AuditLog">
-                            <i class="bi bi-journal-text me-2"></i>Nhật ký hệ thống
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link text-white @(path.StartsWith("/admin/emailqueue")?"active bg-danger":"")" asp-controller="Admin" asp-action="EmailQueue">
-                            <i class="bi bi-envelope-paper me-2"></i>Hàng đợi Email
-                        </a>
-                    </li>
-                }
-            </ul>
-
-            <div class="pt-2 border-top border-secondary small">
-                <a href="/" class="btn btn-outline-light btn-sm w-100 mb-1"><i class="bi bi-globe me-1"></i>Xem trang công khai</a>
+            <div class="pt-2 border-top border-secondary small mt-2">
+                <a href="/" class="btn btn-outline-light btn-sm w-100 mb-1"><i class="bi bi-globe me-1"></i>Trang công khai</a>
                 <a asp-controller="Account" asp-action="Logout" class="btn btn-outline-danger btn-sm w-100"><i class="bi bi-box-arrow-right me-1"></i>Đăng xuất</a>
             </div>
         </aside>
 
         <!-- Nội dung chính -->
-        <div class="flex-grow-1 d-flex flex-column" style="min-width:0;">
-            <header class="sky-staff-header bg-white border-bottom px-4 py-2 d-flex justify-content-between align-items-center gap-3 no-print">
-                <form method="get" asp-controller="BookingLookup" asp-action="Lookup" class="d-flex gap-2" style="max-width:380px; width:100%;">
-                    <input type="text" name="maDatCho" class="form-control form-control-sm" placeholder="Tra nhanh Mã đặt chỗ (VD: PNR00001)..." />
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Tra cứu</button>
-                </form>
-                <div class="d-flex align-items-center gap-3 small">
+        <div class="flex-grow-1 d-flex flex-column min-w-0">
+            <header class="sky-staff-header bg-white border-bottom px-3 px-md-4 py-2 d-flex justify-content-between align-items-center gap-2 gap-md-3 no-print">
+                <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
+                    <button type="button" class="btn btn-outline-secondary btn-sm d-lg-none flex-shrink-0" data-bs-toggle="offcanvas" data-bs-target="#staffSidebar" aria-controls="staffSidebar" aria-label="Mở menu nhân viên">
+                        <i class="bi bi-list fs-5"></i>
+                    </button>
+                    <form method="get" asp-controller="BookingLookup" asp-action="Lookup" class="d-flex gap-2 flex-grow-1" style="max-width:380px;">
+                        <input type="text" name="maDatCho" class="form-control form-control-sm" placeholder="Tra nhanh PNR (VD: PNR00001)..." aria-label="Tra nhanh mã đặt chỗ" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap">Tra cứu</button>
+                    </form>
+                </div>
+                <div class="d-flex align-items-center gap-2 gap-md-3 small flex-shrink-0">
                     <button type="button" id="themeToggleBtn" class="btn btn-sm btn-light rounded-circle" title="Đổi Sáng / Tối" aria-label="Đổi giao diện Sáng hoặc Tối">
                         <i class="bi bi-moon-stars" id="themeIcon"></i>
                     </button>
                     <div class="dropdown">
                         <button type="button" id="notifBellBtn" class="btn btn-light btn-sm rounded-circle position-relative" data-bs-toggle="dropdown" aria-label="Xem thông báo">
                             <i class="bi bi-bell-fill text-danger"></i>
-                            <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size:0.65rem;">0</span>
+                            <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none sky-notif-badge">0</span>
                         </button>
-                        <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 rounded-4 overflow-hidden" style="width: 340px; max-height: 420px; overflow-y:auto;">
+                        <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 rounded-4 overflow-hidden sky-notif-dropdown">
                             <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom bg-light">
                                 <span class="fw-bold small">Thông báo công việc</span>
                                 <a asp-controller="ThongBao" asp-action="Index" class="small text-danger text-decoration-none fw-semibold">Xem tất cả</a>
@@ -188,9 +283,9 @@
                             </div>
                         </div>
                     </div>
-                    <div class="text-end">
-                        <div class="fw-bold">@displayName</div>
-                        <div class="text-muted" style="font-size:0.74rem;">@roleName @(isLead ? "• Trưởng nhóm" : "")</div>
+                    <div class="text-end d-none d-sm-block">
+                        <div class="fw-bold lh-sm">@displayName</div>
+                        <div class="text-muted sky-xs-text">@roleName @(isLead ? "• Trưởng nhóm" : "")</div>
                     </div>
                 </div>
             </header>
@@ -202,10 +297,9 @@
         </div>
     </div>
 
-    <div class="toast-container position-fixed bottom-0 end-0 p-3 no-print" id="skyToastContainer" style="z-index: 1090;"></div>
+    <div class="toast-container position-fixed bottom-0 end-0 p-3 no-print sky-toast-z" id="skyToastContainer"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)

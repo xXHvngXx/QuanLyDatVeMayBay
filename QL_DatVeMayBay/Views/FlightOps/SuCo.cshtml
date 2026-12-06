@@ -6,12 +6,16 @@
     var cbs = ViewBag.ChuyenBays as DataTable;
     var pax = ViewBag.KhachAnhHuong as DataTable;
     int? selected = ViewBag.SelectedMaSuCo;
+
+    ViewData["HeaderTitle"] = "Sự cố Chuyến bay (Hoãn / Hủy / Đổi giờ)";
+    ViewData["HeaderIcon"] = "bi-exclamation-octagon-fill";
+    ViewData["HeaderSubtitle"] = "Phát thông báo sự cố tự động cho hành khách ảnh hưởng và phân công CSKH hỗ trợ phương án.";
+    ViewData["HeaderActions"] = new (string, string, string, string?)[]
+    {
+        ("Điều hành bay", "/Admin/VanHanh", "btn-outline-secondary", "bi-radar")
+    };
 }
-<div class="container-fluid my-4 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h4 class="fw-bold mb-0"><i class="bi bi-exclamation-octagon-fill text-danger me-2"></i>Quy trình Sự cố Chuyến bay (Hoãn / Hủy / Đổi giờ)</h4>
-        <a href="/Admin/VanHanh" class="btn btn-outline-secondary btn-sm">← Về Điều hành Bay</a>
-    </div>
+<partial name="_PageHeader" />
 
 
     <div class="row g-4">
@@ -111,4 +115,3 @@
             }
         </div>
     </div>
-</div>

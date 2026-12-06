@@ -12,12 +12,16 @@
     var goiGias = ViewBag.GoiGias as DataTable;
     var dichVus = ViewBag.DichVus as DataTable;
     var thuePhis = ViewBag.ThuePhis as DataTable;
+
+    ViewData["HeaderTitle"] = "Quản trị Danh mục & Trình sinh Sơ đồ ghế";
+    ViewData["HeaderIcon"] = "bi-database-gear";
+    ViewData["HeaderSubtitle"] = "Quản lý sân bay, tuyến bay, tàu bay, gói giá, dịch vụ phụ trợ và cấu hình thuế/phí.";
+    ViewData["HeaderActions"] = new (string, string, string, string?)[]
+    {
+        ("Điều hành bay", "/Admin/VanHanh", "btn-outline-secondary", "bi-radar")
+    };
 }
-<div class="container-fluid my-4 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="fw-bold mb-0"><i class="bi bi-database-gear text-danger me-2"></i>Quản trị Danh mục Hệ thống &amp; Trình sinh Sơ đồ ghế</h4>
-        <a href="/Admin/VanHanh" class="btn btn-outline-secondary btn-sm">← Điều hành Bay</a>
-    </div>
+<partial name="_PageHeader" />
 
 
     <ul class="nav nav-pills mb-3 gap-1 small">
@@ -208,4 +212,3 @@
             </table>
         </div>
     }
-</div>

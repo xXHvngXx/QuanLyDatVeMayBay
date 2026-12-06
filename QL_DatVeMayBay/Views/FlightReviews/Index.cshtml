@@ -2,19 +2,73 @@
 @{
     Layout = "_StaffLayout";
     ViewData["Title"] = "Đánh giá chuyến bay";
-}
-<h1>Đánh giá chuyến bay</h1>
-<form method="get">
-    <label>Số sao <input type="number" name="soSao" min="1" max="5" value="@Context.Request.Query["soSao"]" /></label>
-    <button type="submit">Lọc</button>
-</form>
-<table class="table">
-    <thead><tr><th>Khách hàng</th><th>Chuyến bay</th><th>Số sao</th><th>Nhận xét</th><th>Ngày gửi</th></tr></thead>
-    <tbody>
-        @foreach (System.Data.DataRow row in Model.Rows)
+    string soSao = Context.Request.Query["soSao"].ToString();
+
+    ViewData["HeaderTitle"] = "Đánh giá chuyến bay";
+    ViewData["HeaderIcon"] = "bi-star-half";
+    ViewData["HeaderSubtitle"] = "Tổng hợp nhận xét của hành khách sau khi hoàn thành chuyến bay.";
+
+    var starOptions = new (string Value, string Text, bool Selected)[]
+    {
+        ("", "Tất cả số sao", string.IsNullOrEmpty(soSao)),
+        ("5", "5 sao", soSao == "5"),
+        ("4", "4 sao", soSao == "4"),
+        ("3", "3 sao", soSao == "3"),
+        ("2", "2 sao", soSao == "2"),
+        ("1", "1 sao", soSao == "1")
+    };
+
+    var filterModel = (
+        Action: "/Admin/DanhGia",
+        ResetUrl: (string?)"/Admin/DanhGia",
+        SubmitLabel: "Lọc",
+        HiddenFields: ((string, string)[]?)null,
+        Fields: new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
         {
-            <tr><td>@row["TenKH"]</td><td>@row["MaChuyenBay"]</td><td>@row["SoSao"]</td><td>@row["NoiDung"]</td><td>@row["NgayDanhGia"]</td></tr>
+            ("soSao", "Số sao", "select", soSao, null, "col-sm-6 col-md-3", starOptions)
         }
-    </tbody>
-</table>
+    );
+}
+
+<partial name="_PageHeader" />
+<partial name="_FilterBar" model="filterModel" />
+
+<div class="card card-modern p-3">
+    @if (Model != null && Model.Rows.Count > 0)
+    {
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
+                <thead class="table-light">
+                    <tr>
+                        <th>Khách hàng</th>
+                        <th>Chuyến bay</th>
+                        <th>Số sao</th>
+                        <th>Nhận xét</th>
+                        <th>Ngày gửi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (System.Data.DataRow row in Model.Rows)
+                    {
+                        int stars = Convert.ToInt32(row["SoSao"]);
+                        <tr>
+                            <td class="fw-semibold">@row["TenKH"]</td>
+                            <td class="fw-bold text-danger text-nowrap">@row["MaChuyenBay"]</td>
+                            <td class="text-nowrap">
+                                <span class="badge bg-warning text-dark">@stars ★</span>
+                            </td>
+                            <td>@row["NoiDung"]</td>
+                            <td class="text-nowrap text-muted">@Convert.ToDateTime(row["NgayDanhGia"]).ToString("dd/MM/yyyy HH:mm")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <partial name="_EmptyState" model='("Chưa có đánh giá chuyến bay nào theo bộ lọc.", (string?)null, "bi-star")' />
+    }
+</div>
+
 <partial name="_Pager" />

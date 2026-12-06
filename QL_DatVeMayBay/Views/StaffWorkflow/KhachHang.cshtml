@@ -3,46 +3,78 @@
     Layout = "_StaffLayout";
     ViewData["Title"] = "Quản lý Khách hàng";
     var customers = ViewBag.Customers as DataTable;
-}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <h4 class="fw-bold mb-0"><i class="bi bi-person-lines-fill text-danger me-2"></i>Quản lý Hồ sơ Khách hàng &amp; Hội viên SkyMiles</h4>
-    <form method="get" class="d-flex gap-2">
-        <input type="text" name="q" value="@ViewBag.Q" class="form-control form-control-sm" placeholder="Tìm tên, SĐT, email, mã KH..." />
-        <button type="submit" class="btn btn-sm btn-danger">Tìm</button>
-    </form>
-</div>
 
-<div class="card card-modern p-3 table-responsive">
-    <table class="table table-sm table-hover align-middle small mb-0">
-        <thead class="table-light"><tr><th>Mã KH</th><th>Họ tên / Liên hệ</th><th>Hạng / Điểm</th><th>Số đơn</th><th>Trạng thái</th><th>Khóa / Mở khóa (kèm lý do)</th></tr></thead>
-        <tbody>
-            @if (customers != null)
-            {
-                foreach (DataRow c in customers.Rows)
-                {
-                    bool locked = Convert.ToBoolean(c["TrangThaiKhoa"]);
+    ViewData["HeaderTitle"] = "Quản lý Hồ sơ Khách hàng & Hội viên SkyMiles";
+    ViewData["HeaderIcon"] = "bi-person-lines-fill";
+    ViewData["HeaderSubtitle"] = "Tra cứu hạng thành viên, tổng đơn đặt và khóa/mở tài khoản khi cần thiết.";
+
+    var filterModel = (
+        Action: "/Admin/KhachHang",
+        ResetUrl: (string?)"/Admin/KhachHang",
+        SubmitLabel: "Tìm",
+        HiddenFields: ((string, string)[]?)null,
+        Fields: new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+        {
+            ("q", "Tìm khách hàng", "text", (string?)ViewBag.Q, "Tên, SĐT, email, mã KH...", "col-sm-8 col-md-4", null)
+        }
+    );
+}
+
+<partial name="_PageHeader" />
+<partial name="_FilterBar" model="filterModel" />
+
+<div class="card card-modern p-3">
+    @if (customers != null && customers.Rows.Count > 0)
+    {
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
+                <thead class="table-light">
                     <tr>
-                        <td class="fw-bold">@c["MaKH"]</td>
-                        <td><strong>@c["TenKH"]</strong><div class="text-muted">@c["SDT"] • @c["Email"]</div></td>
-                        <td><span class="badge bg-warning text-dark">@c["HangThanhVien"]</span> • <strong>@Convert.ToInt32(c["TongDiem"]).ToString("N0")đ</strong></td>
-                        <td>@c["SoDonDat"]</td>
-                        <td>
-                            <span class="badge @(locked?"bg-danger":"bg-success")">@(locked?"Đang khóa":"Bình thường")</span>
-                            @if (locked && c["LyDoKhoa"] != DBNull.Value) { <div class="text-danger" style="font-size:0.72rem">@c["LyDoKhoa"]</div> }
-                        </td>
-                        <td>
-                            <form method="post" action="/Admin/KhachHang/ToggleLock" class="d-flex gap-1">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="maKH" value="@c["MaKH"]" />
-                                @if (!locked) { <input type="text" name="lyDoKhoa" class="form-control form-control-sm" placeholder="Lý do khóa..." style="width:150px;" required /> }
-                                <button type="submit" class="btn btn-sm @(locked?"btn-success":"btn-outline-danger")">@(locked?"Mở khóa":"Khóa TK")</button>
-                            </form>
-                        </td>
+                        <th>Mã KH</th>
+                        <th>Họ tên / Liên hệ</th>
+                        <th>Hạng / Điểm</th>
+                        <th class="text-center">Số đơn</th>
+                        <th>Trạng thái</th>
+                        <th>Khóa / Mở khóa</th>
                     </tr>
-                }
-            }
-        </tbody>
-    </table>
+                </thead>
+                <tbody>
+                    @foreach (DataRow c in customers.Rows)
+                    {
+                        bool locked = Convert.ToBoolean(c["TrangThaiKhoa"]);
+                        <tr>
+                            <td class="fw-bold text-nowrap">@c["MaKH"]</td>
+                            <td><strong>@c["TenKH"]</strong><div class="text-muted sky-xs-text">@c["SDT"] • @c["Email"]</div></td>
+                            <td class="text-nowrap"><span class="badge bg-warning text-dark">@c["HangThanhVien"]</span> • <strong>@Convert.ToInt32(c["TongDiem"]).ToString("N0")</strong> điểm</td>
+                            <td class="text-center">@c["SoDonDat"]</td>
+                            <td>
+                                <span class="badge @(locked ? "bg-danger" : "bg-success")">@(locked ? "Đang khóa" : "Bình thường")</span>
+                                @if (locked && c["LyDoKhoa"] != DBNull.Value)
+                                {
+                                    <div class="text-danger sky-xs-text">@c["LyDoKhoa"]</div>
+                                }
+                            </td>
+                            <td>
+                                <form method="post" action="/Admin/KhachHang/ToggleLock" class="d-flex flex-wrap gap-1 align-items-center">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="maKH" value="@c["MaKH"]" />
+                                    @if (!locked)
+                                    {
+                                        <input type="text" name="lyDoKhoa" class="form-control form-control-sm sky-w-150" placeholder="Lý do khóa..." required />
+                                    }
+                                    <button type="submit" class="btn btn-sm @(locked ? "btn-success" : "btn-outline-danger") text-nowrap">@(locked ? "Mở khóa" : "Khóa TK")</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <partial name="_EmptyState" model='("Không tìm thấy hồ sơ khách hàng phù hợp.", (string?)null, "bi-person-x")' />
+    }
 </div>
 
 <partial name="_Pager" />

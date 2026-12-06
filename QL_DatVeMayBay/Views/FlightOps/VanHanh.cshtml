@@ -7,19 +7,17 @@
     var mbs = ViewBag.MayBays as DataTable;
     var hist = ViewBag.RecentHistory as DataTable;
     var stops = (DataTable)ViewBag.Stops;
+
+    ViewData["HeaderTitle"] = "Điều hành Chuyến bay (OCC)";
+    ViewData["HeaderIcon"] = "bi-radar";
+    ViewData["HeaderSubtitle"] = "Kiểm tra xung đột tàu bay (quay đầu ≥ 45 phút), Gantt lịch khai thác, chuyển trạng thái và nhân bản tuần.";
+    ViewData["HeaderActions"] = new (string, string, string, string?)[]
+    {
+        ("Xử lý Hoãn / Hủy", "/Admin/SuCo", "btn-danger fw-semibold", "bi-exclamation-triangle"),
+        ("Danh mục & Ghế", "/Admin/DanhMuc", "btn-outline-primary fw-semibold", "bi-database-gear")
+    };
 }
-<div class="container-fluid my-4 px-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-        <div>
-            <h4 class="fw-bold mb-0"><i class="bi bi-radar text-danger me-2"></i>Bàn làm việc Quản lý Vận hành &amp; Điều hành Bay (OCC)</h4>
-            <div class="text-muted small">Kiểm tra xung đột tàu bay (quay đầu ≥ 45 phút), Gantt lịch khai thác theo tàu bay, chuyển trạng thái vận hành &amp; tích điểm SkyMiles.</div>
-        </div>
-        <div class="d-flex gap-2">
-            <a href="/Admin/SuCo" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-exclamation-triangle me-1"></i>Xử lý Hoãn / Hủy chuyến</a>
-            <a href="/Admin/DanhMuc" class="btn btn-outline-primary btn-sm fw-semibold"><i class="bi bi-database-gear me-1"></i>CRUD 10 Danh mục</a>
-            <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-outline-secondary btn-sm">← Dashboard</a>
-        </div>
-    </div>
+<partial name="_PageHeader" />
 
 
     <div class="row g-3 mb-4">
@@ -247,4 +245,3 @@
             </tbody>
         </table>
     </div>
-</div>

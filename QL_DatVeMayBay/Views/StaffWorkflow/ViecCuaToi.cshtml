@@ -12,21 +12,22 @@
     var teamTasks = ViewBag.TeamTasks as DataTable;
     var members = ViewBag.TeamMembers as DataTable;
     double? avgRating = ViewBag.AvgRating as double?;
+
+    ViewData["HeaderTitle"] = $"Hôm nay tôi phải làm gì? — {roleName}";
+    ViewData["HeaderIcon"] = "bi-house-check-fill";
+    ViewData["HeaderSubtitle"] = "Công việc ưu tiên theo vai trò, kèm hạn xử lý SLA theo màu (Xanh > 2h • Vàng ≤ 2h • Đỏ quá hạn).";
+    var headerActions = new List<(string, string, string, string?)>
+    {
+        ("Việc của tôi", "/Admin/ViecCuaToi?tab=mine", tab == "mine" ? "btn-danger fw-semibold" : "btn-outline-secondary", null)
+    };
+    if (isLead)
+    {
+        headerActions.Add(("Việc của nhóm", "/Admin/ViecCuaToi?tab=team", tab == "team" ? "btn-danger fw-semibold" : "btn-outline-danger", null));
+    }
+    ViewData["HeaderActions"] = headerActions;
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <div>
-        <h4 class="fw-bold mb-0"><i class="bi bi-house-check-fill text-danger me-2"></i>Hôm nay tôi phải làm gì? — @roleName</h4>
-        <div class="small text-muted">Trang chủ công việc ưu tiên dành riêng cho vai trò của bạn, kèm hạn xử lý SLA theo màu (Xanh &gt; 2h • Vàng ≤ 2h • Đỏ quá hạn).</div>
-    </div>
-    <div class="d-flex gap-2">
-        <a href="/Admin/ViecCuaToi?tab=mine" class="btn btn-sm rounded-pill px-3 @(tab=="mine"?"btn-danger fw-bold":"btn-outline-secondary")">Việc của tôi</a>
-        @if (isLead)
-        {
-            <a href="/Admin/ViecCuaToi?tab=team" class="btn btn-sm rounded-pill px-3 @(tab=="team"?"btn-danger fw-bold":"btn-outline-danger")">Việc của nhóm (Giao lại)</a>
-        }
-    </div>
-</div>
+<partial name="_PageHeader" />
 
 <!-- WS-E: BẢNG HÀNH ĐỘNG ƯU TIÊN THEO ĐÚNG 1 TRONG 6 VAI TRÒ -->
 <div class="card card-modern border-0 shadow-sm p-3 p-md-4 mb-4">

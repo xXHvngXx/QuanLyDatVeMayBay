@@ -1,0 +1,47 @@
+@model object
+@{
+    var cfg = ((string Action, string? ResetUrl, string SubmitLabel, (string Name, string Value)[]? HiddenFields, (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[] Fields))Model;
+}
+<form method="get" action="@cfg.Action" class="card card-modern sky-filter-bar p-3 mb-3">
+    @if (cfg.HiddenFields != null)
+    {
+        foreach (var h in cfg.HiddenFields)
+        {
+            <input type="hidden" name="@h.Name" value="@h.Value" />
+        }
+    }
+    <div class="row g-2 align-items-end">
+        @foreach (var f in cfg.Fields)
+        {
+            string inputId = $"flt_{f.Name}";
+            <div class="@(string.IsNullOrWhiteSpace(f.ColClass) ? "col-sm-6 col-md-3" : f.ColClass)">
+                <label for="@inputId" class="form-label small fw-semibold mb-1">@f.Label</label>
+                @if (f.Type == "select")
+                {
+                    <select id="@inputId" name="@f.Name" class="form-select form-select-sm">
+                        @if (f.Options != null)
+                        {
+                            foreach (var opt in f.Options)
+                            {
+                                <option value="@opt.Value" selected="@opt.Selected">@opt.Text</option>
+                            }
+                        }
+                    </select>
+                }
+                else
+                {
+                    <input id="@inputId" name="@f.Name" type="@f.Type" value="@f.Value" placeholder="@f.Placeholder" class="form-control form-control-sm" />
+                }
+            </div>
+        }
+        <div class="col-auto d-flex gap-2">
+            <button type="submit" class="btn btn-danger btn-sm fw-semibold px-3">
+                <i class="bi bi-funnel me-1" aria-hidden="true"></i>@(string.IsNullOrWhiteSpace(cfg.SubmitLabel) ? "Lọc" : cfg.SubmitLabel)
+            </button>
+            @if (!string.IsNullOrWhiteSpace(cfg.ResetUrl))
+            {
+                <a href="@cfg.ResetUrl" class="btn btn-outline-secondary btn-sm">Xóa lọc</a>
+            }
+        </div>
+    </div>
+</form>

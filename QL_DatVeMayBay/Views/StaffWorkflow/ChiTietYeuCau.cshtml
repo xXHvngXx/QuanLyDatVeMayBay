@@ -9,17 +9,17 @@
     ViewData["Title"] = $"Hồ sơ yêu cầu #{yc?["MaYeuCau"]}";
     string tt = yc?["TrangThai"].ToString() ?? "";
     bool closed = tt is "Đã hoàn tất" or "Bị từ chối" or "Khách đã hủy yêu cầu" or "Chờ chi hoàn";
+
+    ViewData["HeaderTitle"] = $"Hồ sơ {yc?["LoaiYeuCau"]} #{yc?["MaYeuCau"]} — {yc?["MaVe"]}";
+    ViewData["HeaderIcon"] = "bi-file-earmark-text-fill";
+    ViewData["HeaderSubtitle"] = $"PNR: {yc?["MaDatCho"]} • Chuyến {yc?["MaChuyenBay"]} ({yc?["MaSanBayDi"]} → {yc?["MaSanBayDen"]}) • Ghế {yc?["SoGhe"]}";
+    ViewData["HeaderActions"] = new (string, string, string, string?)[]
+    {
+        ("In Phiếu PDF", $"/Admin/YeuCau/PhieuPdf/{yc?["MaYeuCau"]}", "btn-danger fw-semibold", "bi-file-earmark-pdf"),
+        ("← Hàng đợi", "/Admin/YeuCau", "btn-outline-secondary", null)
+    };
 }
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <div>
-        <h4 class="fw-bold mb-0">Hồ sơ @yc?["LoaiYeuCau"] #@yc?["MaYeuCau"] — <span class="text-danger">@yc?["MaVe"]</span></h4>
-        <div class="small text-muted">PNR: <strong>@yc?["MaDatCho"]</strong> • Chuyến <strong>@yc?["MaChuyenBay"]</strong> (@yc?["MaSanBayDi"] → @yc?["MaSanBayDen"]) • Ghế @yc?["SoGhe"]</div>
-    </div>
-    <div class="d-flex gap-2">
-        <a href="/Admin/YeuCau/PhieuPdf/@yc?["MaYeuCau"]" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>In Phiếu PDF (QR)</a>
-        <a href="/Admin/YeuCau" class="btn btn-outline-secondary btn-sm">← Hàng đợi</a>
-    </div>
-</div>
+<partial name="_PageHeader" />
 
 
 <div class="row g-3">

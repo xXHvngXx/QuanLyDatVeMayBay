@@ -3,57 +3,58 @@
     Layout = "_StaffLayout";
     ViewData["Title"] = "Nhật ký hệ thống (Audit Log)";
     var logs = ViewBag.Logs as DataTable;
-}
-<div class="container-fluid my-4 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="fw-bold mb-0"><i class="bi bi-journal-text text-danger me-2"></i>Nhật ký thao tác hệ thống (Audit Log)</h4>
-        <a asp-action="Dashboard" class="btn btn-outline-secondary btn-sm">← Về Dashboard</a>
-    </div>
-    <form method="get" class="card card-modern p-3 mb-3 row g-2 align-items-end">
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold">Hành động</label>
-            <input type="text" name="hanhDong" value="@ViewBag.HanhDong" class="form-control form-control-sm" placeholder="VD: LOGIN, IDOR, APPROVE..." />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold">Bảng tác động</label>
-            <input type="text" name="bang" value="@ViewBag.Bang" class="form-control form-control-sm" placeholder="VD: VeMayBay, NhanVien..." />
-        </div>
-        <div class="col-md-4">
-            <label class="form-label small fw-semibold">Từ khóa (Mã người / Khóa bản ghi)</label>
-            <input type="text" name="tuKhoa" value="@ViewBag.TuKhoa" class="form-control form-control-sm" placeholder="VD: NV001, PNR..." />
-        </div>
-        <div class="col-md-2 d-grid">
-            <button type="submit" class="btn btn-danger btn-sm fw-bold">Lọc nhật ký</button>
-        </div>
-    </form>
 
-    <div class="card card-modern p-3 table-responsive">
-        <table class="table table-sm table-hover align-middle small">
-            <thead class="table-light">
-                <tr>
-                    <th>Thời gian</th>
-                    <th>Người thực hiện</th>
-                    <th>Hành động</th>
-                    <th>Bảng / Khóa</th>
-                    <th>Giá trị cũ → Mới</th>
-                    <th>IP</th>
-                </tr>
-            </thead>
-            <tbody>
-                @if (logs != null)
-                {
-                    foreach (DataRow r in logs.Rows)
+    ViewData["HeaderTitle"] = "Nhật ký thao tác hệ thống (Audit Log)";
+    ViewData["HeaderIcon"] = "bi-journal-text";
+    ViewData["HeaderSubtitle"] = "Theo dõi toàn bộ thao tác đăng nhập, phê duyệt, phân quyền và cảnh báo bảo mật.";
+
+    var filterModel = (
+        Action: "/Admin/AuditLog",
+        ResetUrl: (string?)"/Admin/AuditLog",
+        SubmitLabel: "Lọc nhật ký",
+        HiddenFields: ((string, string)[]?)null,
+        Fields: new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+        {
+            ("hanhDong", "Hành động", "text", (string?)ViewBag.HanhDong, "VD: LOGIN, IDOR, APPROVE...", "col-sm-6 col-md-3", null),
+            ("bang", "Bảng tác động", "text", (string?)ViewBag.Bang, "VD: VeMayBay, NhanVien...", "col-sm-6 col-md-3", null),
+            ("tuKhoa", "Từ khóa (Người / Khóa bản ghi)", "text", (string?)ViewBag.TuKhoa, "VD: NV001, PNR...", "col-md-4", null)
+        }
+    );
+}
+
+<partial name="_PageHeader" />
+<partial name="_FilterBar" model="filterModel" />
+
+<div class="card card-modern p-3">
+    @if (logs != null && logs.Rows.Count > 0)
+    {
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
+                <thead class="table-light">
+                    <tr>
+                        <th>Thời gian</th>
+                        <th>Người thực hiện</th>
+                        <th>Hành động</th>
+                        <th>Bảng / Khóa</th>
+                        <th>Giá trị cũ → Mới</th>
+                        <th>IP</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (DataRow r in logs.Rows)
                     {
+                        string actionName = r["HanhDong"].ToString() ?? "";
+                        bool isAlert = actionName.Contains("FAIL") || actionName.Contains("BLOCK") || actionName.Contains("IDOR");
                         <tr>
                             <td class="text-nowrap">@Convert.ToDateTime(r["NgayTao"]).ToString("dd/MM/yyyy HH:mm:ss")</td>
                             <td>
                                 <span class="badge bg-secondary">@r["LoaiNguoiThucHien"]</span>
                                 <strong>@r["TenNguoiThucHien"]</strong>
-                                <div class="text-muted" style="font-size:0.75rem">@r["MaNguoiThucHien"]</div>
+                                <div class="text-muted sky-xs-text">@r["MaNguoiThucHien"]</div>
                             </td>
-                            <td><span class="badge @(r["HanhDong"].ToString()!.Contains("FAIL") || r["HanhDong"].ToString()!.Contains("BLOCK") || r["HanhDong"].ToString()!.Contains("IDOR") ? "bg-danger" : "bg-primary")">@r["HanhDong"]</span></td>
+                            <td><span class="badge @(isAlert ? "bg-danger" : "bg-primary")">@actionName</span></td>
                             <td><code>@r["BangTacDong"]</code> / <strong>@r["KhoaBanGhi"]</strong></td>
-                            <td style="max-width:340px; word-break:break-word;">
+                            <td class="sky-audit-diff">
                                 @if (r["GiaTriCu"] != DBNull.Value)
                                 {
                                     <div class="text-muted">Cũ: <code>@r["GiaTriCu"]</code></div>
@@ -63,13 +64,17 @@
                                     <div>Mới: <code>@r["GiaTriMoi"]</code></div>
                                 }
                             </td>
-                            <td><code>@r["DiaChiIP"]</code></td>
+                            <td class="text-nowrap"><code>@r["DiaChiIP"]</code></td>
                         </tr>
                     }
-                }
-            </tbody>
-        </table>
-    </div>
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <partial name="_EmptyState" model='("Không tìm thấy bản ghi nhật ký phù hợp.", "Thử bỏ bớt điều kiện lọc hoặc đổi từ khóa tìm kiếm.", "bi-journal-x")' />
+    }
 </div>
 
 <partial name="_Pager" />

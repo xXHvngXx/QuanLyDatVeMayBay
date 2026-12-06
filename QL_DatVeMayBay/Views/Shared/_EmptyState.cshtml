@@ -1,0 +1,12 @@
+@model (string Title, string? Description, string? Icon)
+@{
+    string icon = string.IsNullOrWhiteSpace(Model.Icon) ? "bi-inbox" : Model.Icon;
+}
+<div class="sky-empty-state my-2">
+    <i class="bi @icon text-secondary fs-1 d-block mb-2 opacity-50" aria-hidden="true"></i>
+    <div class="fw-semibold">@Model.Title</div>
+    @if (!string.IsNullOrWhiteSpace(Model.Description))
+    {
+        <div class="small text-muted mt-1">@Model.Description</div>
+    }
+</div>
