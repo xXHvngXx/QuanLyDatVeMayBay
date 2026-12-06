@@ -29,7 +29,7 @@ namespace QL_DatVeMayBay.Services
                 JOIN dbo.KhachHang kh ON s.MaKH = kh.MaKH
                 LEFT JOIN dbo.NhanVien nv ON s.MaNVXuLy = nv.MaNV
                 WHERE (@TT IS NULL OR s.TrangThai = @TT)
-                ORDER BY CASE WHEN s.TrangThai = N'Chờ tiếp nhận' THEN 0 ELSE 1 END, s.NgayYeuCau DESC, s.MaYeuCau DESC", page, pageSize, new SqlParameter("@TT", string.IsNullOrWhiteSpace(trangThai) ? DBNull.Value : trangThai));
+                ORDER BY CASE WHEN s.TrangThai = N'Chờ tiếp nhận' THEN 0 ELSE 1 END, s.NgayYeuCau DESC, s.MaYeuCauSua DESC", page, pageSize, new SqlParameter("@TT", string.IsNullOrWhiteSpace(trangThai) ? DBNull.Value : trangThai));
         }
 
         public PagedResult GetCustomers(string? q, int page, int pageSize)
