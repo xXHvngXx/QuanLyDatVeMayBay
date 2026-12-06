@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 using QL_DatVeMayBay.Models;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
@@ -9,20 +8,17 @@ namespace QL_DatVeMayBay.Controllers
 {
     public class BookingController : Controller
     {
-        private readonly string _connStr;
         private readonly IBookingService _bookingService;
         private readonly IPricingService _pricingService;
         private readonly ISeatService _seatService;
         private readonly IPromotionLoyaltyService _promotions;
 
         public BookingController(
-            IConfiguration config,
             IBookingService bookingService,
             IPricingService pricingService,
             ISeatService seatService,
             IPromotionLoyaltyService promotions)
         {
-            _connStr = config.GetConnectionString("DefaultConnection")!;
             _bookingService = bookingService;
             _pricingService = pricingService;
             _seatService = seatService;
@@ -205,6 +201,7 @@ namespace QL_DatVeMayBay.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ConfirmServicesAndHold(
+            [FromServices] BookingSelectionService selectionService,
             List<int>? gheDiIds,
             List<int>? gheDi2Ids,
             List<int>? gheVeIds,
@@ -220,49 +217,12 @@ namespace QL_DatVeMayBay.Controllers
             }
 
             var draft = System.Text.Json.JsonSerializer.Deserialize<BookingDraftModel>(json)!;
-            int seatedCount = draft.NguoiLon + draft.TreEm;
-            var selectedDi = new HashSet<int>(gheDiIds ?? []);
-            var selectedDi2 = new HashSet<int>(gheDi2Ids ?? []);
-            var selectedVe = new HashSet<int>(gheVeIds ?? []);
-            var selectedVe2 = new HashSet<int>(gheVe2Ids ?? []);
-            if (!decimal.TryParse(confirmedTotal, System.Globalization.NumberStyles.AllowDecimalPoint,
-                    System.Globalization.CultureInfo.InvariantCulture, out decimal expectedAmount))
+            var (selection, error) = await selectionService.ResolveAsync(draft, gheDiIds, gheDi2Ids, gheVeIds, gheVe2Ids,
+                confirmedTotal, selectedTicketServices);
+            if (selection == null)
             {
-                TempData["Error"] = "Vui lòng kiểm tra và xác nhận lại tổng tiền.";
-                return RedirectToAction("SelectServices");
-            }
-
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-
-            gheDiIds = await _seatService.ResolveSeatSelectionAsync(conn, draft.MaChuyenBayDi, draft.HangGheDi, gheDiIds, seatedCount);
-            if (!string.IsNullOrWhiteSpace(draft.MaChuyenBayDi2))
-                gheDi2Ids = await _seatService.ResolveSeatSelectionAsync(conn, draft.MaChuyenBayDi2, draft.HangGheDi, gheDi2Ids, seatedCount);
-            if (!string.IsNullOrWhiteSpace(draft.MaChuyenBayVe))
-                gheVeIds = await _seatService.ResolveSeatSelectionAsync(conn, draft.MaChuyenBayVe, draft.HangGheVe, gheVeIds, seatedCount);
-            if (!string.IsNullOrWhiteSpace(draft.MaChuyenBayVe2))
-                gheVe2Ids = await _seatService.ResolveSeatSelectionAsync(conn, draft.MaChuyenBayVe2, draft.HangGheVe, gheVe2Ids, seatedCount);
-
-            if (gheDiIds.Count != seatedCount ||
-                (!string.IsNullOrWhiteSpace(draft.MaChuyenBayDi2) && gheDi2Ids!.Count != seatedCount) ||
-                (!string.IsNullOrWhiteSpace(draft.MaChuyenBayVe) && gheVeIds!.Count != seatedCount) ||
-                (!string.IsNullOrWhiteSpace(draft.MaChuyenBayVe2) && gheVe2Ids!.Count != seatedCount))
-            {
-                TempData["Error"] = "Một số chặng bay không còn đủ ghế trống cho hạng vé đã chọn. Vui lòng chọn lại!";
-                return RedirectToAction("SelectServices");
-            }
-
-            var ticketServices = new List<TicketServiceSelection>();
-            foreach (string token in selectedTicketServices ?? [])
-            {
-                var parts = token.Split(':', 3);
-                if (parts.Length != 3 || !int.TryParse(parts[0], out int index) ||
-                    parts[1].Length is < 1 or > 20 || parts[2].Length is < 1 or > 15 || ticketServices.Count >= 300)
-                {
-                    TempData["Error"] = "Danh sách dịch vụ đã chọn không hợp lệ.";
-                    return RedirectToAction(nameof(SelectServices));
-                }
-                ticketServices.Add(new TicketServiceSelection(index, parts[1], parts[2]));
+                TempData["Error"] = error;
+                return RedirectToAction(nameof(SelectServices));
             }
 
             draft.MaKM = string.IsNullOrWhiteSpace(appliedVoucher) ? null : appliedVoucher.Trim().ToUpperInvariant();
@@ -272,14 +232,7 @@ namespace QL_DatVeMayBay.Controllers
                 return RedirectToAction("SelectServices");
             }
             HttpContext.Session.SetString("BookingDraft", System.Text.Json.JsonSerializer.Serialize(draft));
-            var res = await _bookingService.ExecuteUnifiedHoldAsync(
-                User.GetUserId()!,
-                draft.MaChuyenBayDi, draft.MaChuyenBayDi2, draft.MaChuyenBayVe, draft.MaChuyenBayVe2,
-                gheDiIds, gheDi2Ids, gheVeIds, gheVe2Ids,
-                draft.Passengers, draft.NguoiLienHe, draft.SdtLienHe, draft.EmailLienHe,
-                selectedServiceIds, appliedVoucher, hangDi: draft.HangGheDi, hangVe: draft.HangGheVe,
-                confirmedTotal: expectedAmount, selectedSeatsDi: selectedDi, selectedSeatsDi2: selectedDi2,
-                selectedSeatsVe: selectedVe, selectedSeatsVe2: selectedVe2, ticketServices: ticketServices);
+            var res = await selectionService.HoldAsync(User.GetUserId()!, draft, selection, selectedServiceIds, appliedVoucher);
 
             if (!res.Success)
             {
@@ -443,6 +396,5 @@ namespace QL_DatVeMayBay.Controllers
             ViewBag.RejectReason = page.RejectReason;
             return View();
         }
-
     }
 }

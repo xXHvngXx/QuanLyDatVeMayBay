@@ -63,7 +63,7 @@ namespace QL_DatVeMayBay.Controllers
             }
 
             ViewBag.Bookings = list;
-            ViewBag.ReviewOptions = await LoadReviewOptionsAsync(conn, maKH, null);
+            ViewBag.ReviewOptions = await BookingReviewQueries.LoadReviewOptionsAsync(conn, maKH, null);
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();
             return View("~/Views/Booking/MyBookings.cshtml");
         }
@@ -279,7 +279,7 @@ namespace QL_DatVeMayBay.Controllers
             if (dtCB.Rows.Count > 0)
                 ViewBag.ExchangeFee = await _pricingService.GetExchangeFeeAsync();
             if (User.IsCustomer() && isOwnerOrStaff)
-                ViewBag.ReviewOptions = await LoadReviewOptionsAsync(conn, User.GetUserId()!, pnr);
+                ViewBag.ReviewOptions = await BookingReviewQueries.LoadReviewOptionsAsync(conn, User.GetUserId()!, pnr);
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();
 
             return View("~/Views/Booking/Lookup.cshtml");
@@ -343,31 +343,7 @@ namespace QL_DatVeMayBay.Controllers
             }
             else
             {
-                using var conn = new SqlConnection(_connStr);
-                await conn.OpenAsync();
-                using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
-                using var cmd = new SqlCommand(@"
-                    INSERT INTO dbo.DanhGiaChuyenBay (MaKH, MaChuyenBay, MaVe, SoSao, NoiDung)
-                    SELECT TOP (1) @MaKH, cb.MaChuyenBay, v.MaVe, @Sao, @ND
-                    FROM dbo.PhieuDatCho p
-                    JOIN dbo.VeMayBay v ON v.MaDatCho = p.MaDatCho
-                    JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
-                    WHERE p.MaKH = @MaKH AND p.MaDatCho = @PNR AND cb.MaChuyenBay = @MaCB
-                      AND v.TrangThai IN (N'Đã xuất vé', N'Đã Check-in')
-                      AND cb.TrangThai <> N'Đã hủy'
-                      AND (cb.NgayGioDenDK < GETDATE() OR cb.TrangThai = N'Đã hạ cánh')
-                      AND NOT EXISTS (
-                        SELECT 1 FROM dbo.DanhGiaChuyenBay WITH (UPDLOCK, HOLDLOCK)
-                        WHERE MaKH = @MaKH AND MaChuyenBay = @MaCB
-                      )
-                    ORDER BY v.MaVe;", conn, tx);
-                cmd.Parameters.AddWithValue("@MaKH", User.GetUserId()!);
-                cmd.Parameters.AddWithValue("@PNR", maDatCho);
-                cmd.Parameters.AddWithValue("@MaCB", maChuyenBay);
-                cmd.Parameters.AddWithValue("@Sao", soSao);
-                cmd.Parameters.AddWithValue("@ND", (object?)content ?? DBNull.Value);
-                int inserted = await cmd.ExecuteNonQueryAsync();
-                tx.Commit();
+                int inserted = await BookingReviewQueries.SubmitAsync(_connStr, User.GetUserId()!, maDatCho, maChuyenBay, soSao, content);
 
                 if (inserted == 1)
                     TempData["Success"] = "Cảm ơn bạn đã gửi đánh giá chuyến bay!";
@@ -377,27 +353,5 @@ namespace QL_DatVeMayBay.Controllers
             return fromMyBookings ? RedirectToAction("MyBookings") : RedirectToAction("Lookup", new { maDatCho });
         }
 
-        private static async Task<List<FlightReviewOption>> LoadReviewOptionsAsync(SqlConnection conn, string maKH, string? pnr)
-        {
-            using var cmd = new SqlCommand(@"
-                SELECT cb.MaChuyenBay, MIN(p.MaDatCho), tb.MaSanBayDi, tb.MaSanBayDen
-                FROM dbo.PhieuDatCho p
-                JOIN dbo.VeMayBay v ON v.MaDatCho = p.MaDatCho
-                JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
-                JOIN dbo.TuyenBay tb ON tb.MaTuyenBay = cb.MaTuyenBay
-                WHERE p.MaKH = @KH AND (@PNR IS NULL OR p.MaDatCho = @PNR)
-                  AND v.TrangThai IN (N'Đã xuất vé', N'Đã Check-in') AND cb.TrangThai <> N'Đã hủy'
-                      AND (cb.NgayGioDenDK < GETDATE() OR cb.TrangThai = N'Đã hạ cánh')
-                  AND NOT EXISTS (SELECT 1 FROM dbo.DanhGiaChuyenBay d WHERE d.MaKH = @KH AND d.MaChuyenBay = cb.MaChuyenBay)
-                GROUP BY cb.MaChuyenBay, tb.MaSanBayDi, tb.MaSanBayDen;", conn);
-            cmd.Parameters.AddWithValue("@KH", maKH);
-            cmd.Parameters.AddWithValue("@PNR", (object?)pnr ?? DBNull.Value);
-
-            var options = new List<FlightReviewOption>();
-            using var reader = await cmd.ExecuteReaderAsync();
-            while (await reader.ReadAsync())
-                options.Add(new FlightReviewOption(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
-            return options;
-        }
     }
 }

@@ -209,36 +209,7 @@ namespace QL_DatVeMayBay.Controllers
             if (!string.IsNullOrWhiteSpace(maVe) && !await _bookingService.CanAccessTicketAsync(User, maVe, ClientIp())) return Forbid();
             if (maYeuCau.HasValue && !await _bookingService.CanAccessRequestAsync(User, maYeuCau.Value, ClientIp())) return Forbid();
 
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            const string sql = @"
-                SELECT TOP 1
-                       yc.MaYeuCau, yc.MaVe, yc.LoaiYeuCau, yc.NgayYeuCau, yc.LyDo,
-                       yc.PhanTramHoan, yc.SoTienGoc, yc.PhiPhat, yc.SoTienHoan,
-                       yc.TrangThai AS TrangThaiYeuCau, yc.NgayXuLy, yc.GhiChu,
-                       yc.MaGiaoDichThuThem, yc.MaNVXuLy, ISNULL(nv.TenNV + N' (' + yc.MaNVXuLy + N')', N'Đang chờ CSKH tiếp nhận') AS TenNVXuLy,
-                       v.MaDatCho, v.TenHanhKhach, v.SoGiayTo, v.LoaiGiayTo,
-                       v.MaChuyenBay, v.NgayGioBay, v.MaSanBayDi, v.MaSanBayDen, v.ThanhPhoDi, v.ThanhPhoDen,
-                       ISNULL(v.SoGhe, '---') AS SoGhe, v.TenHangGhe,
-                       DATEDIFF(SECOND, yc.NgayYeuCau, v.NgayGioBay) / 3600.0 AS GioTruocBay,
-                       ISNULL(h.PhuongThucHoan, N'Chưa ghi nhận') AS PhuongThucHoan, h.TrangThai AS TrangThaiChi, h.NgayChi
-                FROM YeuCauHuyDoiVe yc
-                JOIN vw_ChiTietVeVaHanhKhach v ON yc.MaVe = v.MaVe
-                LEFT JOIN NhanVien nv ON yc.MaNVXuLy = nv.MaNV
-                 OUTER APPLY (SELECT TOP (1) ht.PhuongThucHoan, ht.TrangThai, ht.NgayChi FROM dbo.HoanTien ht
-                     WHERE ht.MaYeuCau=yc.MaYeuCau ORDER BY ht.MaHoanTien DESC) h
-                WHERE yc.LoaiYeuCau = N'Hủy vé'
-                  AND ((@MaYC IS NOT NULL AND yc.MaYeuCau = @MaYC)
-                       OR (@MaVe IS NOT NULL AND yc.MaVe = @MaVe))
-                ORDER BY yc.MaYeuCau DESC;";
-
-            var dt = new DataTable();
-            using (var da = new SqlDataAdapter(sql, conn))
-            {
-                da.SelectCommand.Parameters.AddWithValue("@MaYC", maYeuCau.HasValue ? maYeuCau.Value : DBNull.Value);
-                da.SelectCommand.Parameters.AddWithValue("@MaVe", string.IsNullOrWhiteSpace(maVe) ? DBNull.Value : maVe.Trim());
-                da.Fill(dt);
-            }
+            var dt = await _invoices.LoadCancellationAsync(maVe, maYeuCau);
             if (dt.Rows.Count == 0)
             {
                 TempData["Error"] = "Không tìm thấy phiếu yêu cầu hủy vé cho vé này.";
@@ -271,51 +242,7 @@ namespace QL_DatVeMayBay.Controllers
             if (!string.IsNullOrWhiteSpace(maVeCu) && !await _bookingService.CanAccessTicketAsync(User, maVeCu, ClientIp())) return Forbid();
             if (maYeuCau.HasValue && !await _bookingService.CanAccessRequestAsync(User, maYeuCau.Value, ClientIp())) return Forbid();
 
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            const string sql = @"
-                SELECT TOP 1
-                       yc.MaYeuCau, yc.MaVe AS MaVeCu, yc.LoaiYeuCau, yc.NgayYeuCau, yc.NgayXuLy, yc.LyDo,
-                       COALESCE(NULLIF(yc.SoTienGoc, 0), vOld.GiaVe) AS GiaVeCu, yc.PhiPhat AS PhiDoi, yc.PhiChenhLech, yc.TrangThai AS TrangThaiYeuCau,
-                       yc.MaGiaoDichThuThem, yc.MaNVXuLy, ISNULL(nv.TenNV + N' (' + yc.MaNVXuLy + N')', N'Đang chờ CSKH tiếp nhận') AS TenNVXuLy,
-                       vOld.MaDatCho, vOld.TenHanhKhach, vOld.MaChuyenBay AS MaCBCu, vOld.NgayGioBay AS GioBayCu,
-                       vOld.MaSanBayDi AS SanBayDiCu, vOld.MaSanBayDen AS SanBayDenCu,
-                       ISNULL(vOld.SoGhe, '---') AS SoGheCu,
-                       ISNULL(yc.MaChuyenBayMoi, '') AS MaCBMoi,
-                       cbNew.NgayGioBay AS GioBayMoi,
-                       tbNew.MaSanBayDi AS SanBayDiMoi, tbNew.MaSanBayDen AS SanBayDenMoi,
-                       ISNULL(gNew.SoGhe, '---') AS SoGheMoi,
-                       COALESCE(yc.MaVeMoi, vNew.MaVe) AS MaVeMoi,
-                       COALESCE(vNew.GiaVe, yc.GiaVeMoi, COALESCE(NULLIF(yc.SoTienGoc, 0), vOld.GiaVe) + yc.PhiChenhLech) AS GiaVeMoi,
-                       kh.Email AS EmailKhach
-                FROM YeuCauHuyDoiVe yc
-                JOIN vw_ChiTietVeVaHanhKhach vOld ON yc.MaVe = vOld.MaVe
-                JOIN PhieuDatCho pdc ON vOld.MaDatCho = pdc.MaDatCho
-                JOIN KhachHang kh ON pdc.MaKH = kh.MaKH
-                LEFT JOIN NhanVien nv ON yc.MaNVXuLy = nv.MaNV
-                LEFT JOIN ChuyenBay cbNew ON yc.MaChuyenBayMoi = cbNew.MaChuyenBay
-                LEFT JOIN TuyenBay tbNew ON cbNew.MaTuyenBay = tbNew.MaTuyenBay
-                LEFT JOIN GheNgoi gNew ON yc.MaGheMoi = gNew.MaGhe
-                OUTER APPLY (
-                    SELECT TOP 1 vn.MaVe, vn.GiaVe
-                    FROM VeMayBay vn
-                    WHERE yc.TrangThai = N'Đã hoàn tất' AND (
-                        vn.MaVe = yc.MaVeMoi OR (yc.MaVeMoi IS NULL AND vn.MaDatCho = vOld.MaDatCho
-                        AND vn.MaChuyenBay = yc.MaChuyenBayMoi AND vn.MaGhe = yc.MaGheMoi AND vn.MaVe <> yc.MaVe))
-                    ORDER BY vn.MaVe DESC
-                ) vNew
-                WHERE yc.LoaiYeuCau = N'Đổi vé'
-                  AND ((@MaYC IS NOT NULL AND yc.MaYeuCau = @MaYC)
-                       OR (@MaVe IS NOT NULL AND yc.MaVe = @MaVe))
-                ORDER BY yc.MaYeuCau DESC;";
-
-            var dt = new DataTable();
-            using (var da = new SqlDataAdapter(sql, conn))
-            {
-                da.SelectCommand.Parameters.AddWithValue("@MaYC", maYeuCau.HasValue ? maYeuCau.Value : DBNull.Value);
-                da.SelectCommand.Parameters.AddWithValue("@MaVe", string.IsNullOrWhiteSpace(maVeCu) ? DBNull.Value : maVeCu.Trim());
-                da.Fill(dt);
-            }
+            var dt = await _invoices.LoadExchangeAsync(maVeCu, maYeuCau);
             if (dt.Rows.Count == 0)
             {
                 TempData["Error"] = "Không tìm thấy phiếu xác nhận đổi vé cho vé này.";

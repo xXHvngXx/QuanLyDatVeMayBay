@@ -1,4 +1,4 @@
-﻿@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
 @using Microsoft.Extensions.Hosting
 @{
     ViewData["Title"] = "Đăng nhập hệ thống";
@@ -81,7 +81,7 @@
                     <div class="mb-3">
                         <div class="d-flex justify-content-between align-items-center">
                             <label class="form-label fw-semibold small mb-1" for="matKhauInput">Mật khẩu</label>
-                            <a asp-action="ForgotPassword" class="small text-danger text-decoration-none">Quên mật khẩu?</a>
+                            <a asp-controller="AccountRecovery" asp-action="ForgotPassword" class="small text-danger text-decoration-none">Quên mật khẩu?</a>
                         </div>
                         <input id="matKhauInput" type="password" name="matKhau" class="form-control" placeholder="Nhập mật khẩu" autocomplete="current-password" required />
                     </div>
@@ -92,7 +92,7 @@
 
                     <div class="text-center mt-3 small">
                         Chưa có tài khoản hành khách?
-                        <a asp-action="Register" class="text-danger fw-semibold text-decoration-none">Tạo tài khoản mới</a>
+                        <a asp-controller="AccountRecovery" asp-action="Register" class="text-danger fw-semibold text-decoration-none">Tạo tài khoản mới</a>
                     </div>
                 </form>
 

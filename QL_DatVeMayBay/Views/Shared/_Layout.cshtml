@@ -136,7 +136,7 @@
                                         <p class="text-muted mb-3">Đăng nhập để xem thông báo về giờ bay, duyệt chuyển khoản và kết quả xử lý yêu cầu của bạn.</p>
                                         <div class="d-flex gap-2 justify-content-center">
                                             <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/ThongBao" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">Đăng nhập</a>
-                                            <a asp-controller="Account" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
+                                            <a asp-controller="AccountRecovery" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
                                         </div>
                                     </div>
                                 }
@@ -177,7 +177,7 @@
                             <a class="btn btn-vj-yellow btn-sm px-3 px-md-4 py-2 rounded-pill" asp-controller="Account" asp-action="Login">
                                 Đăng nhập
                             </a>
-                            <a class="btn btn-outline-danger btn-sm px-3 py-2 rounded-pill fw-semibold" asp-controller="Account" asp-action="Register">
+                            <a class="btn btn-outline-danger btn-sm px-3 py-2 rounded-pill fw-semibold" asp-controller="AccountRecovery" asp-action="Register">
                                 Đăng ký
                             </a>
                         }

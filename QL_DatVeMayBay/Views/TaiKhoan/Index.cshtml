@@ -68,7 +68,7 @@
             <div class="col-lg-5">
                 <div class="card card-modern p-4">
                     <h6 class="fw-bold text-danger mb-3">Đổi mật khẩu (yêu cầu mật khẩu cũ)</h6>
-                    <form method="post" asp-controller="Account" asp-action="ChangePassword" class="small">
+                    <form method="post" asp-controller="AccountRecovery" asp-action="ChangePassword" class="small">
                         @Html.AntiForgeryToken()
                         <input type="hidden" name="returnUrl" value="/TaiKhoan?tab=hoso" />
                         <div class="mb-2"><label class="form-label fw-semibold">Mật khẩu hiện tại</label><input type="password" name="matKhauCu" class="form-control" required /></div>

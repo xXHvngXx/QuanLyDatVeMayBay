@@ -28,6 +28,7 @@ builder.Services.AddScoped<QL_DatVeMayBay.Services.SupportDeskQueries>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.OnlineCheckInQueries>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.PromotionCatalogService>();
 builder.Services.AddScoped<QL_DatVeMayBay.Services.ComplaintDataService>();
+builder.Services.AddScoped<QL_DatVeMayBay.Services.BookingSelectionService>();
 builder.Services.AddControllersWithViews(options =>
     options.Filters.Add<QL_DatVeMayBay.Controllers.AdminReturnUrlFilter>());
 builder.Services.AddHttpContextAccessor();
