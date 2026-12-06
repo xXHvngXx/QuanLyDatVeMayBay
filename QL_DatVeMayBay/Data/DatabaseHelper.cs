@@ -1,5 +1,6 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
+using QL_DatVeMayBay.Models;
 
 namespace QL_DatVeMayBay.Data
 {
@@ -26,6 +27,22 @@ namespace QL_DatVeMayBay.Data
             using SqlDataAdapter adapter = new SqlDataAdapter(cmd);
             adapter.Fill(dt);
             return dt;
+        }
+
+        public static PagedResult QueryPage(string query, int page, int pageSize, params SqlParameter[] parameters)
+        {
+            pageSize = pageSize is 10 or 20 or 50 ? pageSize : 20;
+            query = query.Trim().TrimEnd(';');
+            int orderBy = query.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
+            var countParameters = parameters.Select(p => (SqlParameter)((ICloneable)p).Clone()).ToArray();
+            int total = Convert.ToInt32(ExecuteScalar(
+                $"SELECT COUNT(*) FROM ({query[..orderBy]}) AS PagedRows;", CommandType.Text, countParameters));
+            int lastPage = Math.Max(1, (int)Math.Ceiling((double)total / pageSize));
+            page = Math.Clamp(page, 1, lastPage);
+            var rows = ExecuteQuery(query + " OFFSET @PageOffset ROWS FETCH NEXT @PageSize ROWS ONLY;",
+                CommandType.Text, [.. parameters, new SqlParameter("@PageOffset", (page - 1) * pageSize),
+                    new SqlParameter("@PageSize", pageSize)]);
+            return new PagedResult(rows, page, pageSize, total);
         }
 
         public static int ExecuteNonQuery(string query, CommandType cmdType = CommandType.Text, params SqlParameter[] parameters)

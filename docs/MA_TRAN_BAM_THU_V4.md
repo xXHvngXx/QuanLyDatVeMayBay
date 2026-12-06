@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # MA TRẬN KIỂM THỬ BẤM THỬ 4 TRẠNG THÁI — SKYVN AIR V4 (WS-G)
 
 - **Ngày kiểm thử thực tế:** 01/12/2026

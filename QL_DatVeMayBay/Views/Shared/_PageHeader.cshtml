@@ -1,0 +1,41 @@
+@{
+    string title = ViewData["HeaderTitle"]?.ToString() ?? ViewData["Title"]?.ToString() ?? "";
+    string? subtitle = ViewData["HeaderSubtitle"]?.ToString();
+    string? icon = ViewData["HeaderIcon"]?.ToString();
+    string? badge = ViewData["HeaderBadge"]?.ToString();
+    var actions = ViewData["HeaderActions"] as IEnumerable<(string Label, string Url, string CssClass, string? Icon)>;
+}
+<div class="sky-page-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+    <div class="min-w-0">
+        @if (!string.IsNullOrWhiteSpace(badge))
+        {
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mb-1">@badge</span>
+        }
+        <h1 class="h4 fw-bold mb-0 d-flex align-items-center gap-2">
+            @if (!string.IsNullOrWhiteSpace(icon))
+            {
+                <i class="bi @icon text-danger flex-shrink-0" aria-hidden="true"></i>
+            }
+            <span class="text-truncate">@title</span>
+        </h1>
+        @if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            <p class="small text-muted mb-0 mt-1">@subtitle</p>
+        }
+    </div>
+    @if (actions != null)
+    {
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            @foreach (var act in actions)
+            {
+                <a href="@act.Url" class="btn btn-sm @act.CssClass">
+                    @if (!string.IsNullOrWhiteSpace(act.Icon))
+                    {
+                        <i class="bi @act.Icon me-1" aria-hidden="true"></i>
+                    }
+                    @act.Label
+                </a>
+            }
+        </div>
+    }
+</div>

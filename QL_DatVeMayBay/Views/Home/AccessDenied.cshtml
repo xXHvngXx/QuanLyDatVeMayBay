@@ -28,7 +28,7 @@
             </p>
             <div class="d-flex justify-content-center gap-2 flex-wrap">
                 <a href="/Admin/ViecCuaToi" class="btn btn-danger rounded-pill px-4 fw-semibold">
-                    <i class="bi bi-speedometer2 me-1"></i>Về bàn làm việc
+                    <i class="bi bi-speedometer2 me-1"></i>Trang quản lý
                 </a>
                 @if (canSellAtCounter)
                 {
@@ -73,7 +73,7 @@
             </p>
             <div class="d-flex justify-content-center gap-2 flex-wrap mb-4">
                 <a href="/Admin/ViecCuaToi" class="btn btn-danger rounded-pill px-4 fw-semibold">
-                    <i class="bi bi-list-task me-1"></i>Về bàn làm việc của tôi
+                    <i class="bi bi-list-task me-1"></i>Trang quản lý
                 </a>
                 <button type="button" class="btn btn-outline-danger rounded-pill px-4" data-bs-toggle="collapse" data-bs-target="#reqPermBox">
                     <i class="bi bi-send-check me-1"></i>Gửi yêu cầu cấp quyền cho Quản trị
@@ -99,11 +99,8 @@
                 Để bảo vệ thông tin hành khách, chỉ tài khoản đã đặt vé mới có thể mở hóa đơn, vé điện tử, lịch bay hoặc hộp thư hỗ trợ tương ứng. Vui lòng kiểm tra lại đúng tài khoản đã đặt chỗ.
             </p>
             <div class="d-flex justify-content-center gap-2 flex-wrap">
-                <a asp-controller="Booking" asp-action="MyBookings" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                <a asp-controller="BookingLookup" asp-action="MyBookings" class="btn btn-danger rounded-pill px-4 fw-semibold">
                     <i class="bi bi-ticket-perforated me-1"></i>Xem chuyến bay của tôi
-                </a>
-                <a asp-controller="Booking" asp-action="Lookup" class="btn btn-outline-danger rounded-pill px-4">
-                    <i class="bi bi-search me-1"></i>Tra cứu bằng Mã đặt chỗ
                 </a>
                 <a asp-controller="Account" asp-action="LogoutAndSwitch" asp-route-preferType="KH" class="btn btn-outline-secondary rounded-pill px-4">
                     <i class="bi bi-arrow-repeat me-1"></i>Đổi tài khoản khác

@@ -365,3 +365,30 @@
         window.skyInitNotifications(isAuth);
     });
 })();
+
+
+// PowerPoint-style Smooth Fade Transition cho mọi trang (Khách hàng & Admin/Nhân viên)
+(function () {
+    'use strict';
+    window.addEventListener('pageshow', function () {
+        document.body.classList.remove('sky-page-leaving');
+    });
+
+    document.addEventListener('click', function (e) {
+        const link = e.target.closest('a[href]');
+        if (!link) return;
+        const href = link.getAttribute('href') || '';
+        if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
+        if (link.target === '_blank' || link.hasAttribute('download') || link.dataset.bsToggle) return;
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        if (/pdf=true|ExportETicketPdf|BoardingPassPdf|ReceiptPdf|\/Pdf\//i.test(href)) return;
+        try {
+            const targetUrl = new URL(href, window.location.href);
+            if (targetUrl.origin !== window.location.origin) return;
+            if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) return;
+            e.preventDefault();
+            document.body.classList.add('sky-page-leaving');
+            setTimeout(() => { window.location.href = targetUrl.href; }, 150);
+        } catch { }
+    });
+})();

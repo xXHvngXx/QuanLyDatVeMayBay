@@ -1,7 +1,6 @@
-﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
 using QL_DatVeMayBay.Hubs;
-using System.Data;
 
 namespace QL_DatVeMayBay.Services
 {
@@ -49,10 +48,70 @@ namespace QL_DatVeMayBay.Services
 
             var released = new List<(string MaCB, int MaGhe, string MaDatCho, string? MaGiaoDich)>();
 
-            // SP thực hiện atomic UPDATE trong transaction và trả về đúng tập ghế vừa được nhả
-            using (var spCmd = new SqlCommand("sp_TuDongHuyDonGiuChoHetHan_Cursor", conn))
+            const string releaseExpired = """
+                SET XACT_ABORT ON;
+                SET NOCOUNT ON;
+                DECLARE @ReleasedSeats TABLE (MaChuyenBay varchar(20), MaGhe int, MaDatCho varchar(15), MaGiaoDich varchar(100));
+                DECLARE @MaDatCho varchar(15);
+            
+                DECLARE cur_DonHetHan CURSOR LOCAL FAST_FORWARD FOR
+                    SELECT MaDatCho
+                    FROM dbo.PhieuDatCho WITH (UPDLOCK, READPAST)
+                    WHERE TrangThai = N'Chờ thanh toán' AND HanThanhToan < GETDATE();
+            
+                OPEN cur_DonHetHan;
+                FETCH NEXT FROM cur_DonHetHan INTO @MaDatCho;
+            
+                WHILE @@FETCH_STATUS = 0
+                BEGIN
+                    BEGIN TRANSACTION;
+                    IF EXISTS (SELECT 1 FROM dbo.PhieuDatCho WITH (UPDLOCK, HOLDLOCK) WHERE MaDatCho = @MaDatCho AND TrangThai = N'Chờ thanh toán' AND HanThanhToan < GETDATE())
+                    BEGIN
+                        INSERT INTO @ReleasedSeats (MaChuyenBay, MaGhe, MaDatCho, MaGiaoDich)
+                        SELECT v.MaChuyenBay, v.MaGhe, @MaDatCho, (
+                            SELECT TOP (1) g.MaGiaoDich FROM dbo.GiaoDichThanhToan g
+                            WHERE g.MaDatCho = @MaDatCho AND g.LoaiGiaoDich = 'VE_MAY_BAY' AND g.TrangThai = N'Chờ thanh toán'
+                            ORDER BY g.NgayTao DESC, g.MaGiaoDich DESC)
+                        FROM dbo.VeMayBay v
+                        WHERE v.MaDatCho = @MaDatCho AND v.MaGhe IS NOT NULL AND v.TrangThai = N'Đã đặt chỗ';
+            
+                        UPDATE dbo.PhieuDatCho SET TrangThai = N'Hết hạn giữ chỗ' WHERE MaDatCho = @MaDatCho;
+                        UPDATE dbo.VeMayBay SET TrangThai = N'Đã hủy' WHERE MaDatCho = @MaDatCho AND TrangThai = N'Đã đặt chỗ';
+                        UPDATE dbo.GiaoDichThanhToan SET TrangThai = N'Hết hạn', NgayCapNhat = GETDATE()
+                        WHERE MaDatCho = @MaDatCho AND TrangThai = N'Chờ thanh toán';
+            
+                    END
+                    COMMIT TRANSACTION;
+            
+                    FETCH NEXT FROM cur_DonHetHan INTO @MaDatCho;
+                END;
+            
+                CLOSE cur_DonHetHan;
+                DEALLOCATE cur_DonHetHan;
+            
+                BEGIN TRANSACTION;
+                DECLARE @ExpiredExchange TABLE (MaGiaoDich varchar(100) PRIMARY KEY);
+                UPDATE dbo.GiaoDichThanhToan SET TrangThai = N'Hết hạn', NgayCapNhat = GETDATE()
+                OUTPUT inserted.MaGiaoDich INTO @ExpiredExchange
+                WHERE LoaiGiaoDich = 'DOI_VE' AND TrangThai = N'Chờ thanh toán' AND HanThanhToan < GETDATE();
+            
+                DECLARE @ExpiredRequest TABLE (MaYeuCau int);
+                UPDATE y SET TrangThai = N'Khách đã hủy yêu cầu', GhiChu = N'Hết hạn thanh toán phụ phí đổi vé'
+                OUTPUT inserted.MaYeuCau INTO @ExpiredRequest
+                FROM dbo.YeuCauHuyDoiVe y JOIN @ExpiredExchange e ON e.MaGiaoDich = y.MaGiaoDichThuThem
+                WHERE y.TrangThai = N'Chờ thanh toán thêm';
+            
+                INSERT @ReleasedSeats (MaChuyenBay, MaGhe, MaDatCho, MaGiaoDich)
+                SELECT y.MaChuyenBayMoi, y.MaGheMoi, v.MaDatCho, y.MaGiaoDichThuThem
+                FROM @ExpiredRequest e JOIN dbo.YeuCauHuyDoiVe y ON y.MaYeuCau = e.MaYeuCau
+                JOIN dbo.VeMayBay v ON v.MaVe = y.MaVe
+                WHERE y.MaGheMoi IS NOT NULL;
+                COMMIT;
+            
+                SELECT MaChuyenBay, MaGhe, MaDatCho, MaGiaoDich FROM @ReleasedSeats;
+                """;
+            using (var spCmd = new SqlCommand(releaseExpired, conn))
             {
-                spCmd.CommandType = CommandType.StoredProcedure;
                 using var reader = await spCmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {

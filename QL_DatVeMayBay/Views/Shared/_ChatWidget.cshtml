@@ -162,14 +162,14 @@
                         <strong>Xin chào!</strong> Đăng nhập để nhắn tin trực tiếp với nhân viên CSKH và lưu toàn bộ lịch sử trò chuyện.
                         <div class="d-flex gap-2 mt-2">
                             <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/HoTro" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">Đăng nhập</a>
-                            <a asp-controller="Account" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
+                            <a asp-controller="AccountRecovery" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
                         </div>
                     </div>
                     <div class="text-muted fw-semibold mb-1" style="font-size:0.75rem;">Hoặc chọn nhanh câu hỏi thường gặp:</div>
                     <div class="d-flex flex-column gap-1" id="guestFaqBtns">
                         <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
                                 data-q="Hủy vé như thế nào?"
-                                data-a="Bạn vào mục Tra cứu vé (hoặc Chuyến bay của tôi) sau khi đăng nhập → chọn thẻ Hủy vé. Nếu hủy trước giờ bay > 72 giờ được hoàn theo tỷ lệ gói giá (mặc định 80%–100%); từ 0–72 giờ hoàn 50%. CSKH tiếp nhận trong 2 giờ, Thu ngân chi hoàn trong 24 giờ và cấp Phiếu hoàn tiền PDF có mã QR.">
+                                data-a="Bạn vào mục Chuyến bay của tôi sau khi đăng nhập → mở Chi tiết / Đổi & Hủy vé → Hủy vé. Quy định hoàn vé theo thời điểm trước giờ bay: ≥ 72 giờ hoàn 80%, từ 24 đến dưới 72 giờ hoàn 50%, dưới 24 giờ không hoàn (0%). CSKH tiếp nhận trong 2 giờ, Thu ngân chi hoàn trong 24 giờ và cấp Phiếu hoàn tiền PDF có mã QR.">
                             <i class="bi bi-question-circle me-1 text-danger"></i>Hủy vé như thế nào?
                         </button>
                         <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
@@ -184,7 +184,7 @@
                         </button>
                         <button type="button" class="btn btn-outline-secondary btn-sm text-start rounded-3 guest-faq-btn"
                                 data-q="Sửa tên sai chính tả được không?"
-                                data-a="Có. Trước khi làm thủ tục Check-in, bạn có thể gửi yêu cầu sửa lỗi chính tả họ tên tối đa 3 ký tự tại trang Tra cứu vé (không áp dụng đổi sang người khác). CSKH kiểm tra CCCD và duyệt trong 2 giờ.">
+                                data-a="Có. Trước khi làm thủ tục tại quầy sân bay, bạn có thể gửi yêu cầu sửa lỗi chính tả họ tên tối đa 3 ký tự trong mục Chuyến bay của tôi (không áp dụng đổi sang người khác). CSKH kiểm tra CCCD và duyệt trong 2 giờ.">
                             <i class="bi bi-pencil-square me-1 text-danger"></i>Sửa tên sai chính tả được không?
                         </button>
                     </div>

@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # BẢNG ĐỐI CHIẾU BÁO CÁO WORD (`Nhom10_QLDatVeMayBay.docx`) VÀ MÃ NGUỒN SKYVN AIR V3
 
 - **Tệp báo cáo chính:** `D:\Phân tích thiết kế hệ thống thông tin\Đồ án Quản lý đặt vé máy bay\Nhom10_QLDatVeMayBay.docx`
@@ -33,3 +35,18 @@
 ### Danh sách mục "Cần nhóm quyết định" trước ngày in nộp báo cáo
 1. **Cập nhật Mục lục & Danh mục Hình/Bảng bằng Microsoft Word:** Do máy chạy lệnh không khởi chạy được COM Word (`TYPE_E_CANTLOADLIBRARY`), báo cáo đã bật cờ `w:updateFields="true"`. Nhóm cần mở file trên Microsoft Word, chọn **Yes** (hoặc `Ctrl+A` → `F9`) rồi kiểm tra lại ngắt trang trước khi xuất bản in/PDF nộp hội đồng.
 2. **Phạm vi cổng thanh toán & Email khi bảo vệ:** Báo cáo hiện mô tả trung thực đang dùng `SandboxPaymentGateway` (có kiểm chứng webhook HMAC) và `HangDoiEmail` (Outbox DB). Nếu nhóm muốn trình diễn gửi email thật qua Gmail App Password khi bảo vệ, cần cấu hình `Smtp:*` qua `dotnet user-secrets` và bổ sung chú thích ngắn ở Mục 4.4.
+
+---
+
+## Cập nhật đối chiếu số liệu thật sau đợt dọn Backend (Codex) & Frontend (Gemini) — 06/12/2026
+
+> **Chi tiết sai khác và bảng ánh xạ 23 lớp phân tích → 46 bảng CSDL xem tại [`docs/WORD_CODE_DELTA.md`](WORD_CODE_DELTA.md).**
+
+| Hạng mục đối chiếu | Số liệu cũ trong bảng V3/V4 ở trên | Số liệu thực tế trong mã nguồn (06/12/2026) | Ghi chú đồng bộ Word |
+|---|---|---|---|
+| **Tổng số đối tượng SQL (`QL_DatVeMayBay.sql`)** | 45 bảng (chương 3 V3) | **46 bảng, 2 Table Type, 6 View, 5 Function, 6 Trigger, 16 Stored Procedure** | Cần cập nhật số bảng 45 → **46** (thêm `KhieuNai` và xóa 4 SP / 2 Function thừa ở lượt C4). |
+| **Phí đổi chuyến (`PHI_DOI_VE`)** | Theo gói giá / 350.000đ cũ | **150.000đ cố định** mọi hạng + chênh lệch giá, chỉ đổi khi còn **≥ 24h** | Khớp Word sau lượt C5; cần cập nhật ảnh minh họa/số liệu nếu có ghi mức 350.000đ cũ. |
+| **Hoàn vé (UC18)** | Word còn ghi chú cũ *"SQL gộp 0 < Δt ≤ 72h về 50%"* | Code chạy đúng **80% (≥72h) / 50% (24h–<72h) / 0% (<24h)** | Cần bỏ ghi chú sai trong UC18 bản Word. |
+| **Điều hướng & phân quyền Staff** | Menu phẳng dài, mọi role về `/Admin/ViecCuaToi` | 4 nhóm menu (*Công việc, Bán hàng & Tiền, Vận hành, Hệ thống*), Admin thu gọn được; trang đích sau đăng nhập theo từng role (`/Admin/ThuNgan`, `/Admin/BanVeQuay`, `/Admin/YeuCau`, `/Admin/VanHanh`, `/Admin/CheckInQuay`, `/Admin/Dashboard`). | Cập nhật mô tả màn hình & chụp lại ảnh nếu muốn đồng bộ giao diện mới. |
+| **Cấu trúc giao diện Trang chủ & Tra cứu vé** | `Home/Index.cshtml` (~1082 dòng), `Lookup.cshtml` (~741 dòng) chứa script/style inline | Tách thành partial theo khối + `wwwroot/js/home.js`, `wwwroot/js/lookup.js` + dùng chung `_PageHeader`, `_FilterBar`, `_EmptyState`, `_Pager`. Dropdown *Thao tác* trên từng vé, ẩn hoàn toàn thao tác cho vé đã khởi hành ở cả `Lookup` và `MyBookings`. | Phản ánh gọn kiến trúc frontend ở Chương 4. |
+| **Sân bay quốc tế trong CSDL** | Word ghi *"chỉ nội địa"* | `SanBay` có **20 nội địa + 3 quốc tế** (`BKK`, `SIN`, `ICN`); trang chủ chỉ hiển thị 20 sân bay nội địa. | Bổ sung chú thích định hướng mở rộng hoặc quyết định xóa 3 sân bay quốc tế khỏi seed. |

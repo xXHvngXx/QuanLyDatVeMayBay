@@ -83,7 +83,14 @@
                             <button type="button" class="btn btn-outline-danger btn-sm flex-grow-1 fw-bold" onclick="copyVoucher('@code')">
                                 <i class="bi bi-clipboard me-1"></i>@code
                             </button>
-                            <a asp-controller="Home" asp-action="Index" asp-route-maKM="@code" class="btn btn-vj-yellow btn-sm px-3">Dùng ngay</a>
+                            @if (User.IsCustomer())
+                            {
+                                <form method="post" asp-action="SaveVoucher"><input type="hidden" name="maKM" value="@code" /><button type="submit" class="btn btn-vj-yellow btn-sm">Lưu</button></form>
+                            }
+                            else
+                            {
+                                <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/UuDai" class="btn btn-outline-primary btn-sm">Đăng nhập để lưu</a>
+                            }
                         </div>
                     </div>
                 </div>

@@ -1,7 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
-using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
 using System.Data;
@@ -11,11 +9,13 @@ namespace QL_DatVeMayBay.Controllers
 {
     public class TaiKhoanController : Controller
     {
+        private readonly CustomerAccountService _accounts;
         private readonly IAuditService _audit;
         private readonly IBookingService _bookingService;
 
-        public TaiKhoanController(IAuditService audit, IBookingService bookingService)
+        public TaiKhoanController(IAuditService audit, IBookingService bookingService, CustomerAccountService accounts)
         {
+            _accounts = accounts;
             _audit = audit;
             _bookingService = bookingService;
         }
@@ -29,46 +29,22 @@ namespace QL_DatVeMayBay.Controllers
             string maKH = User.GetUserId()!;
             ViewBag.Tab = tab;
 
-            var dtKh = DatabaseHelper.ExecuteQuery("SELECT * FROM dbo.KhachHang WHERE MaKH = @KH;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
+            var dtKh = _accounts.GetCustomer(maKH);
             if (dtKh.Rows.Count == 0) return NotFound();
             ViewBag.KhachHang = dtKh.Rows[0];
 
-            ViewBag.SavedPassengers = DatabaseHelper.ExecuteQuery(
-                "SELECT * FROM dbo.HanhKhachLuuSan WHERE MaKH = @KH ORDER BY NgayTao DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
+            ViewBag.SavedPassengers = _accounts.GetSavedPassengers(maKH);
 
-            ViewBag.MyRequests = DatabaseHelper.ExecuteQuery(@"
-                SELECT yc.*, v.MaDatCho, v.MaChuyenBay, v.TenHanhKhach, ISNULL(nv.TenNV, N'Đang phân công') AS TenNVXuLy
-                FROM dbo.YeuCauHuyDoiVe yc
-                JOIN dbo.VeMayBay v ON yc.MaVe = v.MaVe
-                JOIN dbo.PhieuDatCho pdc ON v.MaDatCho = pdc.MaDatCho
-                LEFT JOIN dbo.NhanVien nv ON yc.MaNVXuLy = nv.MaNV
-                WHERE pdc.MaKH = @KH
-                ORDER BY yc.NgayYeuCau DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
+            ViewBag.MyRequests = _accounts.GetTicketRequests(maKH);
 
-            ViewBag.MyEditRequests = DatabaseHelper.ExecuteQuery(
-                "SELECT * FROM dbo.YeuCauSuaThongTin WHERE MaKH = @KH ORDER BY NgayYeuCau DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
+            ViewBag.MyEditRequests = _accounts.GetInfoEditRequests(maKH);
 
-            ViewBag.MyIncidents = DatabaseHelper.ExecuteQuery(@"
-                SELECT k.*, s.MaChuyenBay, s.LoaiSuCo, s.GioBayCu, s.GioBayMoi, s.LyDo
-                FROM dbo.KhachBiAnhHuong k
-                JOIN dbo.SuCoChuyenBay s ON k.MaSuCo = s.MaSuCo
-                WHERE k.MaKH = @KH
-                ORDER BY k.MaAnhHuong DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
 
-            ViewBag.PriceAlerts = DatabaseHelper.ExecuteQuery(
-                "SELECT * FROM dbo.TheoDoiGia WHERE MaKH = @KH ORDER BY NgayTao DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
+            ViewBag.PriceAlerts = _accounts.GetPriceAlerts(maKH);
 
-            ViewBag.PointHistory = DatabaseHelper.ExecuteQuery(
-                "SELECT TOP 20 * FROM dbo.DiemThuong WHERE MaKH = @KH ORDER BY NgayTao DESC;",
-                CommandType.Text, new SqlParameter("@KH", maKH));
+            ViewBag.PointHistory = _accounts.GetPointHistory(maKH);
 
-            ViewBag.SanBays = DatabaseHelper.ExecuteQuery("SELECT MaSanBay, ThanhPho FROM dbo.SanBay WHERE TrangThai = 1 ORDER BY ThanhPho;");
+            ViewBag.SanBays = _accounts.GetAirports();
             return View();
         }
 
@@ -78,22 +54,7 @@ namespace QL_DatVeMayBay.Controllers
         public async Task<IActionResult> UpdateProfile(string tenKH, string? diaChi, string? cccd, string? hoChieu, DateTime? hanHoChieu, string? quocTich)
         {
             string maKH = User.GetUserId()!;
-            DatabaseHelper.ExecuteNonQuery(@"
-                UPDATE dbo.KhachHang
-                SET TenKH = @Ten, DiaChi = @DC,
-                    CCCD = COALESCE(NULLIF(@CCCD, ''), CCCD),
-                    HoChieu = COALESCE(NULLIF(@HC, ''), HoChieu),
-                    HanHoChieu = COALESCE(@HanHC, HanHoChieu),
-                    QuocTich = COALESCE(NULLIF(@QT, N''), QuocTich)
-                WHERE MaKH = @KH;",
-                CommandType.Text,
-                new SqlParameter("@Ten", tenKH.Trim()),
-                new SqlParameter("@DC", string.IsNullOrWhiteSpace(diaChi) ? DBNull.Value : diaChi.Trim()),
-                new SqlParameter("@CCCD", string.IsNullOrWhiteSpace(cccd) ? DBNull.Value : cccd.Trim()),
-                new SqlParameter("@HC", string.IsNullOrWhiteSpace(hoChieu) ? DBNull.Value : hoChieu.Trim().ToUpperInvariant()),
-                new SqlParameter("@HanHC", hanHoChieu.HasValue ? hanHoChieu.Value.Date : DBNull.Value),
-                new SqlParameter("@QT", string.IsNullOrWhiteSpace(quocTich) ? DBNull.Value : quocTich.Trim()),
-                new SqlParameter("@KH", maKH));
+            _accounts.UpdateProfile(maKH, tenKH, diaChi, cccd, hoChieu, hanHoChieu, quocTich);
 
             await _audit.LogAsync("KH", maKH, tenKH.Trim(), "UPDATE_PROFILE", "KhachHang", maKH, null, new { tenKH, diaChi }, ClientIp());
             TempData["Success"] = "Đã cập nhật hồ sơ cá nhân thành công!";
@@ -105,19 +66,7 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult AddSavedPassenger(string gioiTinh, string tenHanhKhach, string loaiHanhKhach, DateTime ngaySinh, string loaiGiayTo, string soGiayTo, DateTime? hanHoChieu, string? quocTich)
         {
-            DatabaseHelper.ExecuteNonQuery(@"
-                INSERT INTO dbo.HanhKhachLuuSan (MaKH, GioiTinh, TenHanhKhach, LoaiHanhKhach, NgaySinh, LoaiGiayTo, SoGiayTo, HanHoChieu, QuocTich)
-                VALUES (@KH, @GT, @Ten, @Loai, @NS, @LGT, @SGT, @Han, @QT);",
-                CommandType.Text,
-                new SqlParameter("@KH", User.GetUserId()!),
-                new SqlParameter("@GT", gioiTinh),
-                new SqlParameter("@Ten", tenHanhKhach.Trim().ToUpperInvariant()),
-                new SqlParameter("@Loai", loaiHanhKhach),
-                new SqlParameter("@NS", ngaySinh.Date),
-                new SqlParameter("@LGT", loaiGiayTo),
-                new SqlParameter("@SGT", soGiayTo.Trim().ToUpperInvariant()),
-                new SqlParameter("@Han", hanHoChieu.HasValue ? hanHoChieu.Value.Date : DBNull.Value),
-                new SqlParameter("@QT", string.IsNullOrWhiteSpace(quocTich) ? "Việt Nam" : quocTich.Trim()));
+            _accounts.AddSavedPassenger(User.GetUserId()!, gioiTinh, tenHanhKhach, loaiHanhKhach, ngaySinh, loaiGiayTo, soGiayTo, hanHoChieu, quocTich);
             TempData["Success"] = "Đã lưu hành khách thường đi!";
             return RedirectToAction("Index", new { tab = "hanhkhach" });
         }
@@ -127,8 +76,7 @@ namespace QL_DatVeMayBay.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult DeleteSavedPassenger(int id)
         {
-            DatabaseHelper.ExecuteNonQuery("DELETE FROM dbo.HanhKhachLuuSan WHERE MaHKLuu = @Id AND MaKH = @KH;",
-                CommandType.Text, new SqlParameter("@Id", id), new SqlParameter("@KH", User.GetUserId()!));
+            _accounts.DeleteSavedPassenger(User.GetUserId()!, id);
             TempData["Success"] = "Đã xóa hành khách lưu sẵn.";
             return RedirectToAction("Index", new { tab = "hanhkhach" });
         }
@@ -137,8 +85,7 @@ namespace QL_DatVeMayBay.Controllers
         [HttpGet("/TaiKhoan/HanhKhachLuuSanJson")]
         public IActionResult SavedPassengersJson()
         {
-            var dt = DatabaseHelper.ExecuteQuery("SELECT * FROM dbo.HanhKhachLuuSan WHERE MaKH = @KH ORDER BY TenHanhKhach;",
-                CommandType.Text, new SqlParameter("@KH", User.GetUserId()!));
+            var dt = _accounts.GetSavedPassengersByName(User.GetUserId()!);
             var list = dt.AsEnumerable().Select(r => new
             {
                 gioiTinh = r["GioiTinh"].ToString(),
@@ -163,15 +110,7 @@ namespace QL_DatVeMayBay.Controllers
                 TempData["Error"] = "Sân bay đi và đến phải khác nhau.";
                 return RedirectToAction("Index", new { tab = "giare" });
             }
-            DatabaseHelper.ExecuteNonQuery(@"
-                INSERT INTO dbo.TheoDoiGia (MaKH, MaSanBayDi, MaSanBayDen, NgayBay, GiaMucTieu)
-                VALUES (@KH, @Di, @Den, @Ngay, @Gia);",
-                CommandType.Text,
-                new SqlParameter("@KH", User.GetUserId()!),
-                new SqlParameter("@Di", maSanBayDi.Trim().ToUpperInvariant()),
-                new SqlParameter("@Den", maSanBayDen.Trim().ToUpperInvariant()),
-                new SqlParameter("@Ngay", ngayBay.Date),
-                new SqlParameter("@Gia", giaMucTieu));
+            _accounts.AddPriceAlert(User.GetUserId()!, maSanBayDi, maSanBayDen, ngayBay, giaMucTieu);
             TempData["Success"] = $"Đã bật cảnh báo giá tuyến {maSanBayDi} → {maSanBayDen} ngày {ngayBay:dd/MM/yyyy} khi giá ≤ {giaMucTieu:N0}đ!";
             return RedirectToAction("Index", new { tab = "giare" });
         }
@@ -183,11 +122,7 @@ namespace QL_DatVeMayBay.Controllers
         {
             if (!await _bookingService.CanAccessBookingAsync(User, maDatCho, ClientIp())) return Forbid();
 
-            var dt = DatabaseHelper.ExecuteQuery(@"
-                SELECT DISTINCT MaChuyenBay, MaSanBayDi, ThanhPhoDi, MaSanBayDen, ThanhPhoDen, NgayGioBay, NgayGioDenDK
-                FROM dbo.vw_ChiTietVeVaHanhKhach
-                WHERE MaDatCho = @PNR AND TrangThaiVe NOT IN (N'Đã hủy', N'Đã đổi');",
-                CommandType.Text, new SqlParameter("@PNR", maDatCho.Trim().ToUpperInvariant()));
+            var dt = _accounts.GetCalendarLegs(maDatCho);
             if (dt.Rows.Count == 0) return NotFound();
 
             var sb = new StringBuilder();

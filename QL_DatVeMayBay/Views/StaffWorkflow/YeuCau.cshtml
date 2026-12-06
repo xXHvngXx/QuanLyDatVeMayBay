@@ -1,105 +1,203 @@
 @using System.Data
 @{
     Layout = "_StaffLayout";
-    ViewData["Title"] = "Hàng đợi Yêu cầu Hủy/Đổi & Sửa thông tin";
+    ViewData["Title"] = "Yêu cầu Hủy / Đổi & Sửa vé";
     string tab = ViewBag.Tab ?? "huydoi";
+    string trangThai = (string?)ViewBag.TrangThai ?? "";
+    string chuyenBay = (string?)ViewBag.ChuyenBay ?? "";
+    int pendingCount = ViewBag.PendingRequestCount ?? 0;
+    var pendingCancelFlights = ViewBag.PendingAirlineCancelFlights as DataTable;
     var hdList = ViewBag.HuyDoiList as DataTable;
     var sttList = ViewBag.SuaThongTinList as DataTable;
-}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <h4 class="fw-bold mb-0"><i class="bi bi-arrow-left-right text-danger me-2"></i>Xử lý Yêu cầu Hủy / Đổi vé &amp; Sửa thông tin (CSKH)</h4>
-    <div class="d-flex gap-2">
-        <a href="/Admin/YeuCau?tab=huydoi" class="btn btn-sm @(tab=="huydoi"?"btn-danger":"btn-outline-secondary")">Hủy / Đổi vé</a>
-        <a href="/Admin/YeuCau?tab=suathongtin" class="btn btn-sm @(tab=="suathongtin"?"btn-danger":"btn-outline-secondary")">Sửa thông tin vé</a>
-    </div>
-</div>
 
+    ViewData["HeaderTitle"] = "Xử lý Yêu cầu Hủy / Đổi vé & Sửa thông tin";
+    ViewData["HeaderIcon"] = "bi-arrow-left-right";
+    ViewData["HeaderSubtitle"] = "Thẩm định yêu cầu hủy vé (hoàn 80/50/0), đổi chuyến (≥24h, phí cố định + chênh lệch) và sửa thông tin hành khách.";
+
+    string[] statuses = tab == "suathongtin"
+        ? ["Chờ tiếp nhận", "Đã tiếp nhận", "Đã duyệt", "Bị từ chối"]
+        : ["Chờ tiếp nhận", "Đang thẩm định", "Chờ duyệt", "Chờ khách bổ sung", "Chờ chi hoàn", "Đã hoàn tất", "Bị từ chối", "Khách đã hủy yêu cầu"];
+
+    var statusOpts = new List<(string Value, string Text, bool Selected)> { ("", "Tất cả", string.IsNullOrEmpty(trangThai)) };
+    foreach (var st in statuses) statusOpts.Add((st, st, st == trangThai));
+
+    var filterModel = (
+        Action: "/Admin/YeuCau",
+        ResetUrl: (string?)$"/Admin/YeuCau?tab={tab}",
+        SubmitLabel: "Lọc",
+        HiddenFields: new[] { ("tab", tab) },
+        Fields: tab == "huydoi"
+            ? new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+            {
+                ("trangThai", "Trạng thái", "select", trangThai, null, "col-sm-6 col-md-3", statusOpts.ToArray()),
+                ("chuyenBay", "Mã chuyến bay", "text", chuyenBay, "VD: VN101...", "col-sm-6 col-md-3", null)
+            }
+            : new (string Name, string Label, string Type, string? Value, string? Placeholder, string ColClass, (string Value, string Text, bool Selected)[]? Options)[]
+            {
+                ("trangThai", "Trạng thái", "select", trangThai, null, "col-sm-6 col-md-3", statusOpts.ToArray())
+            }
+    );
+}
+
+<partial name="_PageHeader" />
+
+<nav class="sky-staff-tabs nav nav-tabs mb-3" aria-label="Loại yêu cầu hậu mãi">
+    <a class="nav-link @(tab == "huydoi" ? "active" : "")" href="/Admin/YeuCau?tab=huydoi">
+        <i class="bi bi-arrow-left-right me-1"></i>Hủy / Đổi vé
+        @if (pendingCount > 0)
+        {
+            <span class="badge bg-danger rounded-pill ms-1">@pendingCount chờ xử lý</span>
+        }
+    </a>
+    <a class="nav-link @(tab == "suathongtin" ? "active" : "")" href="/Admin/YeuCau?tab=suathongtin">
+        <i class="bi bi-pencil-square me-1"></i>Sửa thông tin vé
+    </a>
+</nav>
+
+@if (tab == "huydoi" && pendingCancelFlights != null && pendingCancelFlights.Rows.Count > 0)
+{
+    <div class="card border-warning bg-warning-subtle bg-opacity-25 rounded-4 p-3 mb-3">
+        <div class="fw-bold text-dark small mb-2">
+            <i class="bi bi-lightning-charge-fill text-danger me-1"></i>Yêu cầu hoàn tiền 100% do Hãng hủy chuyến (duyệt &amp; chi hoàn hàng loạt 1 lần bấm):
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (DataRow f in pendingCancelFlights.Rows)
+            {
+                string fCode = f["MaChuyenBay"].ToString()!;
+                int fCount = Convert.ToInt32(f["SoYeuCauCho"]);
+                decimal fSum = Convert.ToDecimal(f["TongTienHoan"]);
+                <form method="post" action="/Admin/YeuCau/BatchApproveFlightCancel" class="d-inline"
+                      onsubmit="return confirm('Xác nhận duyệt và chi hoàn 100% tất cả @fCount yêu cầu của chuyến @fCode (tổng @fSum.ToString("N0")đ)?');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="maChuyenBay" value="@fCode" />
+                    <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+                        <i class="bi bi-check2-all me-1"></i>Duyệt tất cả yêu cầu của chuyến @fCode (@fCount vé • @fSum.ToString("N0")đ)
+                    </button>
+                </form>
+            }
+        </div>
+    </div>
+}
+
+<partial name="_FilterBar" model="filterModel" />
 
 @if (tab == "huydoi")
 {
-    <div class="card card-modern p-3 table-responsive">
-        <table class="table table-sm table-hover align-middle small mb-0">
-            <thead class="table-light">
-                <tr><th>#YC</th><th>Loại</th><th>Mã vé / PNR</th><th>Hành khách</th><th>Số tiền hoàn / Phí</th><th>NV phụ trách / Duyệt</th><th>Trạng thái</th><th>Thao tác</th></tr>
-            </thead>
-            <tbody>
-                @if (hdList != null)
-                {
-                    foreach (DataRow r in hdList.Rows)
-                    {
-                        string tt = r["TrangThai"].ToString()!;
-                        string cls = tt == "Đã hoàn tất" ? "bg-success" : tt == "Bị từ chối" ? "bg-danger" : tt == "Chờ duyệt" ? "bg-warning text-dark" : "bg-primary";
+    <div class="card card-modern p-3">
+        @if (hdList != null && hdList.Rows.Count > 0)
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
+                    <thead class="table-light">
                         <tr>
-                            <td class="fw-bold">#@r["MaYeuCau"]</td>
-                            <td><span class="badge @(r["LoaiYeuCau"].ToString()=="Hủy vé"?"bg-danger":"bg-info text-dark")">@r["LoaiYeuCau"]</span></td>
-                            <td><strong>@r["MaVe"]</strong><div class="text-muted">@r["MaDatCho"] • @r["MaChuyenBay"]</div></td>
-                            <td>@r["TenHanhKhach"]<div class="text-muted">@Convert.ToDateTime(r["NgayYeuCau"]).ToString("dd/MM HH:mm")</div></td>
-                            <td>
-                                @if (r["LoaiYeuCau"].ToString() == "Hủy vé")
-                                {
-                                    <span class="text-success fw-bold">Hoàn @Convert.ToDecimal(r["SoTienHoan"]).ToString("N0")đ</span>
-                                    <div class="text-muted">Phí: @Convert.ToDecimal(r["PhiPhat"]).ToString("N0")đ</div>
-                                }
-                                else
-                                {
-                                    <span class="text-primary fw-bold">Thu thêm @((Convert.ToDecimal(r["PhiPhat"]) + Convert.ToDecimal(r["PhiChenhLech"])).ToString("N0"))đ</span>
-                                }
-                            </td>
-                            <td>XL: <strong>@r["TenNVXuLy"]</strong><div class="text-muted">Duyệt: @r["TenNVDuyet"]</div></td>
-                            <td><span class="badge @cls">@tt</span></td>
-                            <td>
-                                <a href="/Admin/YeuCau/ChiTiet/@r["MaYeuCau"]" class="btn btn-sm btn-danger fw-bold">Chi tiết &amp; Xử lý</a>
-                            </td>
+                            <th>#YC</th>
+                            <th>Loại</th>
+                            <th>Mã vé / PNR</th>
+                            <th>Hành khách</th>
+                            <th class="text-end">Hoàn / Thu thêm</th>
+                            <th>NV phụ trách / Duyệt</th>
+                            <th>Trạng thái</th>
+                            <th>Thao tác</th>
                         </tr>
-                    }
-                }
-            </tbody>
-        </table>
+                    </thead>
+                    <tbody>
+                        @foreach (DataRow r in hdList.Rows)
+                        {
+                            string tt = r["TrangThai"].ToString()!;
+                            string cls = tt == "Đã hoàn tất" ? "bg-success" : tt == "Bị từ chối" ? "bg-danger" : tt == "Chờ duyệt" ? "bg-warning text-dark" : "bg-primary";
+                            <tr>
+                                <td class="fw-bold text-nowrap">#@r["MaYeuCau"]</td>
+                                <td><span class="badge @(r["LoaiYeuCau"].ToString() == "Hủy vé" ? "bg-danger" : "bg-info text-dark")">@r["LoaiYeuCau"]</span></td>
+                                <td class="text-nowrap"><strong>@r["MaVe"]</strong><div class="text-muted">@r["MaDatCho"] • @r["MaChuyenBay"]</div></td>
+                                <td>@r["TenHanhKhach"]<div class="text-muted sky-xs-text">@Convert.ToDateTime(r["NgayYeuCau"]).ToString("dd/MM HH:mm")</div></td>
+                                <td class="text-end text-nowrap">
+                                    @if (r["LoaiYeuCau"].ToString() == "Hủy vé")
+                                    {
+                                        <span class="text-success fw-bold">Hoàn @Convert.ToDecimal(r["SoTienHoan"]).ToString("N0")đ</span>
+                                        <div class="text-muted sky-xs-text">Phí: @Convert.ToDecimal(r["PhiPhat"]).ToString("N0")đ</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-primary fw-bold">Thu thêm @((Convert.ToDecimal(r["PhiPhat"]) + Convert.ToDecimal(r["PhiChenhLech"])).ToString("N0"))đ</span>
+                                    }
+                                </td>
+                                <td>XL: <strong>@r["TenNVXuLy"]</strong><div class="text-muted sky-xs-text">Duyệt: @r["TenNVDuyet"]</div></td>
+                                <td><span class="badge @cls">@(tt == "Chờ tiếp nhận" ? "Chờ xử lý" : tt)</span></td>
+                                <td class="text-nowrap">
+                                    <a href="/Admin/YeuCau/ChiTiet/@r["MaYeuCau"]" class="btn btn-sm btn-danger fw-semibold">Xử lý</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <partial name="_EmptyState" model='("Chưa có yêu cầu hủy / đổi vé nào theo bộ lọc.", (string?)null, "bi-arrow-left-right")' />
+        }
     </div>
 }
 else
 {
-    <div class="card card-modern p-3 table-responsive">
-        <table class="table table-sm table-hover align-middle small mb-0">
-            <thead class="table-light">
-                <tr><th>#</th><th>PNR / Vé</th><th>Khách hàng</th><th>Loại sửa</th><th>So sánh Trước → Sau</th><th>Lý do</th><th>Trạng thái</th><th>Xử lý</th></tr>
-            </thead>
-            <tbody>
-                @if (sttList != null)
-                {
-                    foreach (DataRow s in sttList.Rows)
-                    {
-                        string tt = s["TrangThai"].ToString()!;
+    <div class="card card-modern p-3">
+        @if (sttList != null && sttList.Rows.Count > 0)
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
+                    <thead class="table-light">
                         <tr>
-                            <td class="fw-bold">#@s["MaYeuCauSua"]</td>
-                            <td><strong>@s["MaDatCho"]</strong><div class="text-muted">@s["MaVe"]</div></td>
-                            <td>@s["TenKH"]</td>
-                            <td><span class="badge bg-dark">@s["LoaiSua"]</span></td>
-                            <td>
-                                <del class="text-danger">@s["GiaTriCu"]</del> → <strong class="text-success">@s["GiaTriMoi"]</strong>
-                            </td>
-                            <td>@s["LyDo"]</td>
-                            <td><span class="badge @(tt.StartsWith("Đã duyệt")?"bg-success":tt=="Bị từ chối"?"bg-danger":"bg-warning text-dark")">@tt</span></td>
-                            <td>
-                                @if (tt == "Chờ tiếp nhận" || tt == "Đã tiếp nhận")
-                                {
-                                    <form method="post" action="/Admin/YeuCau/ProcessInfoEdit" class="d-inline-flex gap-1">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="maYeuCauSua" value="@s["MaYeuCauSua"]" />
-                                        <input type="text" name="ghiChu" class="form-control form-control-sm" placeholder="Ghi chú..." style="width:110px;" />
-                                        <button type="submit" name="chapNhan" value="true" class="btn btn-sm btn-success">Duyệt</button>
-                                        <button type="submit" name="chapNhan" value="false" class="btn btn-sm btn-outline-danger">Từ chối</button>
-                                    </form>
-                                }
-                                else
-                                {
-                                    <span class="text-muted">@s["TenNVXuLy"]</span>
-                                }
-                            </td>
+                            <th>#</th>
+                            <th>PNR / Vé</th>
+                            <th>Khách hàng</th>
+                            <th>Loại sửa</th>
+                            <th>So sánh Trước → Sau</th>
+                            <th>Lý do</th>
+                            <th>Trạng thái</th>
+                            <th>Xử lý</th>
                         </tr>
-                    }
-                }
-            </tbody>
-        </table>
+                    </thead>
+                    <tbody>
+                        @foreach (DataRow s in sttList.Rows)
+                        {
+                            string tt = s["TrangThai"].ToString()!;
+                            <tr>
+                                <td class="fw-bold text-nowrap">#@s["MaYeuCauSua"]</td>
+                                <td class="text-nowrap"><strong>@s["MaDatCho"]</strong><div class="text-muted">@s["MaVe"]</div></td>
+                                <td>@s["TenKH"]</td>
+                                <td><span class="badge bg-dark">@s["LoaiSua"]</span></td>
+                                <td>
+                                    <del class="text-danger">@s["GiaTriCu"]</del> → <strong class="text-success">@s["GiaTriMoi"]</strong>
+                                </td>
+                                <td>@s["LyDo"]</td>
+                                <td><span class="badge @(tt.StartsWith("Đã duyệt") ? "bg-success" : tt == "Bị từ chối" ? "bg-danger" : "bg-warning text-dark")">@(tt == "Chờ tiếp nhận" ? "Chờ xử lý" : tt)</span></td>
+                                <td>
+                                    @if (tt == "Chờ tiếp nhận" || tt == "Đã tiếp nhận")
+                                    {
+                                        <form method="post" action="/Admin/YeuCau/ProcessInfoEdit" class="d-inline-flex flex-wrap gap-1">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="maYeuCauSua" value="@s["MaYeuCauSua"]" />
+                                            <input type="text" name="ghiChu" class="form-control form-control-sm sky-w-120" placeholder="Ghi chú..." />
+                                            <button type="submit" name="chapNhan" value="true" class="btn btn-sm btn-success">Duyệt</button>
+                                            <button type="submit" name="chapNhan" value="false" class="btn btn-sm btn-outline-danger">Từ chối</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">@s["TenNVXuLy"]</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <partial name="_EmptyState" model='("Chưa có yêu cầu sửa thông tin vé nào.", (string?)null, "bi-pencil-square")' />
+        }
     </div>
 }
+
+<partial name="_Pager" />

@@ -17,7 +17,7 @@ body {
     font-family: 'Be Vietnam Pro', sans-serif;
     background-color: #ffffff;
     color: var(--vj-text-dark);
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* 1. CHUYỂN ĐỘNG FADE MƯỢT MÀ */
@@ -34,18 +34,6 @@ body {
 .animate-fade-up {
     opacity: 0;
     animation: fadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.delay-1 {
-    animation-delay: 0.08s;
-}
-
-.delay-2 {
-    animation-delay: 0.16s;
-}
-
-.delay-3 {
-    animation-delay: 0.24s;
 }
 
 .reveal-on-scroll {
@@ -137,153 +125,192 @@ header.sticky-top {
         box-shadow: 0 6px 16px rgba(215, 25, 32, 0.3);
     }
 
-/* 3. HERO BANNER & HỘP TÌM KIẾM 2 TẦNG KIỂU VIETJET */
+/* 3. HERO BANNER, BẢNG GIÁ & LỊCH GIÁ RẺ TRANG CHỦ */
 .vj-hero {
-    background: linear-gradient(120deg, #b91c1c 0%, #ef4444 45%, #f59e0b 100%);
+    background: linear-gradient(125deg, #d91e2a 0%, #e11d48 55%, #f59e0b 100%);
+    border-radius: 0 0 28px 28px;
     min-height: 280px;
     position: relative;
 }
 
-.vj-search-wrapper {
-    margin-top: -65px;
+.sky-home-hero {
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    min-height: 290px;
+}
+
+.sky-home-search-lift {
+    margin-top: -3.5rem;
     position: relative;
     z-index: 20;
 }
 
-.vj-search-tabs {
-    background-color: var(--vj-red);
-    border-top-left-radius: 14px;
-    border-top-right-radius: 14px;
-    padding: 0 1rem;
+.sky-pax-menu {
+    min-width: 280px;
 }
 
-.vj-tab-item {
-    color: rgba(255, 255, 255, 0.88);
-    font-weight: 600;
-    font-size: 0.9rem;
-    padding: 0.85rem 1.25rem;
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    border-bottom: 3px solid transparent;
-    transition: all 0.2s;
+.sky-dest-card-img {
+    height: 185px;
 }
 
-    .vj-tab-item:hover {
-        color: #ffffff;
-    }
-
-    .vj-tab-item.active {
-        color: #ffffff;
-        border-bottom: 3px solid var(--vj-yellow);
-        font-weight: 700;
-    }
-
-.vj-search-body {
-    background: #ffffff;
-    border-bottom-left-radius: 14px;
-    border-bottom-right-radius: 14px;
-    box-shadow: 0 12px 35px rgba(0, 0, 0, 0.12);
-    border: 1px solid #f1f5f9;
-    border-top: none;
+.sky-dest-card-grad {
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
 }
 
-.vj-input-cell {
-    border-right: 1px solid #e5e7eb;
-    padding: 0.4rem 0.75rem;
+.sky-dest-banner-img {
+    height: 120px;
 }
 
-@media (max-width: 991px) {
-    .vj-input-cell {
-        border-right: none;
-        border-bottom: 1px solid #e5e7eb;
-    }
+.sky-leg-card-out {
+    background: #fffbeb;
+    border-left: 4px solid #f59e0b;
 }
 
-.vj-input-label {
-    font-size: 0.74rem;
-    color: var(--vj-text-muted);
-    font-weight: 500;
-    margin-bottom: 2px;
-    display: block;
+.sky-leg-card-ret {
+    background: #eff6ff;
+    border-left: 4px solid #3b82f6;
 }
 
-.vj-clean-select, .vj-clean-input {
-    border: none !important;
-    padding: 0 !important;
-    font-weight: 700 !important;
-    font-size: 0.95rem !important;
-    color: #111827 !important;
-    background-color: transparent !important;
-    box-shadow: none !important;
+.sky-fare-sub {
+    font-size: 0.7rem;
 }
 
-.btn-swap-vj {
+.sky-sidebar-sticky {
+    top: 85px;
+}
+
+.sky-map-panel {
+    background: linear-gradient(155deg, #173256 0%, #0f172a 100%);
+}
+
+.sky-vn-svg {
+    width: 100%;
+    max-height: 360px;
+}
+
+.sky-empty-narrow {
+    max-width: 680px;
+}
+
+.vj-step-header {
+    background: linear-gradient(90deg, #facc15, #fde047);
+    border-radius: 16px;
+}
+
+.vj-step-dot {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    border: 1px solid #e5e7eb;
-    background: #ffffff;
-    color: #4b5563;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: transform 0.3s ease, border-color 0.2s;
+    background: rgba(255, 255, 255, 0.7);
+    color: #64748b;
+    font-size: 0.9rem;
 }
 
-    .btn-swap-vj:hover {
-        border-color: var(--vj-red);
-        color: var(--vj-red);
-        transform: rotate(180deg);
-    }
+.vj-step-dot.active {
+    background: #16a34a;
+    color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.25);
+}
 
-/* 4. THẺ CHUYẾN BAY & LƯỚI 8 DỊCH VỤ TIỆN ÍCH */
+.fare-cell {
+    cursor: pointer;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 6px;
+    text-align: center;
+    background: #ffffff;
+    transition: all 0.15s;
+    min-height: 76px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.fare-cell:hover:not(.soldout) {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.fare-cell.tier-fir {
+    background: #fef9c3;
+    border-color: #eab308;
+}
+
+.fare-cell.tier-bus {
+    background: #ffe4e6;
+    border-color: #f43f5e;
+}
+
+.fare-cell.tier-eco {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+}
+
+.fare-cell.selected {
+    border: 2.5px solid #16a34a !important;
+    background: #dcfce7 !important;
+    box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);
+}
+
+.fare-cell.soldout {
+    background: #f1f5f9;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.sky-fare-filter-eco .fare-cell:not(.tier-eco),
+.sky-fare-filter-bus .fare-cell:not(.tier-bus),
+.sky-fare-filter-fir .fare-cell:not(.tier-fir) {
+    display: none;
+}
+
+.cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+}
+
+.cal-day {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 6px 4px;
+    text-align: center;
+    cursor: pointer;
+    background: #ffffff;
+    font-size: 0.78rem;
+}
+
+.cal-day:hover:not(.disabled) {
+    border-color: #dc2626;
+}
+
+.cal-day.cheapest {
+    background: #ecfdf5;
+    border-color: #10b981;
+}
+
+.cal-day.selected {
+    background: #fef08a;
+    border: 2px solid #dc2626;
+}
+
+.cal-day.disabled {
+    background: #f8fafc;
+    color: #cbd5e1;
+    cursor: not-allowed;
+}
+
+/* 4. THẺ HIỆN ĐẠI DÙNG CHUNG */
 .card-modern {
     border: 1px solid #e5e7eb;
     border-radius: 14px;
     background: #ffffff;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
     transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
-}
-
-.flight-card:hover {
-    transform: translateY(-3px);
-    border-color: #fca5a5;
-    box-shadow: 0 12px 28px rgba(215, 25, 32, 0.09);
-}
-
-.vj-service-card {
-    background-color: var(--vj-card-gray);
-    border-radius: 14px;
-    padding: 1.25rem;
-    height: 100%;
-    border: 1px solid transparent;
-    transition: all 0.25s ease;
-    cursor: pointer;
-    text-decoration: none;
-    display: block;
-    color: inherit;
-}
-
-    .vj-service-card:hover {
-        background-color: #ffffff;
-        border-color: #fecdd3;
-        transform: translateY(-4px);
-        box-shadow: 0 12px 24px rgba(0, 0, 0, 0.06);
-    }
-
-.vj-service-icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    background-color: var(--vj-red-soft);
-    color: var(--vj-red);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.35rem;
-    margin-bottom: 0.85rem;
 }
 
 /* Shared Styles cho 6 Biểu mẫu Chứng từ chuẩn (In / Xuất PDF) */
@@ -360,7 +387,7 @@ header.sticky-top {
 }
 
 @media print {
-    .no-print, .promo-bar, header, nav, footer {
+    .no-print, header, nav, footer {
         display: none !important;
     }
 
@@ -392,10 +419,6 @@ header.sticky-top {
         max-width: 100% !important;
         border-radius: 0 !important;
     }
-
-    .print-only-target.d-none-when-printing {
-        display: none !important;
-    }
 }
 
 /* =========================================================
@@ -414,28 +437,40 @@ header.sticky-top {
     outline-offset: 2px;
 }
 
-/* Dark Mode support */
+/* Dark Mode support (hợp nhất) */
 [data-bs-theme="dark"] body {
     background-color: #0f172a;
     color: #e2e8f0;
 }
-[data-bs-theme="dark"] .vj-navbar,
 [data-bs-theme="dark"] .card-modern,
 [data-bs-theme="dark"] .card,
-[data-bs-theme="dark"] .bg-white,
-[data-bs-theme="dark"] .vj-search-body {
+[data-bs-theme="dark"] .sky-form-sheet,
+[data-bs-theme="dark"] .bg-white {
     background-color: #1e293b !important;
-    color: #e2e8f0 !important;
+    color: #f1f5f9 !important;
     border-color: #334155 !important;
 }
 [data-bs-theme="dark"] .bg-light,
 [data-bs-theme="dark"] .table-light {
     background-color: #0f172a !important;
-    color: #cbd5e1 !important;
+    color: #e2e8f0 !important;
+}
+[data-bs-theme="dark"] .vj-navbar {
+    background-color: #0f172a !important;
+    border-bottom: 1px solid #334155;
 }
 [data-bs-theme="dark"] .vj-nav-link,
 [data-bs-theme="dark"] .text-dark {
     color: #f1f5f9 !important;
+}
+[data-bs-theme="dark"] .sky-leg-card-out,
+[data-bs-theme="dark"] .sky-leg-card-ret {
+    background-color: #1e293b;
+}
+[data-bs-theme="dark"] .cal-day {
+    background-color: #1e293b;
+    border-color: #334155;
+    color: #e2e8f0;
 }
 
 /* Flip-card điểm đến */
@@ -746,38 +781,55 @@ main.sky-main-leaving {
     background: var(--sky-surface);
 }
 
-/* 5. Đảm bảo tương phản Dark Mode ở mọi thành phần */
-[data-bs-theme="dark"] .card-modern,
-[data-bs-theme="dark"] .sky-form-sheet,
-[data-bs-theme="dark"] .bg-white {
-    background-color: #1e293b !important;
-    color: #f1f5f9 !important;
-    border-color: #334155 !important;
-}
-
-[data-bs-theme="dark"] .bg-light,
-[data-bs-theme="dark"] .table-light {
-    background-color: #0f172a !important;
-    color: #e2e8f0 !important;
-}
-
-[data-bs-theme="dark"] .text-dark {
-    color: #f1f5f9 !important;
-}
-
-[data-bs-theme="dark"] .vj-navbar {
-    background-color: #0f172a !important;
-    border-bottom: 1px solid #334155;
-}
-
-[data-bs-theme="dark"] .vj-nav-link {
-    color: #e2e8f0 !important;
-}
-
-/* 6. Touch target >= 44px trên di động & Tôn trọng reduced-motion */
+/* 5. Touch target >= 44px trên di động & Responsive 390px / 1366px */
 @media (max-width: 767.98px) {
-    .btn, .nav-link, .sky-action-card {
+    .btn:not(.btn-link):not(.btn-close),
+    .nav-link,
+    .sky-action-card {
         min-height: 44px;
+    }
+
+    .btn:not(.btn-link):not(.btn-close) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .sky-home-search-lift {
+        margin-top: -2.25rem;
+    }
+
+    .sky-pax-menu {
+        min-width: min(280px, 88vw);
+    }
+
+    .sky-ticket-menu {
+        min-width: min(250px, 84vw);
+    }
+
+    .sky-sidebar-sticky {
+        position: static !important;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .cal-grid {
+        gap: 3px;
+    }
+
+    .cal-day {
+        padding: 4px 2px;
+        font-size: 0.7rem;
+    }
+
+    .fare-cell {
+        padding: 8px 4px;
+        font-size: 0.82rem;
+        min-height: 68px;
+    }
+
+    .sky-chart-box {
+        height: 220px;
     }
 }
 
@@ -790,5 +842,447 @@ main.sky-main-leaving {
     main.sky-main-leaving {
         transition: none !important;
         opacity: 1 !important;
+    }
+}
+
+/* ==========================================================================
+   STAFF WORKSPACE LAYOUT, ROLE SIDEBAR, SHARED PARTIALS & TABLES
+   ========================================================================== */
+.sky-staff-sidebar {
+    width: 256px;
+    min-width: 256px;
+}
+
+@media (max-width: 991.98px) {
+    .sky-staff-sidebar.offcanvas-lg {
+        --bs-offcanvas-width: 272px;
+    }
+}
+
+.sky-nav-group-title {
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #94a3b8;
+    padding: 0.25rem 0.5rem 0.35rem;
+}
+
+.sky-nav-group-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: transparent;
+    border: 0;
+    padding: 0.3rem 0.5rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #cbd5e1;
+    border-radius: 6px;
+    margin-bottom: 0.2rem;
+}
+
+.sky-nav-group-toggle:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+}
+
+.sky-nav-chevron {
+    transition: transform 0.2s ease;
+    font-size: 0.7rem;
+}
+
+.sky-nav-group-toggle.collapsed .sky-nav-chevron {
+    transform: rotate(-90deg);
+}
+
+.sky-staff-sidebar .nav-link {
+    padding: 0.45rem 0.65rem;
+    border-radius: 8px;
+}
+
+.sky-staff-sidebar .nav-link:hover:not(.active) {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.sky-kpi-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--vj-text-muted);
+}
+
+.sky-quick-link-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0.85rem;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: var(--sky-surface);
+    color: inherit;
+    text-decoration: none;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sky-quick-link-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--vj-red);
+    box-shadow: 0 8px 20px rgba(215, 25, 32, 0.08);
+    color: inherit;
+}
+
+.sky-quick-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+}
+
+.sky-chart-box {
+    height: 260px;
+    position: relative;
+}
+
+.sky-staff-tabs {
+    border-bottom-color: rgba(148, 163, 184, 0.35);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+}
+
+.sky-staff-tabs .nav-link {
+    color: var(--vj-text-muted);
+    font-weight: 600;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 0.6rem 1rem;
+}
+
+.sky-staff-tabs .nav-link:hover {
+    color: var(--vj-red);
+}
+
+.sky-staff-tabs .nav-link.active {
+    color: var(--vj-red);
+    background: transparent;
+    border-bottom-color: var(--vj-red);
+    font-weight: 700;
+}
+
+.sky-staff-table th {
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.sky-pager .page-item.active .page-link {
+    background-color: var(--vj-red);
+    border-color: var(--vj-red);
+}
+
+.sky-pager .page-link {
+    color: var(--vj-red);
+}
+
+.sky-notif-dropdown {
+    width: min(340px, 92vw);
+    max-height: 420px;
+    overflow-y: auto;
+}
+
+.sky-notif-badge {
+    font-size: 0.65rem;
+}
+
+.sky-toast-z {
+    z-index: 1090;
+}
+
+.sky-xs-text {
+    font-size: 0.74rem;
+}
+
+.sky-pre-wrap {
+    white-space: pre-wrap;
+}
+
+.sky-audit-diff {
+    max-width: 340px;
+    word-break: break-word;
+}
+
+.sky-w-95 { width: 95px; }
+.sky-w-110 { width: 110px; }
+.sky-w-120 { width: 120px; }
+.sky-w-135 { width: 135px; }
+.sky-w-140 { width: 140px; }
+.sky-w-150 { width: 150px; }
+.sky-w-160 { width: 160px; }
+
+.sky-ticket-menu {
+    min-width: 250px;
+}
+
+.sky-ticket-menu .dropdown-item {
+    white-space: normal;
+}
+
+
+/* ==========================================================================
+   SKYVN AIR V5 PREMIUM UI & POWERPOINT FADE MOTION (CUSTOMER + ADMIN/STAFF)
+   ========================================================================== */
+@keyframes skyPptFadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+main,
+.sky-staff-main,
+.sky-fade-section {
+    animation: skyPptFadeIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+body.sky-page-leaving main,
+body.sky-page-leaving .sky-staff-main {
+    opacity: 0.18 !important;
+    transition: opacity 0.16s ease-out !important;
+}
+
+.sky-fade-item {
+    animation: skyPptFadeIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Hero & Search Card nâng cấp đẳng cấp hàng không */
+.sky-home-hero {
+    min-height: 300px;
+    background-size: cover;
+    background-position: center;
+    transition: background-image 0.55s ease-in-out;
+}
+
+.sky-home-search-lift {
+    margin-top: -86px;
+    position: relative;
+    z-index: 10;
+}
+
+.sky-search-card {
+    border-radius: 22px !important;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.65) !important;
+}
+
+.sky-search-header {
+    background: linear-gradient(135deg, #c8102e 0%, #991b1b 55%, #1e293b 100%) !important;
+}
+
+.sky-btn-search {
+    background: linear-gradient(135deg, #facc15 0%, #f59e0b 100%) !important;
+    color: #0f172a !important;
+    border: none !important;
+    border-radius: 12px !important;
+    padding: 0.58rem 1.2rem !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.01em;
+    box-shadow: 0 8px 20px rgba(245, 158, 11, 0.36) !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.sky-btn-search:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px rgba(245, 158, 11, 0.48) !important;
+}
+
+/* Thẻ chuyến bay nổi bật ảnh đẹp & hover mượt */
+.sky-flight-card {
+    border-radius: 20px !important;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease !important;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.sky-flight-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 20px 38px rgba(15, 23, 42, 0.13) !important;
+}
+
+.sky-flight-card .sky-dest-card-img {
+    height: 200px;
+    overflow: hidden;
+}
+
+.sky-flight-card .sky-dest-card-img img {
+    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sky-flight-card:hover .sky-dest-card-img img {
+    transform: scale(1.06);
+}
+
+.sky-dest-card-grad {
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.86) 100%);
+}
+
+/* Quy trình 4 bước đặt vé trực quan */
+.sky-step-pill {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 14px 16px;
+    transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.sky-step-pill:hover {
+    transform: translateY(-3px);
+    border-color: #fca5a5;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.07);
+}
+
+.sky-step-num {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #dc2626, #991b1b);
+    color: #fff;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* Lịch giá rẻ mượt & dễ nhìn */
+.cal-day {
+    border-radius: 10px !important;
+    transition: transform 0.16s ease, background-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.cal-day:not(.disabled):hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(215, 25, 32, 0.16);
+}
+
+/* Nâng cấp diện mạo Staff / Admin / Thu ngân mượt mà hơn */
+.sky-staff-shell .nav-link {
+    border-radius: 10px;
+    transition: background-color 0.2s ease, transform 0.18s ease, color 0.2s ease;
+}
+
+.sky-staff-shell .nav-link:hover {
+    transform: translateX(3px);
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.card-modern {
+    border-radius: 18px !important;
+    transition: box-shadow 0.24s ease, transform 0.24s ease;
+}
+
+.card-modern:hover {
+    box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08) !important;
+}
+
+
+/* =========================================================================
+   G3 NHÓM B: RESPONSIVE CHUẨN 390px / 768px / 1366px (CHỐNG TRÀN NGANG)
+   ========================================================================= */
+html, body {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
+.sky-staff-main,
+.sky-staff-main .card,
+.table-responsive {
+    max-width: 100%;
+}
+
+.table-responsive {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Khung sơ đồ ghế cuộn ngang độc lập, không làm vỡ trang */
+.aircraft-cabin,
+.cabin-wrap,
+.seat-map-wrapper,
+#seatMapContainer {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767.98px) {
+    /* Nút thao tác chính tối thiểu 40px chiều cao để bấm dễ bằng ngón tay */
+    .btn:not(.btn-close):not(.py-0),
+    .form-control,
+    .form-select {
+        min-height: 40px;
+    }
+
+    .sky-mybooking-actions {
+        width: 100%;
+    }
+    .sky-mybooking-actions > .btn,
+    .sky-mybooking-actions > a.btn {
+        flex: 1 1 calc(50% - 0.5rem);
+        text-align: center;
+    }
+
+    /* Sơ đồ ghế thao tác dễ bằng ngón tay */
+    .seat-btn,
+    .seat-item {
+        min-width: 36px;
+        min-height: 36px;
+        font-size: 0.78rem;
+    }
+
+    /* Bảng lịch giá 7 cột gọn trên 390px */
+    .fare-calendar-grid,
+    #fareCalendarDays {
+        gap: 4px !important;
+    }
+    #fareCalendarDays .btn,
+    #fareCalendarDays button {
+        padding: 4px 2px !important;
+        font-size: 0.72rem !important;
+    }
+}
+
+@media (max-width: 575.98px) {
+    /* Trang thanh toán QR: QR lớn rõ, nhóm nút dưới QR xếp dọc gọn */
+    #mobileQrImg {
+        width: min(260px, 72vw) !important;
+        height: auto !important;
+    }
+    #mobileQrImg ~ .d-flex,
+    .col-md-5:has(#mobileQrImg) .d-flex.justify-content-center {
+        flex-direction: column !important;
+        align-items: stretch !important;
+    }
+    .col-md-5:has(#mobileQrImg) .d-flex.justify-content-center > .btn,
+    .col-md-5:has(#mobileQrImg) .d-flex.justify-content-center > a.btn {
+        width: 100%;
+    }
+
+    /* Hóa đơn / biểu mẫu không tràn ngang */
+    .invoice-paper,
+    .card-modern {
+        padding-left: 0.85rem !important;
+        padding-right: 0.85rem !important;
     }
 }

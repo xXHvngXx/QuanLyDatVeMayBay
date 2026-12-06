@@ -25,8 +25,7 @@ namespace QL_DatVeMayBay.Security
             "/Booking/RateRequest",
             "/Booking/SubmitReview",
             "/Booking/CreateBooking",
-            "/Payment/UploadTransferProof",
-            "/CheckIn/Process"
+            "/Payment/UploadTransferProof"
         };
 
         public static bool IsPostOnlyPath(string? url)
@@ -57,9 +56,7 @@ namespace QL_DatVeMayBay.Security
             // Fallback an toàn theo loại action
             string path = returnUrl.Split('?')[0];
             if (path.Contains("Booking/", StringComparison.OrdinalIgnoreCase))
-                return "/Booking/Lookup";
-            if (path.Contains("CheckIn/", StringComparison.OrdinalIgnoreCase))
-                return "/CheckIn";
+                return "/Booking/MyBookings";
             return "/";
         }
 

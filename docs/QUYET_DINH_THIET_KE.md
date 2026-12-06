@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # QUYẾT ĐỊNH THIẾT KẾ HỆ THỐNG SKYVN AIR (V3)
 
 Tài liệu này ghi nhận toàn bộ các quyết định thiết kế kỹ thuật và nghiệp vụ được đưa ra trong quá trình nâng cấp hệ thống đặt vé máy bay nội địa Việt Nam **SkyVN Air** theo chuẩn vận hành thực tế.
