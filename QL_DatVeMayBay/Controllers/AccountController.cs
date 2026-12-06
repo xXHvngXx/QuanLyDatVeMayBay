@@ -253,7 +253,7 @@ namespace QL_DatVeMayBay.Controllers
                     2 => "/Admin/ThuNgan",
                     3 => "/Admin/BanVeQuay",
                     4 => "/Admin/YeuCau",
-                    5 => "/Admin/ViecCuaToi",
+                    5 => "/Admin/VanHanh",
                     6 => "/Admin/CheckInQuay",
                     _ => "/Admin/ViecCuaToi"
                 };

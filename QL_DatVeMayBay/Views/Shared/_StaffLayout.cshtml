@@ -13,19 +13,19 @@
         2 => "/Admin/ThuNgan",
         3 => "/Admin/BanVeQuay",
         4 => "/Admin/YeuCau",
-        5 => "/Admin/ViecCuaToi",
+        5 => "/Admin/VanHanh",
         6 => "/Admin/CheckInQuay",
         _ => "/Admin/ViecCuaToi"
     };
 
     bool showWork = true;
     bool showSalesFinance = User.HasStaffRole(2, 3);
-    bool showOps = User.HasStaffRole(6);
+    bool showOps = User.HasStaffRole(5, 6);
     bool showSystem = isAdmin;
 
     bool activeWork = path.StartsWith("/admin/vieccuatoi") || path.StartsWith("/admin/yeucau") || path.StartsWith("/admin/hotro");
     bool activeSales = path.StartsWith("/admin/thungan") || path.StartsWith("/admin/revenuereport") || path.StartsWith("/admin/banvequay");
-    bool activeOps = path.StartsWith("/admin/checkinquay");
+    bool activeOps = path.StartsWith("/admin/vanhanh") || path.StartsWith("/admin/checkinquay");
     bool activeSystem = path.StartsWith("/admin/dashboard") || path.StartsWith("/admin/khuyenmai") || path.StartsWith("/admin/danhgia") || path.StartsWith("/admin/nhansu") || path.StartsWith("/admin/khachhang") || path.StartsWith("/admin/auditlog");
 
     bool openWork = !isAdmin || activeWork;
@@ -146,16 +146,24 @@
                         @if (isAdmin)
                         {
                             <button type="button" class="sky-nav-group-toggle @(openOps ? "" : "collapsed")" data-bs-toggle="collapse" data-bs-target="#navGroupOps" aria-expanded="@(openOps ? "true" : "false")">
-                                <span>Sân bay</span>
+                                <span>Vận hành &amp; Sân bay</span>
                                 <i class="bi bi-chevron-down sky-nav-chevron"></i>
                             </button>
                         }
                         else
                         {
-                            <div class="sky-nav-group-title">Sân bay</div>
+                            <div class="sky-nav-group-title">Vận hành &amp; Sân bay</div>
                         }
                         <div id="navGroupOps" class="@(isAdmin ? $"collapse {(openOps ? "show" : "")}" : "")">
                             <ul class="nav nav-pills flex-column gap-1 small">
+                                @if (User.HasStaffRole(5))
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white @(path.StartsWith("/admin/vanhanh") ? "active bg-danger" : "")" href="/Admin/VanHanh">
+                                            <i class="bi bi-airplane-engines me-2"></i>Quản lý chuyến bay
+                                        </a>
+                                    </li>
+                                }
                                 @if (User.HasStaffRole(6))
                                 {
                                     <li class="nav-item">

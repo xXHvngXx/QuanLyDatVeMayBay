@@ -59,12 +59,12 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
 
 | Phân hệ | RoleID | Tài khoản / Email | Trang đích sau ĐN & Màn hình làm việc chính |
 |---|:---:|---|---|
-| **Khách hàng** | — | `duyenan@gmail.com` / `ngocnhu@gmail.com` | `/` — Đặt vé, `/Booking/MyBookings`, `/Booking/Lookup`, `/UuDai`, `/TaiKhoan`, `/HoTro` (Chat), `/CheckIn` |
-| **Ban Giám Đốc (Admin)** | 1 | `admin` (Trưởng nhóm) | **`/Admin/Dashboard`** — Toàn quyền 4 nhóm menu (thu gọn được): KPI, `/Admin/KhuyenMai`, `/Admin/DanhGia`, `/Admin/NhanSu`, `/Admin/KhachHang`, `/Admin/AuditLog`, `/Admin/EmailQueue` |
-| **Thu ngân** | 2 | `thungan` (Trưởng nhóm) / `thungan02` | **`/Admin/ThuNgan`** (3 tab: Đối soát VietQR, Hóa đơn VAT, Hoàn tiền), `/Admin/KetCa`, `/Admin/RevenueReport` |
+| **Khách hàng** | — | `duyenan@gmail.com` / `ngocnhu@gmail.com` | `/` — Đặt vé & QR điện thoại realtime, `/Booking/MyBookings`, `/UuDai`, `/TaiKhoan`, `/HoTro` (Chat) |
+| **Ban Giám Đốc (Admin)** | 1 | `admin` (Trưởng nhóm) | **`/Admin/Dashboard`** — Toàn quyền 4 nhóm menu: KPI, `/Admin/VanHanh`, `/Admin/KhuyenMai`, `/Admin/DanhGia`, `/Admin/NhanSu`, `/Admin/KhachHang`, `/Admin/AuditLog` |
+| **Thu ngân** | 2 | `thungan` (Trưởng nhóm) / `thungan02` | **`/Admin/ThuNgan`** (Đối soát & Hoàn tiền), `/Admin/RevenueReport` (Báo cáo doanh thu Excel/PDF) |
 | **Nhân viên Bán vé** | 3 | `banve` (Trưởng nhóm) / `banve02` | **`/Admin/BanVeQuay`** (POS quầy + Phiếu thu PDF), `/Admin/ViecCuaToi` |
-| **Nhân viên CSKH** | 4 | `cskh` (Trưởng nhóm) / `cskh02` | **`/Admin/YeuCau`** (Hủy/Đổi/Sửa TT), `/Admin/HoTro` (Hộp thư Chat realtime), `/Admin/KhieuNai`, `/Admin/ViecCuaToi` |
-| **Quản lý Vận hành** | 5 | `vanhanh` (Trưởng nhóm) / `vanhanh02` | **`/Admin/VanHanh`** (lịch bay + chống xung đột 45p), `/Admin/SuCo` (hoãn/hủy chuyến), `/Admin/DanhMuc` |
+| **Nhân viên CSKH** | 4 | `cskh` (Trưởng nhóm) / `cskh02` | **`/Admin/YeuCau`** (Hủy/Đổi/Sửa TT), `/Admin/HoTro` (Hộp thư Chat realtime), `/Admin/ViecCuaToi` |
+| **Quản lý Vận hành** | 5 | `vanhanh` (Trưởng nhóm) / `vanhanh02` | **`/Admin/VanHanh`** (Quản lý chuyến bay: thêm/sửa/đổi trạng thái/hủy + danh mục chỉ xem) |
 | **Nhân viên Sân bay** | 6 | `sanbay` (Trưởng nhóm) / `sanbay02` | **`/Admin/CheckInQuay`** (làm thủ tục quầy, cân hành lý quá cước, in Boarding Pass PDF) |
 
 > *Ghi chú Development:* Ở môi trường `Development`, trang `/Account/Login` hiển thị 3 nút điền nhanh tài khoản mẫu (**Khách hàng**, **Admin**, **Thu ngân**). Các nút này tự động ẩn hoàn toàn ở môi trường `Production`.
@@ -81,7 +81,8 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
    - Thuế phí chặng nội địa: **220.000đ** (Người lớn), **110.000đ** (Trẻ em), **0đ** (Em bé — giá vé 10% giá cơ bản). Cấu hình quốc tế mẫu: **550.000đ** / **275.000đ**; trang tìm kiếm `/` chỉ liệt kê **20 sân bay nội địa** (3 sân bay quốc tế `BKK`/`SIN`/`ICN` vẫn giữ sẵn trong CSDL).
    - **Hoàn vé:** **80%** (≥ 72h trước bay), **50%** (24h ≤ Δt < 72h), **0%** (< 24h hoặc đã khởi hành).
    - **Đổi chuyến:** chỉ khi còn **≥ 24h** trước bay; **phí đổi cố định 150.000đ** (`PHI_DOI_VE`, áp dụng mọi hạng) + chênh lệch giá vé (nếu có).
-   - **Check-in trực tuyến:** mở từ **24 giờ đến 60 phút** trước giờ bay; vé đã khởi hành ẩn toàn bộ nút thao tác.
+   - **Thủ tục lên tàu:** Thực hiện tại quầy sân bay (`/Admin/CheckInQuay`); vé đã khởi hành hoặc đã hủy ẩn toàn bộ nút thao tác và chặn in E-Ticket PDF.
+   - **Quy mô CSDL (`QL_DatVeMayBay.sql`):** **45 bảng**, **2 table type**, **6 view**, **5 function**, **6 trigger**, **14 stored procedure**.
 3. **Đặt vé, Giữ chỗ 15 phút & Chống tranh chấp ghế:**
    - `SERIALIZABLE` + `WITH (UPDLOCK, HOLDLOCK)` + Filtered Unique Index chống trùng ghế; SignalR `SeatHub` cập nhật 4 trạng thái ghế realtime; `SeatHoldCleanupService` quét 10 giây giải phóng đơn quá hạn và tự hoàn lượt dùng voucher.
 4. **Hạ tầng Nhân viên & Truy vết (5 Câu hỏi Hội đồng):**
@@ -95,11 +96,11 @@ Truy cập ứng dụng tại `http://localhost:5245` (kiểm tra sức khỏe D
 
 ## 4. Kịch bản Demo nhanh cho Hội đồng (7 phút)
 
-1. **Khách đặt vé & Bảo mật (1 phút):** Mở `/` (xem Hero ảnh thật, Bản đồ SVG, Flip-card, Dark Mode) → kiểm chứng vào `/Booking/MyBookings` chưa đăng nhập bị chuyển `/Account/Login` → tra cứu `/Booking/Lookup?maDatCho=PNR00001` bị yêu cầu xác minh Họ tên/SĐT.
-2. **Quy trình Hủy vé & Hoàn tiền 8 bước (2 phút):** Đăng nhập `duyenan@gmail.com` → gửi yêu cầu hủy vé → đăng nhập `cskh` thấy chuông realtime & `/Admin/ViecCuaToi` → tiếp nhận & duyệt → đăng nhập `thungan` chi hoàn tiền tại `/Admin/ThuNgan` → tải **Phiếu hoàn tiền PDF** (ghi đủ tên CSKH, Người duyệt, Thu ngân) và quét link `/Verify/DOC-...`.
-3. **Vận hành chuyến bay & Sự cố (1.5 phút):** Đăng nhập `vanhanh` → thử tạo chuyến trùng tàu bay `VN-A888` để thấy cảnh báo xung đột 45 phút → xem `/Admin/SuCo` danh sách khách bị ảnh hưởng.
+1. **Khách đặt vé & Bảo mật (1 phút):** Mở `/` (xem 9 tuyến bay nổi bật, Lịch giá rẻ) → kiểm chứng vào `/Booking/MyBookings` chưa đăng nhập bị chuyển `/Account/Login` → đặt vé và thanh toán mã QR điện thoại realtime.
+2. **Quy trình Hủy vé & Hoàn tiền (2 phút):** Đăng nhập `duyenan@gmail.com` → vào `/Booking/MyBookings` gửi yêu cầu hủy vé → đăng nhập `cskh` duyệt tại `/Admin/YeuCau` → đăng nhập `thungan` chi hoàn tiền tại `/Admin/ThuNgan` → kiểm chứng vé đã hủy không còn in được PDF và `/Verify/{ma}` báo hết hiệu lực.
+3. **Quản lý chuyến bay (1.5 phút):** Đăng nhập `admin` hoặc `vanhanh` tại `/Admin/VanHanh` → tạo chuyến bay mới (có chống trùng tàu bay 45 phút) → sửa giờ/giá chuyến chưa có vé → đổi trạng thái / hủy chuyến.
 4. **Chat hỗ trợ Realtime & Bán vé quầy / Sân bay (1.5 phút):** Mở chat khách hàng `/HoTro` song song với hộp thư CSKH `/Admin/HoTro`; đăng nhập `banve` bán vé POS in Phiếu thu PDF; đăng nhập `sanbay` check-in tại `/Admin/CheckInQuay` in Boarding Pass PDF.
-5. **Quản trị & Truy vết (1 phút):** Đăng nhập `admin` xem KPI `/Admin/Dashboard`, ma trận 6 vai trò và toàn bộ nhật ký thao tác tại `/Admin/AuditLog`.
+5. **Quản trị & Báo cáo (1 phút):** Đăng nhập `admin` xem KPI `/Admin/Dashboard`, Báo cáo doanh thu Excel/PDF `/Admin/RevenueReport` và nhật ký thao tác `/Admin/AuditLog`.
 
 ---
 
