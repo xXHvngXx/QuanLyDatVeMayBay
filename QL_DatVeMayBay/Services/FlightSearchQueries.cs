@@ -5,6 +5,11 @@ namespace QL_DatVeMayBay.Services
 {
     internal static class FlightSearchQueries
     {
+        private static readonly SemaphoreSlim FeaturedCacheLock = new(1, 1);
+        private static List<Dictionary<string, object>>? _featuredCache;
+        private static DateTime _featuredCacheExpiresAtUtc = DateTime.MinValue;
+        private static readonly TimeSpan FeaturedCacheDuration = TimeSpan.FromSeconds(45);
+
         public static async Task<List<string>> FindNearbyDaysAsync(SqlConnection conn, string di, string den, DateTime date,
             DateTime earliest, string mode, string? airline, string? time, string sort, int seats, string? fare)
         {
@@ -23,8 +28,17 @@ namespace QL_DatVeMayBay.Services
 
         public static async Task<List<Dictionary<string, object>>> QueryFeaturedFlightsAsync(SqlConnection conn)
         {
-            // Mỗi tuyến bay lấy đúng 1 chuyến giá tốt nhất để trang chủ đa dạng khắp Việt Nam (không lặp SGN -> DLI)
-            const string sql = @"
+            if (_featuredCache != null && DateTime.UtcNow < _featuredCacheExpiresAtUtc)
+                return CloneDictList(_featuredCache);
+
+            await FeaturedCacheLock.WaitAsync();
+            try
+            {
+                if (_featuredCache != null && DateTime.UtcNow < _featuredCacheExpiresAtUtc)
+                    return CloneDictList(_featuredCache);
+
+                // Mỗi tuyến bay lấy đúng 1 chuyến giá tốt nhất để trang chủ đa dạng khắp Việt Nam (không lặp SGN -> DLI)
+                const string sql = @"
                 WITH RankedRoutes AS (
                     SELECT cb.MaChuyenBay,
                            hhk.TenHang AS TenHangHangKhong,
@@ -77,9 +91,20 @@ namespace QL_DatVeMayBay.Services
                 FROM RankedRoutes
                 WHERE RouteRank = 1
                 ORDER BY RoutePriority ASC, GiaECO ASC, NgayGioBay ASC;";
-            using var cmd = new SqlCommand(sql, conn);
-            return await ReadDictListAsync(cmd);
+                using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 60 };
+                var result = await ReadDictListAsync(cmd);
+                _featuredCache = result;
+                _featuredCacheExpiresAtUtc = DateTime.UtcNow.Add(FeaturedCacheDuration);
+                return CloneDictList(result);
+            }
+            finally
+            {
+                FeaturedCacheLock.Release();
+            }
         }
+
+        private static List<Dictionary<string, object>> CloneDictList(List<Dictionary<string, object>> source) =>
+            source.Select(row => new Dictionary<string, object>(row)).ToList();
 
         public static async Task<List<Dictionary<string, object>>> QueryDirectFlightsAsync(
             SqlConnection conn, string di, string den, DateTime ngay, string cheDoBay, string? maHang, string? khungGio, string sortBy, int soGheCan, string? hangGhe)

@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using System.Data;
 
 namespace QL_DatVeMayBay.Services
@@ -33,6 +34,7 @@ namespace QL_DatVeMayBay.Services
         private readonly IPricingService _pricing;
         private readonly ISeatService _seatService;
         private readonly IPaymentGateway _gateway;
+        private readonly ILogger<RefundService> _logger;
 
         public RefundService(
             IConfiguration config,
@@ -42,7 +44,8 @@ namespace QL_DatVeMayBay.Services
             IAuditService audit,
             IPricingService pricing,
             ISeatService seatService,
-            IPaymentGateway gateway)
+            IPaymentGateway gateway,
+            ILogger<RefundService> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _assignment = assignment;
@@ -52,6 +55,7 @@ namespace QL_DatVeMayBay.Services
             _pricing = pricing;
             _seatService = seatService;
             _gateway = gateway;
+            _logger = logger;
         }
 
         private static async Task<bool> HasDepartedAsync(SqlConnection conn, SqlTransaction tx, string maVe)
@@ -695,7 +699,7 @@ namespace QL_DatVeMayBay.Services
                 {
                     q.Parameters.AddWithValue("@Id", maHoanTien);
                     using var rd = await q.ExecuteReaderAsync();
-                    if (!await rd.ReadAsync()) { tx.Rollback(); return new WorkflowActionResult(false, "Lệnh hoàn tiền không tồn tại hoặc đã được chi trước đó."); }
+                    if (!await rd.ReadAsync()) { DatabaseHelper.SafeRollback(tx); return new WorkflowActionResult(false, "Lệnh hoàn tiền không tồn tại hoặc đã được chi trước đó."); }
                     maYC = rd.GetInt32(0); maDatCho = rd.GetString(1); maVe = rd.GetString(2); soTien = rd.GetDecimal(3); maKH = rd.GetString(4);
                 }
 
@@ -734,10 +738,16 @@ namespace QL_DatVeMayBay.Services
 
                 return new WorkflowActionResult(true, $"Đã xác nhận chi hoàn #{maHoanTien} ({soTien:N0}đ) và gửi thông báo tới khách hàng!");
             }
+            catch (SqlException ex)
+            {
+                DatabaseHelper.SafeRollback(tx);
+                return new WorkflowActionResult(false, "Lỗi chi hoàn: " + DatabaseHelper.ExtractUserSqlMessage(ex));
+            }
             catch (Exception ex)
             {
-                tx.Rollback();
-                return new WorkflowActionResult(false, "Lỗi chi hoàn: " + ex.Message);
+                DatabaseHelper.SafeRollback(tx);
+                _logger.LogError(ex, "Lỗi hệ thống khi chi hoàn #{MaHoanTien} bởi {MaNV}", maHoanTien, maNV);
+                return new WorkflowActionResult(false, "Không thể hoàn tất chi hoàn lúc này do lỗi hệ thống. Vui lòng thử lại sau.");
             }
         }
     }

@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using System.Data;
 
 namespace QL_DatVeMayBay.Services
@@ -60,7 +61,7 @@ namespace QL_DatVeMayBay.Services
             }
             catch (SqlException ex)
             {
-                return (false, ex.Message);
+                return (false, DatabaseHelper.ExtractUserSqlMessage(ex));
             }
         }
     }

@@ -82,5 +82,52 @@ namespace QL_DatVeMayBay.Data
                 Value = tableData
             };
         }
+
+        /// <summary>
+        /// Trích xuất thông báo lỗi nghiệp vụ thân thiện từ SqlException, loại bỏ các thông báo kỹ thuật
+        /// như lỗi 266/3902/3903 (Transaction count mismatch sau RAISERROR/ROLLBACK trong trigger hoặc SP).
+        /// </summary>
+        public static string ExtractUserSqlMessage(SqlException ex)
+        {
+            foreach (SqlError err in ex.Errors)
+            {
+                if (err.Number is 266 or 3902 or 3903) continue;
+                if (err.Number == 1205)
+                    return "Hệ thống đang bận xử lý đồng thời, vui lòng thử lại sau giây lát.";
+                if (err.Number is 2601 or 2627)
+                    return "Dữ liệu bị trùng lặp, vui lòng kiểm tra lại.";
+                if (err.Number == -2)
+                    return "Hệ thống đang xử lý chậm, vui lòng thử lại sau giây lát.";
+                if (err.Number is 8152 or 2628)
+                    return "Dữ liệu nhập vào vượt quá độ dài cho phép.";
+                if (err.Class is >= 11 and <= 16 && !string.IsNullOrWhiteSpace(err.Message))
+                    return err.Message.Trim();
+            }
+
+            if (ex.Number == 1205)
+                return "Hệ thống đang bận xử lý đồng thời, vui lòng thử lại sau giây lát.";
+            if (ex.Number is 2601 or 2627)
+                return "Dữ liệu bị trùng lặp, vui lòng kiểm tra lại.";
+            if (ex.Number == -2)
+                return "Hệ thống đang xử lý chậm, vui lòng thử lại sau giây lát.";
+
+            return "Thao tác không thể hoàn tất do lỗi dữ liệu. Vui lòng thử lại.";
+        }
+
+        /// <summary>
+        /// Rollback SqlTransaction an toàn khi SQL Server đã tự rollback trước đó (ví dụ trong trigger hoặc XACT_ABORT).
+        /// </summary>
+        public static void SafeRollback(SqlTransaction? tx)
+        {
+            if (tx?.Connection == null) return;
+            try
+            {
+                tx.Rollback();
+            }
+            catch
+            {
+                // Transaction đã bị đóng/rollback ở phía SQL Server
+            }
+        }
     }
 }

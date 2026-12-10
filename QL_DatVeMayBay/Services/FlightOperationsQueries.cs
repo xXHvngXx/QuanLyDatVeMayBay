@@ -277,7 +277,7 @@ namespace QL_DatVeMayBay.Services
                 using var rd = await q.ExecuteReaderAsync();
                 if (!await rd.ReadAsync())
                 {
-                    tx.Rollback();
+                    DatabaseHelper.SafeRollback(tx);
                     return (false, $"Không tìm thấy chuyến bay {ma}.", 0);
                 }
                 oldStatus = rd.GetString(0);
@@ -286,7 +286,7 @@ namespace QL_DatVeMayBay.Services
 
             if (trangThaiMoi == "Đã hủy" && (gioBay <= DateTime.Now || oldStatus is "Đã cất cánh" or "Đã hạ cánh"))
             {
-                tx.Rollback();
+                DatabaseHelper.SafeRollback(tx);
                 return (false, $"Chuyến bay {ma} đã khởi hành hoặc hạ cánh, không thể hủy chuyến.", 0);
             }
 
@@ -467,7 +467,7 @@ namespace QL_DatVeMayBay.Services
 
             if (pending.Count == 0)
             {
-                tx.Rollback();
+                DatabaseHelper.SafeRollback(tx);
                 return (false, $"Không có yêu cầu hoàn tiền nào đang chờ duyệt cho chuyến {ma}.");
             }
 

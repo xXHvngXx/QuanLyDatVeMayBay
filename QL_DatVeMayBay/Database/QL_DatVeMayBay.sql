@@ -43,6 +43,8 @@ GO
 
 CREATE DATABASE QL_DatVeMayBay;
 GO
+ALTER DATABASE QL_DatVeMayBay SET READ_COMMITTED_SNAPSHOT ON;
+GO
 USE QL_DatVeMayBay;
 GO
 SET ANSI_NULLS ON;
@@ -1337,7 +1339,7 @@ BEGIN
         DECLARE @GioConLai decimal(10,2) = DATEDIFF(SECOND, @Now, @NgayGioBay) / 3600.0;
         DECLARE @MucChuan decimal(5,2) = CASE
             WHEN @ChoHoan = 0 THEN 0.00
-            WHEN @NgayGioBay > DATEADD(HOUR, 72, @Now) THEN 80.00
+            WHEN @NgayGioBay >= DATEADD(HOUR, 72, @Now) THEN 80.00
             WHEN @NgayGioBay >= DATEADD(HOUR, 24, @Now) THEN 50.00
             ELSE 0.00
         END;

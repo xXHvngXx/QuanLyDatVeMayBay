@@ -137,21 +137,28 @@ namespace QL_DatVeMayBay.Services
             string mucDo = "Thông tin",
             bool chiTruongNhom = false)
         {
-            using var conn = new SqlConnection(_connStr);
-            await conn.OpenAsync();
-            string sql = chiTruongNhom
-                ? "SELECT MaNV FROM dbo.NhanVien WHERE TrangThai = 1 AND (RoleID = 1 OR (RoleID = @Role AND LaTruongNhom = 1))"
-                : "SELECT MaNV FROM dbo.NhanVien WHERE TrangThai = 1 AND RoleID = @Role";
-            using var cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@Role", roleId);
-            var ids = new List<string>();
-            using (var rd = await cmd.ExecuteReaderAsync())
+            try
             {
-                while (await rd.ReadAsync()) ids.Add(rd.GetString(0));
+                using var conn = new SqlConnection(_connStr);
+                await conn.OpenAsync();
+                string sql = chiTruongNhom
+                    ? "SELECT MaNV FROM dbo.NhanVien WHERE TrangThai = 1 AND (RoleID = 1 OR (RoleID = @Role AND LaTruongNhom = 1))"
+                    : "SELECT MaNV FROM dbo.NhanVien WHERE TrangThai = 1 AND RoleID = @Role";
+                using var cmd = new SqlCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@Role", roleId);
+                var ids = new List<string>();
+                using (var rd = await cmd.ExecuteReaderAsync())
+                {
+                    while (await rd.ReadAsync()) ids.Add(rd.GetString(0));
+                }
+                foreach (var nvId in ids.Distinct())
+                {
+                    await GuiAsync("NV", nvId, loaiThongBao, tieuDe, noiDung, duongDan, maThamChieu, mucDo);
+                }
             }
-            foreach (var nvId in ids.Distinct())
+            catch (Exception ex)
             {
-                await GuiAsync("NV", nvId, loaiThongBao, tieuDe, noiDung, duongDan, maThamChieu, mucDo);
+                _logger.LogError(ex, "Lỗi gửi thông báo cho vai trò RoleID={RoleId} ({LoaiThongBao})", roleId, loaiThongBao);
             }
         }
 

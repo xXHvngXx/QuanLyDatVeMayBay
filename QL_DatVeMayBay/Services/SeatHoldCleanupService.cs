@@ -22,6 +22,15 @@ namespace QL_DatVeMayBay.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(6), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -37,7 +46,14 @@ namespace QL_DatVeMayBay.Services
                     _logger.LogError(ex, "Lỗi trong SeatHoldCleanupService khi quét đơn giữ chỗ quá hạn.");
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
         }
 
@@ -49,15 +65,18 @@ namespace QL_DatVeMayBay.Services
             var released = new List<(string MaCB, int MaGhe, string MaDatCho, string? MaGiaoDich)>();
 
             const string releaseExpired = """
+                SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
                 SET XACT_ABORT ON;
                 SET NOCOUNT ON;
+                SET LOCK_TIMEOUT 3000;
                 DECLARE @ReleasedSeats TABLE (MaChuyenBay varchar(20), MaGhe int, MaDatCho varchar(15), MaGiaoDich varchar(100));
                 DECLARE @MaDatCho varchar(15);
             
                 DECLARE cur_DonHetHan CURSOR LOCAL FAST_FORWARD FOR
-                    SELECT MaDatCho
+                    SELECT TOP (10) MaDatCho
                     FROM dbo.PhieuDatCho WITH (UPDLOCK, READPAST)
-                    WHERE TrangThai = N'Chờ thanh toán' AND HanThanhToan < GETDATE();
+                    WHERE TrangThai = N'Chờ thanh toán' AND HanThanhToan < GETDATE()
+                    ORDER BY HanThanhToan ASC;
             
                 OPEN cur_DonHetHan;
                 FETCH NEXT FROM cur_DonHetHan INTO @MaDatCho;
@@ -126,29 +145,36 @@ namespace QL_DatVeMayBay.Services
                 released.Count,
                 string.Join(", ", released.Select(x => x.MaDatCho).Distinct()));
 
-            foreach (var group in released.GroupBy(x => x.MaCB))
+            try
             {
-                await _hubContext.Clients.Group($"FLIGHT_{group.Key}")
-                    .SendAsync("SeatStatusChanged", new
-                    {
-                        maChuyenBay = group.Key,
-                        seatIds = group.Select(x => x.MaGhe).ToList(),
-                        isOccupied = false,
-                        seatState = "available",
-                        message = "Một số ghế quá hạn giữ chỗ đã trống trở lại."
-                    }, ct);
-            }
+                foreach (var group in released.GroupBy(x => x.MaCB))
+                {
+                    await _hubContext.Clients.Group($"FLIGHT_{group.Key}")
+                        .SendAsync("SeatStatusChanged", new
+                        {
+                            maChuyenBay = group.Key,
+                            seatIds = group.Select(x => x.MaGhe).ToList(),
+                            isOccupied = false,
+                            seatState = "available",
+                            message = "Một số ghế quá hạn giữ chỗ đã trống trở lại."
+                        }, ct);
+                }
 
-            foreach (var payment in released.Select(x => (x.MaDatCho, x.MaGiaoDich)).Distinct())
+                foreach (var payment in released.Select(x => (x.MaDatCho, x.MaGiaoDich)).Distinct())
+                {
+                    await _hubContext.Clients.Group($"PAYMENT_{payment.MaDatCho}")
+                        .SendAsync("PaymentStatusUpdated", new
+                        {
+                            maDatCho = payment.MaDatCho,
+                            maGiaoDich = payment.MaGiaoDich,
+                            status = "Hết hạn giữ chỗ",
+                            message = "Giao dịch này đã hết hạn giữ chỗ."
+                        }, ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                await _hubContext.Clients.Group($"PAYMENT_{payment.MaDatCho}")
-                    .SendAsync("PaymentStatusUpdated", new
-                    {
-                        maDatCho = payment.MaDatCho,
-                        maGiaoDich = payment.MaGiaoDich,
-                        status = "Hết hạn giữ chỗ",
-                        message = "Giao dịch này đã hết hạn giữ chỗ."
-                    }, ct);
+                _logger.LogWarning(ex, "Không thể đẩy SignalR sau khi giải phóng ghế quá hạn.");
             }
             return released.Count;
         }

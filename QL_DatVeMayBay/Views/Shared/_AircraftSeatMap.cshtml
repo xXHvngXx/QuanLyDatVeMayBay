@@ -189,8 +189,8 @@
                     decimal giaHang = Convert.ToDecimal(g["GiaVeSauHang"]);
                     decimal bookedLegFare = leg.ContainsKey("GiaTheoHang") ? Convert.ToDecimal(leg["GiaTheoHang"]) : Convert.ToDecimal(leg["GiaVeCoBan"]);
                     decimal upgradeDiff = Math.Max(0m, giaHang - bookedLegFare);
-                    decimal childUpgrade = Math.Round(Math.Max(giaHang, bookedLegFare) * 0.90m, MidpointRounding.AwayFromZero)
-                        - Math.Round(bookedLegFare * 0.90m, MidpointRounding.AwayFromZero);
+                    decimal childUpgrade = Math.Round(Math.Max(giaHang, bookedLegFare) * 0.75m, MidpointRounding.AwayFromZero)
+                        - Math.Round(bookedLegFare * 0.75m, MidpointRounding.AwayFromZero);
                     decimal totalAddCost = fee + upgradeDiff;
                     string costDesc = upgradeDiff > 0
                         ? $" +{(upgradeDiff + fee):N0}đ (Nâng Thương gia)"

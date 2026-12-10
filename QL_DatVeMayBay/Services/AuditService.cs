@@ -57,21 +57,27 @@ namespace QL_DatVeMayBay.Services
                     VALUES
                     (@Loai, @Ma, @Ten, @HanhDong, @Bang, @Khoa, @Cu, @Moi, @IP, GETDATE());";
                 using var cmd = new SqlCommand(sql, conn);
-                cmd.Parameters.AddWithValue("@Loai", loaiNguoiThucHien);
-                cmd.Parameters.AddWithValue("@Ma", (object?)maNguoiThucHien ?? DBNull.Value);
-                cmd.Parameters.AddWithValue("@Ten", (object?)tenNguoiThucHien ?? DBNull.Value);
-                cmd.Parameters.AddWithValue("@HanhDong", hanhDong);
-                cmd.Parameters.AddWithValue("@Bang", bangTacDong);
-                cmd.Parameters.AddWithValue("@Khoa", (object?)khoaBanGhi ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Loai", Truncate(loaiNguoiThucHien, 15) ?? "SYSTEM");
+                cmd.Parameters.AddWithValue("@Ma", (object?)Truncate(maNguoiThucHien, 30) ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Ten", (object?)Truncate(tenNguoiThucHien, 120) ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@HanhDong", Truncate(hanhDong, 80) ?? "UNKNOWN");
+                cmd.Parameters.AddWithValue("@Bang", Truncate(bangTacDong, 60) ?? "UNKNOWN");
+                cmd.Parameters.AddWithValue("@Khoa", (object?)Truncate(khoaBanGhi, 80) ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Cu", (object?)oldJson ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Moi", (object?)newJson ?? DBNull.Value);
-                cmd.Parameters.AddWithValue("@IP", (object?)diaChiIp ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@IP", (object?)Truncate(diaChiIp, 64) ?? DBNull.Value);
                 await cmd.ExecuteNonQueryAsync();
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Không thể ghi nhật ký hệ thống cho hành động {Action} trên {Table}", hanhDong, bangTacDong);
             }
+        }
+
+        private static string? Truncate(string? value, int maxLen)
+        {
+            if (string.IsNullOrEmpty(value)) return value;
+            return value.Length <= maxLen ? value : value[..maxLen];
         }
 
         private static string? SerializeSafe(object? value)

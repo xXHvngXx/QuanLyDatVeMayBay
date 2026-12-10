@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
 using System.Data;
@@ -115,7 +116,7 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (SqlException ex) when (ex.Number is 1205 or >= 51000)
             {
-                TempData["Error"] = ex.Number == 1205 ? "Yêu cầu đang được xử lý đồng thời. Vui lòng thử lại." : ex.Message;
+                TempData["Error"] = ex.Number == 1205 ? "Yêu cầu đang được xử lý đồng thời. Vui lòng thử lại." : DatabaseHelper.ExtractUserSqlMessage(ex);
             }
             return RedirectToAction("ChiTietYeuCau", new { id = maYeuCau });
         }

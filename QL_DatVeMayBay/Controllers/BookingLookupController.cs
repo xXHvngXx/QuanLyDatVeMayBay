@@ -18,6 +18,7 @@ namespace QL_DatVeMayBay.Controllers
         private readonly ITicketService _ticketService;
         private readonly IRefundService _refundService;
         private readonly IAuditService _audit;
+        private readonly ILogger<BookingLookupController> _logger;
 
         public BookingLookupController(
             IConfiguration config,
@@ -27,7 +28,8 @@ namespace QL_DatVeMayBay.Controllers
             IPaymentGateway paymentGateway,
             ITicketService ticketService,
             IRefundService refundService,
-            IAuditService audit)
+            IAuditService audit,
+            ILogger<BookingLookupController> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _bookingService = bookingService;
@@ -37,6 +39,7 @@ namespace QL_DatVeMayBay.Controllers
             _ticketService = ticketService;
             _refundService = refundService;
             _audit = audit;
+            _logger = logger;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -335,7 +338,9 @@ namespace QL_DatVeMayBay.Controllers
             }
 
             var dtCB = new DataTable();
-            using (var daCB = new SqlDataAdapter(@"
+            try
+            {
+                using (var daCB = new SqlDataAdapter(@"
                 WITH Available AS (
                     SELECT v.MaVe, cb.MaChuyenBay, cb.MaTuyenBay, cb.MaSanBayDi, cb.MaSanBayDen, cb.NgayGioBay, cb.LaTuyenQuocTe,
                            ROW_NUMBER() OVER (PARTITION BY v.MaVe ORDER BY cb.NgayGioBay, cb.MaChuyenBay) AS Position
@@ -347,34 +352,38 @@ namespace QL_DatVeMayBay.Controllers
                       AND v.MaDatCho = @Ma AND v.TrangThai = N'Đã xuất vé' AND v.LoaiHanhKhach <> N'Em bé'
                       AND oldFlight.NgayGioBay >= DATEADD(HOUR, 24, GETDATE())
                       AND oldFlight.TrangThai NOT IN (N'Đã cất cánh', N'Đã hạ cánh', N'Đã hủy')
-                      AND EXISTS (
-                        SELECT 1 FROM dbo.GheNgoi g
-                        WHERE g.MaMayBay = cb.MaMayBay AND g.TrangThai = 1
-                          AND NOT EXISTS (
-                            SELECT 1 FROM dbo.VeMayBay occupied
-                            WHERE occupied.MaChuyenBay = cb.MaChuyenBay AND occupied.MaGhe = g.MaGhe
-                              AND occupied.TrangThai IN (N'Đã đặt chỗ', N'Đã xuất vé', N'Đã Check-in'))
-                          AND NOT EXISTS (
-                            SELECT 1 FROM dbo.vw_GheGiuChoDoiVe held
-                            WHERE held.MaChuyenBayMoi = cb.MaChuyenBay AND held.MaGheMoi = g.MaGhe)
-                      )
                 )
                 SELECT * FROM Available WHERE Position <= 80 ORDER BY NgayGioBay;", conn))
+                {
+                    daCB.SelectCommand.CommandTimeout = 30;
+                    daCB.SelectCommand.Parameters.AddWithValue("@Ma", pnr);
+                    daCB.Fill(dtCB);
+                }
+                if (dtCB.Rows.Count > 0)
+                {
+                    ViewBag.ExchangeFee = await _pricingService.GetExchangeFeeAsync();
+                    ViewBag.DomesticAdultTax = await _pricingService.GetTaxFeeAsync(false, "Người lớn");
+                    ViewBag.DomesticChildTax = await _pricingService.GetTaxFeeAsync(false, "Trẻ em");
+                    ViewBag.IntlAdultTax = await _pricingService.GetTaxFeeAsync(true, "Người lớn");
+                    ViewBag.IntlChildTax = await _pricingService.GetTaxFeeAsync(true, "Trẻ em");
+                }
+            }
+            catch (Exception ex)
             {
-                daCB.SelectCommand.Parameters.AddWithValue("@Ma", pnr);
-                daCB.Fill(dtCB);
+                _logger.LogError(ex, "Không tải được danh sách chuyến bay hỗ trợ đổi vé cho PNR {PNR}", pnr);
             }
             ViewBag.ChuyenBayKhac = dtCB;
-            if (dtCB.Rows.Count > 0)
-            {
-                ViewBag.ExchangeFee = await _pricingService.GetExchangeFeeAsync();
-                ViewBag.DomesticAdultTax = await _pricingService.GetTaxFeeAsync(false, "Người lớn");
-                ViewBag.DomesticChildTax = await _pricingService.GetTaxFeeAsync(false, "Trẻ em");
-                ViewBag.IntlAdultTax = await _pricingService.GetTaxFeeAsync(true, "Người lớn");
-                ViewBag.IntlChildTax = await _pricingService.GetTaxFeeAsync(true, "Trẻ em");
-            }
             if (User.IsCustomer() && isOwnerOrStaff)
-                ViewBag.ReviewOptions = await BookingReviewQueries.LoadReviewOptionsAsync(conn, User.GetUserId()!, pnr);
+            {
+                try
+                {
+                    ViewBag.ReviewOptions = await BookingReviewQueries.LoadReviewOptionsAsync(conn, User.GetUserId()!, pnr);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Không tải được tùy chọn đánh giá cho PNR {PNR}", pnr);
+                }
+            }
             ViewBag.DichVuBoSung = await _bookingService.GetAddonServicesAsync();
 
             return View("~/Views/Booking/Lookup.cshtml");

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Models;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
@@ -163,10 +164,9 @@ namespace QL_DatVeMayBay.Controllers
             await conn.OpenAsync();
             var dt = new DataTable();
             using (var da = new SqlDataAdapter(@"
-                SELECT TOP 1 v.*, cb.CongRaTau, h.TenHangHangKhong AS HangBay
+                SELECT TOP 1 v.*, cb.CongRaTau
                 FROM vw_ChiTietVeVaHanhKhach v
                 JOIN ChuyenBay cb ON v.MaChuyenBay = cb.MaChuyenBay
-                JOIN HangHangKhong h ON cb.MaHangHangKhong = h.MaHangHangKhong
                 WHERE v.MaVe = @MaVe;", conn))
             {
                 da.SelectCommand.Parameters.AddWithValue("@MaVe", maVe.Trim().ToUpperInvariant());
@@ -371,7 +371,7 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (SqlException ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = DatabaseHelper.ExtractUserSqlMessage(ex);
                 return RedirectToAction("Lookup", "BookingLookup", new { maDatCho });
             }
         }

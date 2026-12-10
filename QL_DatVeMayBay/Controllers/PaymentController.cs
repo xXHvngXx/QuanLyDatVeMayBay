@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Hubs;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
@@ -34,6 +35,7 @@ namespace QL_DatVeMayBay.Controllers
         private readonly ISeatService _seats;
         private readonly INotificationService _notifications;
         private readonly IPublicTunnelService _tunnel;
+        private readonly ILogger<PaymentController> _logger;
 
         public PaymentController(
             IConfiguration config,
@@ -43,7 +45,8 @@ namespace QL_DatVeMayBay.Controllers
             IAuditService audit,
             IHubContext<SeatHub> hubContext,
             IWebHostEnvironment env, ISeatService seats, INotificationService notifications,
-            IPublicTunnelService tunnel)
+            IPublicTunnelService tunnel,
+            ILogger<PaymentController> logger)
         {
             _config = config;
             _connStr = config.GetConnectionString("DefaultConnection")!;
@@ -56,6 +59,7 @@ namespace QL_DatVeMayBay.Controllers
             _seats = seats;
             _notifications = notifications;
             _tunnel = tunnel;
+            _logger = logger;
         }
 
         private string ClientIp() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -268,7 +272,7 @@ namespace QL_DatVeMayBay.Controllers
                         using var rd = await q.ExecuteReaderAsync();
                         if (!await rd.ReadAsync())
                         {
-                            tx.Rollback();
+                            DatabaseHelper.SafeRollback(tx);
                             ViewBag.Error = "Mã QR không tồn tại hoặc không hợp lệ.";
                             return View("MobileConfirm");
                         }
@@ -281,7 +285,7 @@ namespace QL_DatVeMayBay.Controllers
                         signature = rd.IsDBNull(6) ? null : rd.GetString(6);
                         if (txState == "Thành công")
                         {
-                            tx.Rollback();
+                            DatabaseHelper.SafeRollback(tx);
                             ViewBag.MaGiaoDich = maGD;
                             ViewBag.MaDatCho = maDatCho;
                             ViewBag.LoaiGiaoDich = loaiGD;
@@ -291,7 +295,7 @@ namespace QL_DatVeMayBay.Controllers
                         }
                         if (txState != "Chờ thanh toán" || hanTT <= DateTime.Now)
                         {
-                            tx.Rollback();
+                            DatabaseHelper.SafeRollback(tx);
                             ViewBag.Error = $"Giao dịch đang ở trạng thái '{txState}' hoặc đã hết hạn thanh toán.";
                             return View("MobileConfirm");
                         }
@@ -309,7 +313,7 @@ namespace QL_DatVeMayBay.Controllers
                         claim.Parameters.AddWithValue("@Ip", ip);
                         if (await claim.ExecuteNonQueryAsync() != 1)
                         {
-                            tx.Rollback();
+                            DatabaseHelper.SafeRollback(tx);
                             ViewBag.Error = "Mã QR này đã được sử dụng hoặc đã hết hạn.";
                             return View("MobileConfirm");
                         }
@@ -317,9 +321,10 @@ namespace QL_DatVeMayBay.Controllers
 
                     tx.Commit();
                 }
-                catch
+                catch (Exception ex)
                 {
-                    try { tx.Rollback(); } catch { }
+                    DatabaseHelper.SafeRollback(tx);
+                    _logger.LogError(ex, "Lỗi xác nhận phiên QR MobileConfirmPost.");
                     ViewBag.Error = "Không thể xác nhận chuyển khoản lúc này. Vui lòng thử lại.";
                     return View("MobileConfirm");
                 }
@@ -347,19 +352,26 @@ namespace QL_DatVeMayBay.Controllers
                 "DICH_VU" => "Dịch vụ bổ sung",
                 _ => "Đặt vé máy bay"
             };
-            await _notifications.GuiChoVaiTroAsync(1, "THANH_TOAN_MOBILE_QR",
-                $"Thu tiền QR thành công ({loaiLabel} • {maDatCho})",
-                $"Khách vừa xác nhận chuyển khoản QR trên điện thoại cho {maDatCho} ({soTien:N0}đ — Mã GD: {maGD}). Hệ thống đã ghi nhận doanh thu và xuất chứng từ.",
-                "/Admin/Dashboard", maDatCho, "Thông tin");
-            await _notifications.GuiChoVaiTroAsync(2, "THANH_TOAN_MOBILE_QR",
-                $"Đã thu VietQR {soTien:N0}đ ({maDatCho})",
-                $"Giao dịch {maGD} ({loaiLabel}) đã hoàn tất qua Mobile QR và đồng bộ hóa đơn.",
-                "/Admin/ThuNgan", maDatCho, "Thông tin");
+            try
+            {
+                await _notifications.GuiChoVaiTroAsync(1, "THANH_TOAN_MOBILE_QR",
+                    $"Thu tiền QR thành công ({loaiLabel} • {maDatCho})",
+                    $"Khách vừa xác nhận chuyển khoản QR trên điện thoại cho {maDatCho} ({soTien:N0}đ — Mã GD: {maGD}). Hệ thống đã ghi nhận doanh thu và xuất chứng từ.",
+                    "/Admin/Dashboard", maDatCho, "Thông tin");
+                await _notifications.GuiChoVaiTroAsync(2, "THANH_TOAN_MOBILE_QR",
+                    $"Đã thu VietQR {soTien:N0}đ ({maDatCho})",
+                    $"Giao dịch {maGD} ({loaiLabel}) đã hoàn tất qua Mobile QR và đồng bộ hóa đơn.",
+                    "/Admin/ThuNgan", maDatCho, "Thông tin");
 
-            await _audit.LogAsync("MOBILE_QR", tokenHash[..12], "Mobile Banking QR",
-                "MOBILE_QR_PAYMENT_SUCCESS", "GiaoDichThanhToan", maGD!,
-                new { TrangThai = "Chờ thanh toán" },
-                new { TrangThai = "Thành công", maDatCho, loaiGD, soTien, MobileIp = ip }, ip);
+                await _audit.LogAsync("MOBILE_QR", tokenHash[..12], "Mobile Banking QR",
+                    "MOBILE_QR_PAYMENT_SUCCESS", "GiaoDichThanhToan", maGD!,
+                    new { TrangThai = "Chờ thanh toán" },
+                    new { TrangThai = "Thành công", maDatCho, loaiGD, soTien, MobileIp = ip }, ip);
+            }
+            catch (Exception postEx)
+            {
+                _logger.LogError(postEx, "Lỗi hậu xử lý thông báo/nhật ký sau Mobile QR cho {PNR} ({GD})", maDatCho, maGD);
+            }
 
             ViewBag.MaGiaoDich = maGD;
             ViewBag.MaDatCho = maDatCho;
@@ -411,7 +423,8 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (SqlException ex)
             {
-                TempData["Error"] = ex.Number == 1205 ? "Đơn vừa được xử lý ở phiên khác. Vui lòng thử lại." : ex.Message;
+                DatabaseHelper.SafeRollback(tx);
+                TempData["Error"] = ex.Number == 1205 ? "Đơn vừa được xử lý ở phiên khác. Vui lòng thử lại." : DatabaseHelper.ExtractUserSqlMessage(ex);
             }
             return PaymentPage(maDatCho, maGiaoDich);
         }
@@ -462,7 +475,7 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (SqlException ex)
             {
-                TempData["Error"] = ex.Number == 1205 ? "Giao dịch đang được xử lý. Vui lòng thử lại." : ex.Message;
+                TempData["Error"] = ex.Number == 1205 ? "Giao dịch đang được xử lý. Vui lòng thử lại." : DatabaseHelper.ExtractUserSqlMessage(ex);
                 return PaymentPage(maDatCho, maGiaoDich);
             }
 

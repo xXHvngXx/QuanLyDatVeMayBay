@@ -99,7 +99,7 @@ namespace QL_DatVeMayBay.Services
     /// <summary>
     /// Biểu giá chuẩn hàng không nội địa &amp; khu vực Việt Nam (Vietnam Airlines / Vietjet Air):
     /// - Thuế &amp; phí sân bay Người lớn: 220.000đ/chặng nội địa (100k PSC + 20k soi chiếu + 100k quản trị/VAT) | 550.000đ/chặng quốc tế.
-    /// - Trẻ em (2 - &lt;12 tuổi): 90% giá vé hạng ghế + 50% thuế/phí sân bay (110.000đ nội địa / 275.000đ quốc tế).
+    /// - Trẻ em (2 - &lt;12 tuổi): 75% giá vé hạng ghế + 50% thuế/phí sân bay (110.000đ nội địa / 275.000đ quốc tế).
     /// - Em bé (&lt;2 tuổi, không chiếm ghế): 10% giá cơ bản (tối thiểu 100.000đ/chặng) + 0đ thuế/phí.
     /// </summary>
     public static class InvoiceTax
@@ -114,7 +114,7 @@ namespace QL_DatVeMayBay.Services
         public const decimal InternationalMinBaseFare = 1200000m;
         public const decimal MaxBaseFare = 25000000m;
 
-        public static decimal ChildFare(decimal classFare) => Math.Round(classFare * 0.90m, MidpointRounding.AwayFromZero);
+        public static decimal ChildFare(decimal classFare) => Math.Round(classFare * 0.75m, MidpointRounding.AwayFromZero);
         public static decimal InfantFare(decimal baseFare) => Math.Round(baseFare * 0.10m, MidpointRounding.AwayFromZero);
     }
 }

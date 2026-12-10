@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Security;
 using QL_DatVeMayBay.Services;
 using System.Data;
@@ -201,7 +202,7 @@ namespace QL_DatVeMayBay.Controllers
             catch (SqlException ex) when (ex.Number is 2601 or 2627 or 1205 or >= 51150 and <= 51155)
             {
                 TempData["Error"] = ex.Number is 2601 or 2627 ? "Tài khoản, email hoặc số điện thoại vừa được sử dụng."
-                    : ex.Number == 1205 ? "Hồ sơ đang được cập nhật ở phiên khác. Vui lòng thử lại." : ex.Message;
+                    : ex.Number == 1205 ? "Hồ sơ đang được cập nhật ở phiên khác. Vui lòng thử lại." : DatabaseHelper.ExtractUserSqlMessage(ex);
             }
             return RedirectToAction(nameof(NhanSu));
         }

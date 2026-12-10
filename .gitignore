@@ -491,3 +491,7 @@ $RECYCLE.BIN/
 
 **/App_Data/tools/
 **/.vs/
+
+# Local developer secrets / overrides
+appsettings.Development.json
+**/appsettings.Development.json

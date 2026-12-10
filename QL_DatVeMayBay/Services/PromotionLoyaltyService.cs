@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 
 namespace QL_DatVeMayBay.Services
 {
@@ -25,12 +26,18 @@ namespace QL_DatVeMayBay.Services
         private readonly string _connStr;
         private readonly INotificationService _notification;
         private readonly IAuditService _audit;
+        private readonly ILogger<PromotionLoyaltyService> _logger;
 
-        public PromotionLoyaltyService(IConfiguration config, INotificationService notification, IAuditService audit)
+        public PromotionLoyaltyService(
+            IConfiguration config,
+            INotificationService notification,
+            IAuditService audit,
+            ILogger<PromotionLoyaltyService> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _notification = notification;
             _audit = audit;
+            _logger = logger;
         }
 
         public async Task<List<VoucherEligibility>> EvaluateVouchersForOrderAsync(string? maKH, decimal tongTien, string? maTuyenBay, string? maHang)
@@ -115,7 +122,7 @@ namespace QL_DatVeMayBay.Services
 
                 if (curPoints < soDiem)
                 {
-                    tx.Rollback();
+                    DatabaseHelper.SafeRollback(tx);
                     return (false, $"Bạn hiện chỉ có {curPoints:N0} điểm SkyMiles, không đủ để đổi {soDiem:N0} điểm.", null);
                 }
 
@@ -160,10 +167,16 @@ namespace QL_DatVeMayBay.Services
                 await _audit.LogAsync("KH", maKH, maKH, "REDEEM_SKYMILES", "KhuyenMai", code, null, new { soDiem, voucherValue }, ip);
                 return (true, $"Đổi thành công! Mã voucher của bạn là {code} (giảm {voucherValue:N0}đ).", code);
             }
+            catch (SqlException ex)
+            {
+                DatabaseHelper.SafeRollback(tx);
+                return (false, "Lỗi đổi điểm: " + DatabaseHelper.ExtractUserSqlMessage(ex), null);
+            }
             catch (Exception ex)
             {
-                tx.Rollback();
-                return (false, "Lỗi đổi điểm: " + ex.Message, null);
+                DatabaseHelper.SafeRollback(tx);
+                _logger.LogError(ex, "Lỗi hệ thống khi đổi điểm SkyMiles ({SoDiem}) cho khách hàng {MaKH}", soDiem, maKH);
+                return (false, "Không thể thực hiện đổi điểm lúc này do lỗi hệ thống. Vui lòng thử lại sau.", null);
             }
         }
     }

@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Models;
 using QL_DatVeMayBay.Security;
 using System.Collections.Concurrent;
@@ -515,7 +516,7 @@ namespace QL_DatVeMayBay.Services
 
                 if (confirmedTotal.HasValue && confirmedTotal.Value != tongThanhToanVe + tienDichVu)
                 {
-                    tx.Rollback();
+                    DatabaseHelper.SafeRollback(tx);
                     return new UnifiedHoldResult(false, null, null, "Giá vé hoặc dịch vụ đã thay đổi. Vui lòng kiểm tra lại số tiền trước khi xác nhận.");
                 }
 
@@ -554,7 +555,7 @@ namespace QL_DatVeMayBay.Services
                 {
                     1205 => "Hệ thống ghi nhận giao dịch đồng thời trên cùng ghế (Deadlock). Vui lòng thử lại ngay!",
                     2601 or 2627 => "Ghế hoặc số giấy tờ hành khách vừa bị người khác đặt trước trong tích tắc!",
-                    _ => ex.Message
+                    _ => DatabaseHelper.ExtractUserSqlMessage(ex)
                 };
                 return new UnifiedHoldResult(false, null, null, msg);
             }

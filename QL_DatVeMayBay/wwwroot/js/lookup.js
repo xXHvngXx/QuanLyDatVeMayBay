@@ -24,7 +24,7 @@
         const seatOpt = seatEl.options[seatEl.selectedIndex];
         const classFare = seatOpt ? Number(seatOpt.dataset.fare || 0) : 0;
 
-        const baseForPax = paxType === 'Trẻ em' ? Math.round(classFare * 0.90) : classFare;
+        const baseForPax = paxType === 'Trẻ em' ? Math.round(classFare * 0.75) : classFare;
         const newTotal = baseForPax + tax;
         const diff = Math.max(0, newTotal - oldFare);
         const totalAdd = exchangeFee + diff;

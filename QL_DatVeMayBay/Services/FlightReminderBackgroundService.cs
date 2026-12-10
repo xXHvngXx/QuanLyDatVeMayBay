@@ -17,6 +17,15 @@ namespace QL_DatVeMayBay.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -30,7 +39,11 @@ namespace QL_DatVeMayBay.Services
                     _logger.LogError(ex, "Lỗi trong FlightReminderBackgroundService.");
                 }
 
-                await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+                }
+                catch (OperationCanceledException) { break; }
             }
         }
 
@@ -60,12 +73,14 @@ namespace QL_DatVeMayBay.Services
                           WHERE g.MaVe = v.MaVe
                             AND g.LoaiNhac = CASE WHEN DATEDIFF(MINUTE, GETDATE(), cb.NgayGioBay) <= 180 THEN '3H' ELSE '24H' END
                       );";
-                using var cmd = new SqlCommand(sql, conn);
-                using var rd = await cmd.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct))
+                using (var cmd = new SqlCommand(sql, conn))
+                using (var rd = await cmd.ExecuteReaderAsync(ct))
                 {
-                    due.Add((rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.GetString(3),
-                             rd.GetDateTime(4), rd.GetString(5), rd.GetString(6), rd.GetString(7)));
+                    while (await rd.ReadAsync(ct))
+                    {
+                        due.Add((rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.GetString(3),
+                                 rd.GetDateTime(4), rd.GetString(5), rd.GetString(6), rd.GetString(7)));
+                    }
                 }
 
                 foreach (var d in due)
@@ -119,10 +134,12 @@ namespace QL_DatVeMayBay.Services
                       AND cb.TrangThai = N'Đang mở bán' AND cb.SoGheTrong > 0
                     GROUP BY t.MaTheoDoi, t.MaKH, t.MaSanBayDi, t.MaSanBayDen, t.NgayBay, t.GiaMucTieu
                     HAVING MIN(cb.GiaVeCoBan) <= t.GiaMucTieu;";
-                using var cmd = new SqlCommand(sql, conn);
-                using var rd = await cmd.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct))
-                    matched.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetDateTime(4), rd.GetDecimal(5)));
+                using (var cmd = new SqlCommand(sql, conn))
+                using (var rd = await cmd.ExecuteReaderAsync(ct))
+                {
+                    while (await rd.ReadAsync(ct))
+                        matched.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetDateTime(4), rd.GetDecimal(5)));
+                }
 
                 foreach (var m in matched)
                 {

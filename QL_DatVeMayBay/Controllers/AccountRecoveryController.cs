@@ -148,7 +148,7 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (SqlException ex)
             {
-                ViewBag.Error = ex.Message;
+                ViewBag.Error = DatabaseHelper.ExtractUserSqlMessage(ex);
                 return View("~/Views/Account/Register.cshtml");
             }
         }
@@ -262,7 +262,7 @@ namespace QL_DatVeMayBay.Controllers
 
                 if (maToken == 0 || string.IsNullOrEmpty(maND))
                 {
-                    tx.Rollback();
+                    DatabaseHelper.SafeRollback(tx);
                     ViewBag.Error = "Liên kết đặt lại mật khẩu không hợp lệ, đã sử dụng hoặc đã hết hạn 30 phút.";
                     return View("~/Views/Account/ResetPassword.cshtml");
                 }
@@ -291,7 +291,7 @@ namespace QL_DatVeMayBay.Controllers
             }
             catch (Exception ex)
             {
-                tx.Rollback();
+                DatabaseHelper.SafeRollback(tx);
                 _logger.LogError(ex, "Lỗi đặt lại mật khẩu");
                 ViewBag.Error = "Đã xảy ra lỗi khi đặt lại mật khẩu. Vui lòng thử lại.";
                 return View("~/Views/Account/ResetPassword.cshtml");

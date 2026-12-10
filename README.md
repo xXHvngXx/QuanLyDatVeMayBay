@@ -17,20 +17,34 @@ Bản V4 dùng để trình diễn và kiểm thử đồ án với sáu vai tr�
 - SQL Server 2019 / 2022 (hoặc SQL Express) + `sqlcmd` / SSMS
 
 ### Bước 1: Khởi tạo cơ sở dữ liệu
-Thư mục `QL_DatVeMayBay\Database` gồm file chính **`QL_DatVeMayBay.sql`** (toàn bộ cấu trúc, bảng, view, function, trigger, stored procedure, dữ liệu gốc) và file bổ sung tùy chọn **`Seed_DemoBoSung.sql`** (thêm dữ liệu mẫu 6 tháng doanh thu, đơn hủy 1 phần, chuyến hãng hủy, yêu cầu sửa thông tin — chạy nhiều lần không trùng).
-- Mở `QL_DatVeMayBay\Database\QL_DatVeMayBay.sql` bằng **SSMS** và bấm **Execute (F5)** (sau đó chạy thêm `Seed_DemoBoSung.sql` nếu muốn đủ dữ liệu trình diễn), hoặc chạy PowerShell:
+Thư mục `QL_DatVeMayBay\Database` gồm:
+- **`QL_DatVeMayBay.sql`**: file chính (toàn bộ 45 bảng, 2 table type, 6 view, 5 function, 6 trigger, 14 stored procedure, dữ liệu gốc và đã bật sẵn `READ_COMMITTED_SNAPSHOT ON`).
+- **`Patch_01_Snapshot.sql`** *(idempotent)*: chỉ bật `READ_COMMITTED_SNAPSHOT ON` cho máy đã tạo CSDL từ bản cũ trước đó (không đổi bất kỳ bảng/cột/SP nào, chạy lại nhiều lần an toàn).
+- **`Patch_02_HoanVe72h.sql`** *(idempotent)*: cập nhật hàm `dbo.fn_TinhTienHoanTaiThoiDiem` (`CREATE OR ALTER FUNCTION`) cho máy đã có CSDL để mốc đúng 72 giờ hoàn 80% (`>= 72h`).
+- **`Seed_DemoBoSung.sql`** *(tùy chọn)*: thêm dữ liệu mẫu 6 tháng doanh thu, đơn hủy 1 phần, chuyến hãng hủy, yêu cầu sửa thông tin — chạy nhiều lần không trùng.
+
+Mở `QL_DatVeMayBay\Database\QL_DatVeMayBay.sql` bằng **SSMS** và bấm **Execute (F5)** (hoặc chạy `Patch_01_Snapshot.sql` + `Patch_02_HoanVe72h.sql` nếu CSDL đã tồn tại), hoặc chạy PowerShell:
   ```powershell
   sqlcmd -S "." -E -C -I -b -f 65001 -i "QL_DatVeMayBay\Database\QL_DatVeMayBay.sql"
+  sqlcmd -S "." -E -C -I -b -f 65001 -i "QL_DatVeMayBay\Database\Patch_01_Snapshot.sql"
+  sqlcmd -S "." -d QL_DatVeMayBay -E -C -I -b -f 65001 -i "QL_DatVeMayBay\Database\Patch_02_HoanVe72h.sql"
   sqlcmd -S "." -d QL_DatVeMayBay -E -C -I -b -f 65001 -i "QL_DatVeMayBay\Database\Seed_DemoBoSung.sql"
   ```
-- Ở môi trường Development, ứng dụng tự động dò chuỗi kết nối trên máy tính hiện tại theo thứ tự: `DefaultConnection` đã cấu hình → `.` → `.\SQLEXPRESS` → `(localdb)\MSSQLLocalDB`. Nếu cần tùy chỉnh riêng, sao chép `QL_DatVeMayBay\appsettings.Development.example.json` thành `appsettings.Development.json` và điền thông số (khi không có file này, ứng dụng vẫn tự dò kết nối mặc định).
+- Ở môi trường Development, ứng dụng tự động dò chuỗi kết nối trên máy tính hiện tại theo thứ tự: `DefaultConnection` đã cấu hình → `.` → `.\SQLEXPRESS` → `(localdb)\MSSQLLocalDB`. Nếu cần tùy chỉnh riêng, sao chép `QL_DatVeMayBay\appsettings.Development.example.json` thành `appsettings.Development.json` (đã nằm trong `.gitignore`) và điền thông số.
 
 Chạy script hợp nhất `QL_DatVeMayBay.sql` sẽ xóa và tạo lại CSDL cùng tên. Kết quả kiểm tra từng dòng và đối chiếu Word nằm trong [UAT ngày 04/12](docs/UAT_2026-12-04.md).
 
-**Máy dùng SQL Express hoặc LocalDB.** Thay `-S "."` bằng `-S ".\SQLEXPRESS"` hoặc `-S "(localdb)\MSSQLLocalDB"` khi chạy `sqlcmd`. Bạn cũng có thể tự chỉ định chuỗi kết nối bằng biến môi trường:
+**3 mẫu chuỗi kết nối phổ biến trên Windows (chọn đúng instance SQL Server trên máy bạn):**
 
 ```powershell
+# 1. SQL Server mặc định (Default Instance):
+$env:ConnectionStrings__DefaultConnection = 'Server=.;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True'
+
+# 2. SQL Server Express:
 $env:ConnectionStrings__DefaultConnection = 'Server=.\SQLEXPRESS;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True'
+
+# 3. Visual Studio LocalDB:
+$env:ConnectionStrings__DefaultConnection = 'Server=(localdb)\MSSQLLocalDB;Database=QL_DatVeMayBay;Integrated Security=True;TrustServerCertificate=True'
 ```
 
 Với instance hoặc tên CSDL khác, thay `Server` và `Database` bằng giá trị tương ứng. Khi trang chủ báo chưa tải được dữ liệu, kiểm tra `/health` để xác nhận kết nối. Thuộc tính `TrustServerCertificate=True` trong ví dụ dùng cho môi trường phát triển cục bộ.
@@ -83,7 +97,7 @@ Xem bảng tài khoản chi tiết và thứ tự demo gợi ý (3 tài khoản)
    - Tra cứu PNR công khai bắt buộc khớp chính xác Họ tên/SĐT (giới hạn 5 lần sai/15p/IP).
    - Mọi trang hóa đơn, E-Ticket PDF, `.ics`, phòng chat đều kiểm tra quyền sở hữu (Anti-IDOR, trả `403 Forbidden` + ghi `NhatKyHeThong`).
 2. **Thuế, Phí & Quy tắc hậu mãi từ bảng cấu hình `CauHinhThuePhi`:**
-   - Thuế phí chặng nội địa: **220.000đ** (Người lớn), **110.000đ** (Trẻ em), **0đ** (Em bé — giá vé 10% giá cơ bản). Cấu hình quốc tế mẫu: **550.000đ** / **275.000đ**; trang tìm kiếm `/` chỉ liệt kê **20 sân bay nội địa** (3 sân bay quốc tế `BKK`/`SIN`/`ICN` vẫn giữ sẵn trong CSDL).
+   - Thuế phí & giá vé theo đối tượng: **Người lớn** 100% giá vé hạng ghế + thuế phí **220.000đ** nội địa (**550.000đ** quốc tế); **Trẻ em (2–11 tuổi)** **75%** giá vé hạng ghế + **110.000đ** nội địa (**275.000đ** quốc tế); **Em bé (<2 tuổi)** **10%** giá cơ bản + **0đ** thuế phí. Trang tìm kiếm `/` chỉ liệt kê **20 sân bay nội địa** (3 sân bay quốc tế `BKK`/`SIN`/`ICN` vẫn giữ sẵn trong CSDL).
    - **Hoàn vé:** **80%** (≥ 72h trước bay), **50%** (24h ≤ Δt < 72h), **0%** (< 24h hoặc đã khởi hành).
    - **Đổi chuyến:** chỉ khi còn **≥ 24h** trước bay; **phí đổi cố định 150.000đ** (`PHI_DOI_VE`, áp dụng mọi hạng) + chênh lệch giá vé (nếu có).
    - **Thủ tục lên tàu:** Thực hiện tại quầy sân bay (`/Admin/CheckInQuay`); vé đã khởi hành hoặc đã hủy ẩn toàn bộ nút thao tác và chặn in E-Ticket PDF.

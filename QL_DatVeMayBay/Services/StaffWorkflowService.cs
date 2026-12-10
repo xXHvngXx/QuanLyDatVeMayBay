@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using System.Data;
 
 namespace QL_DatVeMayBay.Services
@@ -276,13 +277,14 @@ namespace QL_DatVeMayBay.Services
                     }
                 }
 
-                // 2. Lấy giá ghế & thuế phí
-                decimal giaCoBan = 0m, giaSauHang = 0m, giaChonGhe = 0m;
+                // 2. Lấy giá ghế & thuế phí (tính cùng transaction, không mở kết nối thứ 2 trong Serializable)
+                decimal giaSauHang = 0m, giaChonGhe = 0m, thue = 0m;
                 string maHangGhe = "ECO";
-                bool isIntl = false;
                 using (var q = new SqlCommand(@"
-                    SELECT cb.GiaVeCoBan, g.MaHangGhe, dbo.fn_TinhGiaVeThucTe(cb.GiaVeCoBan, g.MaHangGhe), g.GiaChonGhe,
-                           CASE WHEN sb1.QuocGia <> N'Việt Nam' OR sb2.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END
+                    SELECT g.MaHangGhe,
+                           dbo.fn_TinhGiaVeThucTe(cb.GiaVeCoBan, g.MaHangGhe),
+                           g.GiaChonGhe,
+                           dbo.fn_LayThuePhi(N'Người lớn', CASE WHEN sb1.QuocGia <> N'Việt Nam' OR sb2.QuocGia <> N'Việt Nam' THEN 1 ELSE 0 END)
                     FROM dbo.ChuyenBay cb
                     JOIN dbo.TuyenBay tb ON cb.MaTuyenBay = tb.MaTuyenBay
                     JOIN dbo.SanBay sb1 ON tb.MaSanBayDi = sb1.MaSanBay
@@ -294,11 +296,13 @@ namespace QL_DatVeMayBay.Services
                     q.Parameters.AddWithValue("@Ghe", maGhe);
                     using var rd = await q.ExecuteReaderAsync();
                     if (!await rd.ReadAsync()) return (false, "Chuyến bay hoặc ghế ngồi không hợp lệ.", null);
-                    giaCoBan = rd.GetDecimal(0); maHangGhe = rd.GetString(1); giaSauHang = rd.GetDecimal(2);
-                    giaChonGhe = rd.GetDecimal(3); isIntl = rd.GetInt32(4) == 1;
+                    maHangGhe = rd.GetString(0);
+                    giaSauHang = rd.GetDecimal(1);
+                    giaChonGhe = rd.GetDecimal(2);
+                    if (rd.IsDBNull(3)) throw new InvalidOperationException("Thiếu cấu hình thuế phí cho Người lớn.");
+                    thue = rd.GetDecimal(3);
                 }
 
-                decimal thue = await _pricing.GetTaxFeeAsync(isIntl, "Người lớn");
                 decimal tongVe = giaSauHang + thue + giaChonGhe;
 
                 var tvp = new DataTable();
@@ -366,7 +370,8 @@ namespace QL_DatVeMayBay.Services
             }
             catch (SqlException ex)
             {
-                return (false, ex.Message, null);
+                DatabaseHelper.SafeRollback(tx);
+                return (false, DatabaseHelper.ExtractUserSqlMessage(ex), null);
             }
         }
 
@@ -419,7 +424,8 @@ namespace QL_DatVeMayBay.Services
             }
             catch (SqlException ex)
             {
-                return (false, ex.Message);
+                DatabaseHelper.SafeRollback(tx);
+                return (false, DatabaseHelper.ExtractUserSqlMessage(ex));
             }
             if (collect)
                 await _seatService.BroadcastPaymentSeatsAsync(pnr, $"POS_{pnr}", "VE_MAY_BAY");
@@ -440,6 +446,7 @@ namespace QL_DatVeMayBay.Services
         public async Task<(bool Ok, string Message)> AirportCounterCheckInAsync(
             string maVe, int? maGheMoi, decimal hanhLyKg, decimal phiQuaCuoc, string maNV, string tenNV, string? ip)
         {
+            int closeMin = await _pricing.GetSystemConfigIntAsync("DongCheckInQuayPhut", 40);
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
             using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
@@ -461,8 +468,9 @@ namespace QL_DatVeMayBay.Services
             }
 
             if (trangThai != "Đã xuất vé") return (false, $"Vé đang ở trạng thái '{trangThai}', không thể Check-in tại quầy.");
-            if ((gioBay - DateTime.Now).TotalHours is < 1 or > 24)
-                return (false, "Check-in mở từ 24 giờ đến 60 phút trước giờ bay.");
+            double minutesLeft = (gioBay - DateTime.Now).TotalMinutes;
+            if (minutesLeft < closeMin || minutesLeft > 24 * 60)
+                return (false, $"Check-in tại quầy mở từ 24 giờ đến {closeMin} phút trước giờ bay.");
 
             if (maGheMoi.HasValue && maGheMoi.Value > 0)
             {
@@ -471,7 +479,11 @@ namespace QL_DatVeMayBay.Services
                 cmdSwap.Parameters.AddWithValue("@MaVe", maVe);
                 cmdSwap.Parameters.AddWithValue("@MaGheMoi", maGheMoi.Value);
                 try { await cmdSwap.ExecuteNonQueryAsync(); }
-                catch (SqlException ex) { return (false, ex.Message); }
+                catch (SqlException ex)
+                {
+                    DatabaseHelper.SafeRollback(tx);
+                    return (false, DatabaseHelper.ExtractUserSqlMessage(ex));
+                }
             }
 
             using (var up = new SqlCommand(@"
@@ -481,12 +493,13 @@ namespace QL_DatVeMayBay.Services
                 FROM dbo.VeMayBay v JOIN dbo.ChuyenBay cb ON cb.MaChuyenBay = v.MaChuyenBay
                 WHERE v.MaVe = @V AND v.TrangThai = N'Đã xuất vé'
                   AND cb.TrangThai NOT IN (N'Đã hủy', N'Đã cất cánh', N'Đã hạ cánh')
-                  AND cb.NgayGioBay BETWEEN DATEADD(MINUTE, 60, GETDATE()) AND DATEADD(HOUR, 24, GETDATE());", conn, tx))
+                  AND cb.NgayGioBay BETWEEN DATEADD(MINUTE, @CloseMin, GETDATE()) AND DATEADD(HOUR, 24, GETDATE());", conn, tx))
             {
                 up.Parameters.AddWithValue("@Kg", Math.Max(0m, hanhLyKg));
                 up.Parameters.AddWithValue("@Phi", Math.Max(0m, phiQuaCuoc));
                 up.Parameters.AddWithValue("@NV", maNV);
                 up.Parameters.AddWithValue("@V", maVe);
+                up.Parameters.AddWithValue("@CloseMin", closeMin);
                 if (await up.ExecuteNonQueryAsync() != 1)
                     return (false, "Vé không còn đủ điều kiện check-in.");
             }
@@ -495,7 +508,7 @@ namespace QL_DatVeMayBay.Services
             await _notification.GuiAsync("KH", maKH!, "AIRPORT_CHECKIN",
                 $"Đã làm thủ tục tại quầy sân bay — Vé {maVe}",
                 $"Nhân viên sân bay {tenNV} ({maNV}) đã check-in chuyến {maCB}, hành lý ký gửi {hanhLyKg:0.#}kg" + (phiQuaCuoc > 0 ? $" (phí quá cước {phiQuaCuoc:N0}đ)." : "."),
-                $"/CheckIn/BoardingPassPdf?maVe={maVe}", maVe);
+                $"/Booking/BoardingPassPdf?maVe={maVe}", maVe);
 
             await _audit.LogAsync("NV", maNV, tenNV, "AIRPORT_COUNTER_CHECKIN", "VeMayBay", maVe,
                 new { TrangThai = "Đã xuất vé" }, new { TrangThai = "Đã Check-in", hanhLyKg, phiQuaCuoc, maGheMoi }, ip);
