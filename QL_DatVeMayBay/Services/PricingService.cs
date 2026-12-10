@@ -4,6 +4,9 @@ namespace QL_DatVeMayBay.Services
 {
     public interface IPricingService
     {
+        Task<decimal> GetExchangeFeeAsync();
+        Task PopulateSearchFaresAsync(IEnumerable<Dictionary<string, object>> direct, IEnumerable<Dictionary<string, object>> connecting);
+        Task<decimal> EstimateLegAsync(decimal classFare, decimal baseFare, bool international, int adults, int children, int infants);
         Task<decimal> GetTaxFeeAsync(bool isInternational, string loaiHanhKhach);
         Task<string?> GetSystemConfigAsync(string key);
         Task<decimal> GetSystemConfigDecimalAsync(string key, decimal fallback);
@@ -23,29 +26,48 @@ namespace QL_DatVeMayBay.Services
 
         public async Task<decimal> GetTaxFeeAsync(bool isInternational, string loaiHanhKhach)
         {
-            string loai = isInternational ? "QUOC_TE" : "NOI_DIA";
             using var conn = new SqlConnection(_connStr);
             await conn.OpenAsync();
-            const string sql = @"
-                SELECT TOP 1 SoTien
-                FROM dbo.CauHinhThuePhi
-                WHERE Loai = @Loai AND DoiTuong = @DoiTuong AND TrangThai = 1
-                  AND TuNgay <= CAST(GETDATE() AS date)
-                  AND (DenNgay IS NULL OR DenNgay >= CAST(GETDATE() AS date))
-                ORDER BY TuNgay DESC, MaCauHinh DESC;";
-            using var cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@Loai", loai);
-            cmd.Parameters.AddWithValue("@DoiTuong", loaiHanhKhach);
-            var obj = await cmd.ExecuteScalarAsync();
-            if (obj != null && obj != DBNull.Value)
-                return Convert.ToDecimal(obj);
+            using var cmd = new SqlCommand("SELECT dbo.fn_LayThuePhi(@Passenger, @International);", conn);
+            cmd.Parameters.AddWithValue("@Passenger", loaiHanhKhach);
+            cmd.Parameters.AddWithValue("@International", isInternational);
+            return await cmd.ExecuteScalarAsync() is decimal tax
+                ? tax : throw new InvalidOperationException($"Thiếu cấu hình thuế phí cho {loaiHanhKhach}.");
+        }
 
-            return loaiHanhKhach switch
+        public async Task<decimal> GetExchangeFeeAsync() =>
+            decimal.TryParse(await GetSystemConfigAsync("PHI_DOI_VE"), out decimal fee) && fee > 0
+                ? fee : throw new InvalidOperationException("Thiếu cấu hình PHI_DOI_VE hợp lệ.");
+
+        public async Task PopulateSearchFaresAsync(IEnumerable<Dictionary<string, object>> direct, IEnumerable<Dictionary<string, object>> connecting)
+        {
+            var domestic = (Adult: await GetTaxFeeAsync(false, "Người lớn"), Child: await GetTaxFeeAsync(false, "Trẻ em"));
+            var international = (Adult: await GetTaxFeeAsync(true, "Người lớn"), Child: await GetTaxFeeAsync(true, "Trẻ em"));
+            foreach (var row in direct)
             {
-                "Em bé" => 0m,
-                "Trẻ em" => FlightPricingHelper.ChildTax(isInternational),
-                _ => FlightPricingHelper.AdultTax(isInternational)
-            };
+                var taxes = Convert.ToBoolean(row["LaTuyenQuocTe"]) ? international : domestic;
+                row["AdultTax"] = taxes.Adult;
+                row["ChildTax"] = taxes.Child;
+                row["Infant"] = FlightPricingHelper.InfantFare(Convert.ToDecimal(row["GiaVeCoBan"]));
+                foreach (string tier in new[] { "ECO", "BUS", "FIR" })
+                    row["Child" + tier] = FlightPricingHelper.ChildFare(Convert.ToDecimal(row["Gia" + tier]));
+            }
+
+            foreach (var row in connecting)
+            {
+                int intl = Convert.ToInt32(row["IntlLegs"]);
+                row["AdultTax"] = intl * international.Adult + (2 - intl) * domestic.Adult;
+                row["ChildTax"] = intl * international.Child + (2 - intl) * domestic.Child;
+            }
+        }
+
+        public async Task<decimal> EstimateLegAsync(decimal classFare, decimal baseFare, bool international, int adults, int children, int infants)
+        {
+            decimal adultTax = await GetTaxFeeAsync(international, "Người lớn");
+            decimal childTax = await GetTaxFeeAsync(international, "Trẻ em");
+            decimal infantTax = await GetTaxFeeAsync(international, "Em bé");
+            return adults * (classFare + adultTax) + children * (FlightPricingHelper.ChildFare(classFare) + childTax)
+                + infants * (FlightPricingHelper.InfantFare(baseFare) + infantTax);
         }
 
         public async Task<string?> GetSystemConfigAsync(string key)

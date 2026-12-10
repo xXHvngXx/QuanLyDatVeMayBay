@@ -1,3 +1,5 @@
+> **Cảnh báo:** Tài liệu lịch sử, có thể không còn khớp phiên bản hiện tại, xem bộ tài liệu chính thức tại docs/BAO_VE/ và mục lục docs/README_TAI_LIEU.md.
+
 # BÁO CÁO KẾT QUẢ KIỂM THỬ THỰC TẾ — SKYVN AIR V3
 
 - **Ngày thực hiện:** 01/12/2026

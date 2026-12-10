@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
+using QL_DatVeMayBay.Data;
 using QL_DatVeMayBay.Hubs;
 using System.Data;
 
@@ -28,6 +29,7 @@ namespace QL_DatVeMayBay.Services
         private readonly ISeatService _seatService;
         private readonly INotificationService _notification;
         private readonly IAuditService _audit;
+        private readonly ILogger<PaymentService> _logger;
 
         public PaymentService(
             IConfiguration config,
@@ -35,7 +37,8 @@ namespace QL_DatVeMayBay.Services
             IHubContext<SeatHub> hubContext,
             ISeatService seatService,
             INotificationService notification,
-            IAuditService audit)
+            IAuditService audit,
+            ILogger<PaymentService> logger)
         {
             _connStr = config.GetConnectionString("DefaultConnection")!;
             _gateway = gateway;
@@ -43,6 +46,7 @@ namespace QL_DatVeMayBay.Services
             _seatService = seatService;
             _notification = notification;
             _audit = audit;
+            _logger = logger;
         }
 
         public async Task<PaymentProcessResult> ConfirmTransactionAsync(
@@ -73,13 +77,6 @@ namespace QL_DatVeMayBay.Services
             await conn.OpenAsync();
             try
             {
-                using (var upMethod = new SqlCommand("UPDATE GiaoDichThanhToan SET PhuongThuc = @PT WHERE MaGiaoDich = @GD AND TrangThai = N'Chờ thanh toán'", conn))
-                {
-                    upMethod.Parameters.AddWithValue("@PT", string.IsNullOrWhiteSpace(phuongThuc) ? "VietQR" : phuongThuc);
-                    upMethod.Parameters.AddWithValue("@GD", maGiaoDich);
-                    await upMethod.ExecuteNonQueryAsync();
-                }
-
                 string newHd = "HD" + DateTime.Now.ToString("yyMMddHHmm") + Random.Shared.Next(100, 999);
                 if (newHd.Length > 15) newHd = newHd[..15];
 
@@ -92,6 +89,10 @@ namespace QL_DatVeMayBay.Services
                     cmd.Parameters.AddWithValue("@MaGiaoDich", maGiaoDich);
                     cmd.Parameters.AddWithValue("@KetQua", normalizedResult);
                     cmd.Parameters.AddWithValue("@MaHDMoi", newHd);
+                    cmd.Parameters.AddWithValue("@ExpectedPNR", maDatCho);
+                    cmd.Parameters.AddWithValue("@ExpectedType", loaiGiaoDich);
+                    cmd.Parameters.Add("@ExpectedAmount", SqlDbType.Money).Value = soTien;
+                    cmd.Parameters.AddWithValue("@Method", string.IsNullOrWhiteSpace(phuongThuc) ? "VietQR" : phuongThuc);
                     using var rd = await cmd.ExecuteReaderAsync();
                     do
                     {
@@ -106,18 +107,18 @@ namespace QL_DatVeMayBay.Services
 
                 if (finalState == "Thành công" && !replay)
                 {
-                    await _seatService.BroadcastPaymentSeatsAsync(maDatCho, maGiaoDich, loaiGiaoDich);
-
-                    await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated", new
+                    try
                     {
-                        maDatCho,
-                        maGiaoDich,
-                        status = "Thành công",
-                        message = "Giao dịch đã được xác nhận thành công!"
-                    });
+                        await _seatService.BroadcastPaymentSeatsAsync(maDatCho, maGiaoDich, loaiGiaoDich);
 
-                    if (!replay)
-                    {
+                        await _hubContext.Clients.Group($"PAYMENT_{maDatCho}").SendAsync("PaymentStatusUpdated", new
+                        {
+                            maDatCho,
+                            maGiaoDich,
+                            status = "Thành công",
+                            message = "Giao dịch đã được xác nhận thành công!"
+                        });
+
                         string? maKH = null;
                         using (var qKH = new SqlCommand("SELECT MaKH FROM PhieuDatCho WHERE MaDatCho = @Ma;", conn))
                         {
@@ -134,8 +135,12 @@ namespace QL_DatVeMayBay.Services
                                 "Thông tin",
                                 guiEmail: true);
                         }
-                        await _audit.LogAsync("HE_THONG", maGiaoDich, "Cổng thanh toán", "PAYMENT_CONFIRMED", "GiaoDichThanhToan", maGiaoDich,
+                        await _audit.LogAsync("HE_THONG", "SYSTEM", "Cổng thanh toán", "PAYMENT_CONFIRMED", "GiaoDichThanhToan", maGiaoDich,
                             null, new { maDatCho, soTien, loaiGiaoDich, phuongThuc }, ipAddress);
+                    }
+                    catch (Exception postEx)
+                    {
+                        _logger.LogError(postEx, "Lỗi hậu xử lý sau khi xác nhận thanh toán thành công cho đơn {PNR} ({MaGiaoDich})", maDatCho, maGiaoDich);
                     }
                 }
 
@@ -143,7 +148,7 @@ namespace QL_DatVeMayBay.Services
             }
             catch (SqlException ex)
             {
-                return new PaymentProcessResult(false, "ERROR", false, ex.Message);
+                return new PaymentProcessResult(false, "ERROR", false, DatabaseHelper.ExtractUserSqlMessage(ex));
             }
         }
     }

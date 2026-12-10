@@ -1,10 +1,20 @@
-﻿@using QL_DatVeMayBay.Security
+@using QL_DatVeMayBay.Security
 @{
     bool isAuth = User?.Identity?.IsAuthenticated == true;
     bool isKH = User.IsCustomer();
     bool isNV = User.IsStaff();
     string displayName = isAuth ? User.GetDisplayName() : "";
     string roleLabel = isNV ? User.GetRoleName() : "";
+    string staffHomeUrl = isNV ? User.GetRoleId() switch
+    {
+        1 => "/Admin/Dashboard",
+        2 => "/Admin/ThuNgan",
+        3 => "/Admin/BanVeQuay",
+        4 => "/Admin/YeuCau",
+        5 => "/Admin/ViecCuaToi",
+        6 => "/Admin/CheckInQuay",
+        _ => "/Admin/ViecCuaToi"
+    } : "/Admin/ViecCuaToi";
     string curPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "/";
 }
 <!DOCTYPE html>
@@ -58,8 +68,8 @@
                             <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 rounded-pill">
                                 <i class="bi bi-person-badge me-1"></i>Bạn đang đăng nhập tài khoản Nhân viên (@roleLabel)
                             </span>
-                            <a href="/Admin/ViecCuaToi" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
-                                <i class="bi bi-speedometer2 me-1"></i>Về bàn làm việc
+                            <a href="@staffHomeUrl" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">
+                                <i class="bi bi-speedometer2 me-1"></i>Trang quản lý
                             </a>
                         </div>
                     }
@@ -73,15 +83,9 @@
                                 <a class="nav-link vj-nav-link @(curPath.StartsWith("/uudai") ? "text-danger fw-bold" : "")" href="/UuDai">Ưu đãi</a>
                             </li>
                             <li class="nav-item">
-                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/checkin") ? "text-danger fw-bold" : "")" asp-controller="CheckIn" asp-action="Index">Làm thủ tục trực tuyến</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link vj-nav-link @(curPath.StartsWith("/booking/lookup") ? "text-danger fw-bold" : "")" asp-controller="Booking" asp-action="Lookup" title="Tra cứu bằng Mã đặt chỗ (PNR)">Tra cứu vé</a>
-                            </li>
-                            <li class="nav-item">
                                 @if (isKH)
                                 {
-                                    <a class="nav-link vj-nav-link @(curPath.StartsWith("/booking/mybookings") ? "text-danger fw-bold" : "text-danger")" asp-controller="Booking" asp-action="MyBookings">Chuyến bay của tôi</a>
+                                    <a class="nav-link vj-nav-link @(curPath.StartsWith("/booking/mybookings") ? "text-danger fw-bold" : "text-danger")" asp-controller="BookingLookup" asp-action="MyBookings">Chuyến bay của tôi</a>
                                 }
                                 else
                                 {
@@ -112,9 +116,9 @@
                         <div class="dropdown">
                             <button class="btn btn-light btn-sm rounded-circle position-relative" type="button" id="notifBellBtn" data-bs-toggle="dropdown" aria-expanded="false" title="Thông báo" aria-label="Mở hộp thông báo">
                                 <i class="bi bi-bell-fill text-danger"></i>
-                                <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size:0.65rem;">0</span>
+                                <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none sky-notif-badge">0</span>
                             </button>
-                            <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 rounded-4 overflow-hidden" style="width: 340px; max-height: 420px; overflow-y:auto;">
+                            <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 rounded-4 overflow-hidden sky-notif-dropdown">
                                 <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom bg-light">
                                     <span class="fw-bold small">Thông báo</span>
                                     @if (isAuth)
@@ -136,7 +140,7 @@
                                         <p class="text-muted mb-3">Đăng nhập để xem thông báo về giờ bay, duyệt chuyển khoản và kết quả xử lý yêu cầu của bạn.</p>
                                         <div class="d-flex gap-2 justify-content-center">
                                             <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/ThongBao" class="btn btn-danger btn-sm rounded-pill px-3 fw-semibold">Đăng nhập</a>
-                                            <a asp-controller="Account" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
+                                            <a asp-controller="AccountRecovery" asp-action="Register" class="btn btn-outline-danger btn-sm rounded-pill px-3">Đăng ký</a>
                                         </div>
                                     </div>
                                 }
@@ -157,14 +161,13 @@
                                 <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 small rounded-3">
                                     @if (isKH)
                                     {
-                                        <li><a class="dropdown-item" href="/TaiKhoan"><i class="bi bi-person-vcard me-2 text-danger"></i>Hồ sơ &amp; SkyMiles</a></li>
-                                        <li><a class="dropdown-item" href="/TaiKhoan#savedPax"><i class="bi bi-people me-2 text-danger"></i>Hành khách đã lưu</a></li>
-                                        <li><a class="dropdown-item" asp-controller="Booking" asp-action="MyBookings"><i class="bi bi-ticket-perforated me-2 text-danger"></i>Chuyến bay của tôi</a></li>
+                                        <li><a class="dropdown-item" href="/TaiKhoan"><i class="bi bi-person-vcard me-2 text-danger"></i>Hồ sơ</a></li>
+                                        <li><a class="dropdown-item" asp-controller="BookingLookup" asp-action="MyBookings"><i class="bi bi-ticket-perforated me-2 text-danger"></i>Chuyến bay của tôi</a></li>
                                         <li><a class="dropdown-item" href="/HoTro"><i class="bi bi-chat-heart me-2 text-danger"></i>Hộp thư hỗ trợ</a></li>
                                     }
                                     @if (isNV)
                                     {
-                                        <li><a class="dropdown-item fw-semibold text-danger" href="/Admin/ViecCuaToi"><i class="bi bi-speedometer2 me-2"></i>Về bàn làm việc</a></li>
+                                        <li><a class="dropdown-item fw-semibold text-danger" href="@staffHomeUrl"><i class="bi bi-speedometer2 me-2"></i>Trang quản lý</a></li>
                                     }
                                     <li><a class="dropdown-item" asp-controller="ThongBao" asp-action="Index"><i class="bi bi-bell me-2"></i>Trung tâm thông báo</a></li>
                                     <li><hr class="dropdown-divider" /></li>
@@ -177,7 +180,7 @@
                             <a class="btn btn-vj-yellow btn-sm px-3 px-md-4 py-2 rounded-pill" asp-controller="Account" asp-action="Login">
                                 Đăng nhập
                             </a>
-                            <a class="btn btn-outline-danger btn-sm px-3 py-2 rounded-pill fw-semibold" asp-controller="Account" asp-action="Register">
+                            <a class="btn btn-outline-danger btn-sm px-3 py-2 rounded-pill fw-semibold" asp-controller="AccountRecovery" asp-action="Register">
                                 Đăng ký
                             </a>
                         }
@@ -193,7 +196,7 @@
     </main>
 
     <!-- Toast Container toàn cục -->
-    <div class="toast-container position-fixed bottom-0 end-0 p-3 no-print" id="skyToastContainer" style="z-index: 1090;"></div>
+    <div class="toast-container position-fixed bottom-0 end-0 p-3 no-print sky-toast-z" id="skyToastContainer"></div>
 
     @await Html.PartialAsync("_ChatWidget")
 
@@ -215,7 +218,6 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)

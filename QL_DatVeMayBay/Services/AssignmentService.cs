@@ -325,6 +325,15 @@ namespace QL_DatVeMayBay.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(25), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -340,7 +349,14 @@ namespace QL_DatVeMayBay.Services
                     _logger.LogError(ex, "Lỗi quét SLA quá hạn trong SlaMonitorBackgroundService.");
                 }
 
-                await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
         }
 
@@ -360,11 +376,13 @@ namespace QL_DatVeMayBay.Services
                     WHERE pc.TrangThai IN (N'Đã giao', N'Đã tiếp nhận', N'Đang xử lý')
                       AND pc.HanXuLy < GETDATE()
                       AND pc.DaCanhBaoQuaHan = 0;";
-                using var cmd = new SqlCommand(sql, conn);
-                using var rd = await cmd.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct))
+                using (var cmd = new SqlCommand(sql, conn))
+                using (var rd = await cmd.ExecuteReaderAsync(ct))
                 {
-                    overdue.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3), rd.GetDateTime(4), rd.GetInt32(5)));
+                    while (await rd.ReadAsync(ct))
+                    {
+                        overdue.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3), rd.GetDateTime(4), rd.GetInt32(5)));
+                    }
                 }
 
                 foreach (var item in overdue)
@@ -385,12 +403,11 @@ namespace QL_DatVeMayBay.Services
                 string link = item.Loai switch
                 {
                     "CHAT_HO_TRO" => "/Admin/HoTro",
-                    "KHIEU_NAI" => $"/Admin/KhieuNai?id={item.MaDT}",
                     "DUYET_CHUYEN_KHOAN" => "/Admin/ThuNgan",
                     "HOAN_TIEN" => "/Admin/ThuNgan",
                     "HUY_DOI_VE" => "/Admin/YeuCau",
                     "SUA_THONG_TIN" => "/Admin/YeuCau",
-                    "SU_CO_CHUYEN_BAY" => "/Admin/VanHanh",
+                    "SU_CO_CHUYEN_BAY" => "/Admin/ViecCuaToi",
                     _ => "/Admin/ViecCuaToi"
                 };
 

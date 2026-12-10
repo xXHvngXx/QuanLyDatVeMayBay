@@ -1,4 +1,4 @@
-﻿@{
+@{
     ViewData["Title"] = "Chọn Ghế & Nhập Hành Khách";
     var legs = ViewBag.Legs as List<Dictionary<string, object>> ?? new();
     var dichVus = ViewBag.DichVuBoSung as List<Dictionary<string, object>> ?? new();
@@ -8,8 +8,8 @@
     int soGheCanChon = ViewBag.SoGheCanChon ?? 1;
     int tongHK = ViewBag.TongHanhKhach ?? 1;
     bool isIntl = ViewBag.IsInternational == true;
-    decimal taxPerPax = ViewBag.TaxPerSeatedPax ?? 220000m;
-    decimal taxPerChild = ViewBag.TaxPerChildPax ?? 110000m;
+    decimal taxPerPax = ViewBag.TaxPerSeatedPax;
+    decimal taxPerChild = ViewBag.TaxPerChildPax;
 
     var paxTypes = new List<string>();
     for (int i = 0; i < nguoiLon; i++) paxTypes.Add("Người lớn");
@@ -129,7 +129,7 @@
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="fw-bold text-primary">Hành khách #@(i + 1): @pType</span>
                                 <span class="badge @(pType == "Người lớn" ? "bg-dark" : pType == "Trẻ em" ? "bg-info text-dark" : "bg-warning text-dark")">
-                                    @(pType == "Người lớn" ? "100% giá + thuế" : pType == "Trẻ em" ? "90% giá + thuế" : "10% giá gốc, 0đ thuế (ngồi cùng NL)")
+                                    @(pType == "Người lớn" ? "100% giá + thuế" : pType == "Trẻ em" ? "75% giá + thuế" : "10% giá gốc, 0đ thuế (ngồi cùng NL)")
                                 </span>
                             </div>
                             <input type="hidden" name="passengers[@i].LoaiHanhKhach" value="@pType" />
@@ -279,7 +279,7 @@
     </form>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+@section Scripts {
 <script>
     const legGroups = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(legs.Select(l => l["MaChuyenBay"].ToString()).Distinct()));
     const nlCount = @nguoiLon;
@@ -329,7 +329,7 @@
             const selected = Array.from(document.querySelectorAll(`.seat-chk-${grp}:checked`));
             selected.forEach((el, idx) => {
                 const seatFull = parseFloat(el.dataset.price || '0');
-                const mult = (idx >= nlCount) ? 0.9 : 1.0;
+                const mult = (idx >= nlCount) ? 0.75 : 1.0;
                 fareSum += Math.round((seatFull * mult) / 1000) * 1000;
             });
             // Phí em bé = 10% giá cơ bản của chặng đó
@@ -410,3 +410,4 @@
         recalcSummary();
     });
 </script>
+}

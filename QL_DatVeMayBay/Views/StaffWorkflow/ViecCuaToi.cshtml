@@ -12,21 +12,33 @@
     var teamTasks = ViewBag.TeamTasks as DataTable;
     var members = ViewBag.TeamMembers as DataTable;
     double? avgRating = ViewBag.AvgRating as double?;
+
+    ViewData["HeaderTitle"] = $"Hôm nay tôi phải làm gì? — {roleName}";
+    ViewData["HeaderIcon"] = "bi-house-check-fill";
+    ViewData["HeaderSubtitle"] = "Công việc ưu tiên theo vai trò, kèm hạn xử lý SLA theo màu (Xanh > 2h • Vàng ≤ 2h • Đỏ quá hạn).";
+    var headerActions = new List<(string, string, string, string?)>
+    {
+        ("Việc của tôi", "/Admin/ViecCuaToi?tab=mine", tab == "mine" ? "btn-danger fw-semibold" : "btn-outline-secondary", null)
+    };
+    if (isLead)
+    {
+        headerActions.Add(("Việc của nhóm", "/Admin/ViecCuaToi?tab=team", tab == "team" ? "btn-danger fw-semibold" : "btn-outline-danger", null));
+    }
+    ViewData["HeaderActions"] = headerActions;
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <div>
-        <h4 class="fw-bold mb-0"><i class="bi bi-house-check-fill text-danger me-2"></i>Hôm nay tôi phải làm gì? — @roleName</h4>
-        <div class="small text-muted">Trang chủ công việc ưu tiên dành riêng cho vai trò của bạn, kèm hạn xử lý SLA theo màu (Xanh &gt; 2h • Vàng ≤ 2h • Đỏ quá hạn).</div>
-    </div>
-    <div class="d-flex gap-2">
-        <a href="/Admin/ViecCuaToi?tab=mine" class="btn btn-sm rounded-pill px-3 @(tab=="mine"?"btn-danger fw-bold":"btn-outline-secondary")">Việc của tôi</a>
-        @if (isLead)
-        {
-            <a href="/Admin/ViecCuaToi?tab=team" class="btn btn-sm rounded-pill px-3 @(tab=="team"?"btn-danger fw-bold":"btn-outline-danger")">Việc của nhóm (Giao lại)</a>
-        }
-    </div>
-</div>
+<partial name="_PageHeader" />
+
+<form method="get" action="/Admin/ViecCuaToi" class="d-flex justify-content-end align-items-center gap-2 mb-3 small">
+    <input type="hidden" name="tab" value="@tab" />
+    <label for="vct_sort" class="fw-semibold text-muted mb-0">Sắp xếp:</label>
+    <select id="vct_sort" name="sort" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        @{ string curSort = (ViewBag.Sort as string) ?? "default"; }
+        <option value="default" selected="@(curSort == "default")">Mặc định (Ưu tiên)</option>
+        <option value="newest" selected="@(curSort == "newest")">Mới nhất</option>
+        <option value="oldest" selected="@(curSort == "oldest")">Cũ nhất</option>
+    </select>
+</form>
 
 <!-- WS-E: BẢNG HÀNH ĐỘNG ƯU TIÊN THEO ĐÚNG 1 TRONG 6 VAI TRÒ -->
 <div class="card card-modern border-0 shadow-sm p-3 p-md-4 mb-4">
@@ -46,8 +58,8 @@
                 <div class="fs-4 fw-bold text-warning">@m.GetValueOrDefault("ChoDuyetNgoaiLe", 0)</div>
             </div>
             <div class="col-md-2">
-                <div class="small text-muted">Email lỗi / TK khóa</div>
-                <div class="fs-5 fw-bold">@m.GetValueOrDefault("EmailLoi", 0) / @m.GetValueOrDefault("TaiKhoanKhoa", 0)</div>
+                <div class="small text-muted">Tài khoản bị khóa</div>
+                <div class="fs-5 fw-bold">@m.GetValueOrDefault("TaiKhoanKhoa", 0)</div>
             </div>
             <div class="col-md-3 d-flex flex-wrap gap-2 justify-content-md-end">
                 <a asp-controller="Admin" asp-action="Dashboard" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">Tổng quan KPI</a>
@@ -63,30 +75,8 @@
     }
     else if (roleId == 2)
     {
-        int maCa = Convert.ToInt32(m.GetValueOrDefault("MaCaDangMo", 0));
-        <div class="row g-3 align-items-center">
-            <div class="col-md-3">
-                <div class="small text-muted">Chuyển khoản chờ duyệt</div>
-                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("CKChoDuyet", 0)</div>
-                <div class="small text-muted">Khóa tạm 10p khi nhận duyệt</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Lệnh hoàn tiền chờ chi</div>
-                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("HoanTienChoChi", 0)</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Trạng thái ca hiện tại</div>
-                <div class="fw-bold fs-5 @(maCa > 0 ? "text-success" : "text-danger")">
-                    @(maCa > 0 ? $"Đang mở ca #{maCa}" : "Chưa mở ca hôm nay")
-                </div>
-            </div>
-            <div class="col-md-3 d-flex flex-column gap-2">
-                <a href="/Admin/ThuNgan" class="btn btn-danger btn-sm rounded-pill fw-bold">Duyệt CK &amp; Chi hoàn ngay →</a>
-                <a href="/Admin/KetCa" class="btn @(maCa > 0 ? "btn-outline-success" : "btn-warning") btn-sm rounded-pill fw-bold">
-                    @(maCa > 0 ? "Kết ca & In biên bản" : "Mở ca thu ngân ngay")
-                </a>
-            </div>
-        </div>
+        <p class="mb-2">Lệnh hoàn tiền chờ chi <strong>@m.GetValueOrDefault("HoanTienChoChi", 0)</strong></p>
+        <a href="/Admin/ThuNgan?tab=hoantien" class="btn btn-danger btn-sm">Chi hoàn tiền</a>
     }
     else if (roleId == 3)
     {
@@ -133,27 +123,6 @@
             <div class="col-md-3 d-flex flex-column gap-2">
                 <a href="/Admin/YeuCau" class="btn btn-danger btn-sm rounded-pill fw-bold">Mở hàng đợi Hủy/Đổi →</a>
                 <a href="/Admin/HoTro" class="btn btn-outline-primary btn-sm rounded-pill fw-bold">Trả lời Hộp thư Chat</a>
-            </div>
-        </div>
-    }
-    else if (roleId == 5)
-    {
-        <div class="row g-3 align-items-center">
-            <div class="col-md-3">
-                <div class="small text-muted">Chuyến bay hôm nay</div>
-                <div class="fs-3 fw-bold text-primary">@m.GetValueOrDefault("ChuyenBayHomNay", 0)</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Sự cố đang mở</div>
-                <div class="fs-3 fw-bold text-danger">@m.GetValueOrDefault("SuCoDangMo", 0)</div>
-            </div>
-            <div class="col-md-3">
-                <div class="small text-muted">Chuyến đang Hoãn / Hủy</div>
-                <div class="fs-3 fw-bold text-warning">@m.GetValueOrDefault("ChuyenHoanHuy", 0)</div>
-            </div>
-            <div class="col-md-3 d-flex flex-column gap-2">
-                <a href="/Admin/SuCo" class="btn btn-danger btn-sm rounded-pill fw-bold">Báo sự cố / Hoãn / Hủy →</a>
-                <a href="/Admin/VanHanh" class="btn btn-outline-dark btn-sm rounded-pill fw-bold">Điều hành lịch bay</a>
             </div>
         </div>
     }
@@ -206,7 +175,7 @@
 @if (tab == "mine")
 {
     <div class="card card-modern p-3 table-responsive">
-        <table class="table table-sm table-hover align-middle small mb-0">
+        <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
             <thead class="table-light">
                 <tr><th>Loại việc</th><th>Mã hồ sơ</th><th>Người giao</th><th>Hạn xử lý (SLA)</th><th>Trạng thái</th><th>Ghi chú</th><th>Thao tác</th></tr>
             </thead>
@@ -228,7 +197,7 @@
                             "SUA_THONG_TIN" => "/Admin/YeuCau?tab=suathongtin",
                             "DUYET_CHUYEN_KHOAN" or "HOAN_TIEN" => "/Admin/ThuNgan",
                             "CHAT_HO_TRO" => $"/Admin/HoTro?maPhong={ma}",
-                            "SU_CO_CHUYEN_BAY" => "/Admin/SuCo",
+                            "SU_CO_CHUYEN_BAY" => "/Admin/ViecCuaToi",
                             _ => "/Admin/Dashboard"
                         };
                         <tr class="@(overdue ? "table-danger" : urgent ? "table-warning" : "")">
@@ -270,7 +239,7 @@ else if (isLead && teamTasks != null)
 {
     <div class="card card-modern p-3 table-responsive">
         <h6 class="fw-bold mb-3">Điều phối &amp; Giao lại công việc trong nhóm</h6>
-        <table class="table table-sm table-hover align-middle small mb-0">
+        <table class="table table-sm table-hover align-middle small mb-0 sky-staff-table">
             <thead class="table-light">
                 <tr><th>Loại</th><th>Hồ sơ</th><th>Đang giao cho</th><th>Hạn xử lý (SLA)</th><th>Trạng thái</th><th>Chuyển cho nhân viên khác</th></tr>
             </thead>

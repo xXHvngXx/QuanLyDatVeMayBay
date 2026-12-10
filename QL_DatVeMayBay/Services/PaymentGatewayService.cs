@@ -1,4 +1,8 @@
 using Microsoft.Data.SqlClient;
+using QRCoder;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -17,6 +21,11 @@ namespace QL_DatVeMayBay.Services
     public interface IPaymentGateway
     {
         string BuildQrUrl(decimal amount, string addInfo);
+        (string RawToken, string TokenHash) CreateQrSessionToken();
+        string HashQrToken(string rawToken);
+        byte[] GeneratePngQrCode(string content, int pixelsPerModule = 10);
+        string ResolvePublicBaseUrl(HttpRequest request);
+        bool IsPublicInternetUrl(string url);
         string ComputeSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich);
         bool VerifySignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich, string signature);
         Task<PaymentInitiationResult> CreateOrGetTransactionAsync(
@@ -36,12 +45,117 @@ namespace QL_DatVeMayBay.Services
         private readonly string _bankAccount;
         private readonly string _accountName;
 
-        public SandboxPaymentGateway(IConfiguration config)
+        private readonly IConfiguration _config;
+        private readonly IPublicTunnelService _tunnel;
+
+        public SandboxPaymentGateway(IConfiguration config, IPublicTunnelService tunnel)
         {
-            _secret = config["PaymentGateway:HmacSecret"] ?? "SkyVNAir_Sandbox_HMAC_Secret_2026_ChangeInProd";
-            _bankCode = config["PaymentGateway:BankCode"] ?? "MB";
-            _bankAccount = config["PaymentGateway:BankAccount"] ?? "0901234567";
-            _accountName = config["PaymentGateway:AccountName"] ?? "CONG TY HANG KHONG SKYVN AIR";
+            _config = config;
+            _tunnel = tunnel;
+            string? sec = config["PaymentGateway:HmacSecret"];
+            _secret = string.IsNullOrWhiteSpace(sec) ? "SkyVNAir_Sandbox_HMAC_Secret_2026_ChangeInProd" : sec.Trim();
+            string? bc = config["PaymentGateway:BankCode"];
+            _bankCode = string.IsNullOrWhiteSpace(bc) ? "MB" : bc.Trim();
+            string? ba = config["PaymentGateway:BankAccount"];
+            _bankAccount = string.IsNullOrWhiteSpace(ba) ? "0901234567" : ba.Trim();
+            string? an = config["PaymentGateway:AccountName"];
+            _accountName = string.IsNullOrWhiteSpace(an) ? "CONG TY HANG KHONG SKYVN AIR" : an.Trim();
+        }
+
+        public (string RawToken, string TokenHash) CreateQrSessionToken()
+        {
+            byte[] bytes = RandomNumberGenerator.GetBytes(32);
+            string raw = Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+            return (raw, HashQrToken(raw));
+        }
+
+        public string HashQrToken(string rawToken)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes((rawToken ?? string.Empty).Trim()));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        public byte[] GeneratePngQrCode(string content, int pixelsPerModule = 10)
+        {
+            using var qrGen = new QRCodeGenerator();
+            using var qrData = qrGen.CreateQrCode(content, QRCodeGenerator.ECCLevel.M);
+            var qrCode = new PngByteQRCode(qrData);
+            return qrCode.GetGraphic(pixelsPerModule);
+        }
+
+        public string ResolvePublicBaseUrl(HttpRequest request)
+        {
+            // 1. Domain thật cấu hình sẵn trong appsettings.json
+            string? configured = _config["App:PublicBaseUrl"];
+            if (!string.IsNullOrWhiteSpace(configured))
+                return configured.Trim().TrimEnd('/');
+
+            // 2. Đường hầm HTTPS công khai tự động (Cloudflare Tunnel / localhost.run) -> quét từ MỌI điện thoại (4G/5G/từ xa)
+            if (!string.IsNullOrWhiteSpace(_tunnel.PublicBaseUrl))
+                return _tunnel.PublicBaseUrl.Trim().TrimEnd('/');
+
+            // 3. Nếu người dùng đã truy cập trực tiếp qua tên miền công khai
+            string host = request.Host.Host;
+            if (!IsLocalOrPrivateHost(host))
+                return $"{request.Scheme}://{request.Host}";
+
+            // 4. Fallback cuối cùng: IP LAN nội bộ
+            int? port = request.Host.Port;
+            string? lanIp = GetLocalLanIpv4();
+            if (!string.IsNullOrEmpty(lanIp))
+            {
+                string portPart = port.HasValue ? $":{port.Value}" : "";
+                return $"{request.Scheme}://{lanIp}{portPart}";
+            }
+            return $"{request.Scheme}://{request.Host}";
+        }
+
+        public bool IsPublicInternetUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return false;
+            return !IsLocalOrPrivateHost(uri.Host);
+        }
+
+        private static bool IsLocalOrPrivateHost(string host)
+        {
+            if (string.IsNullOrWhiteSpace(host)) return true;
+            if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) || host == "127.0.0.1" || host == "::1")
+                return true;
+            if (IPAddress.TryParse(host, out var ip))
+            {
+                if (IPAddress.IsLoopback(ip)) return true;
+                byte[] b = ip.GetAddressBytes();
+                if (b.Length == 4)
+                {
+                    if (b[0] == 10) return true;
+                    if (b[0] == 192 && b[1] == 168) return true;
+                    if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+                }
+            }
+            return false;
+        }
+
+        private static string? GetLocalLanIpv4()
+        {
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        if (IPAddress.IsLoopback(ua.Address)) continue;
+                        string ip = ua.Address.ToString();
+                        if (ip.StartsWith("192.168.") || ip.StartsWith("10.") || ip.StartsWith("172."))
+                            return ip;
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         public string ComputeSignature(string maGiaoDich, string maDatCho, decimal soTien, string loaiGiaoDich)

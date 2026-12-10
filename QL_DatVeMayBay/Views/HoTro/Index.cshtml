@@ -1,112 +1,115 @@
-@using System.Data
 @using QL_DatVeMayBay.Services
 @{
-    ViewData["Title"] = "Hỗ trợ Trực tuyến (Chat CSKH)";
+    ViewData["Title"] = "Hộp thư hỗ trợ trực tuyến";
     var room = ViewBag.Room as ChatRoomInfo;
     var msgs = ViewBag.Messages as List<ChatMessageDto> ?? new();
-    var myBookings = ViewBag.MyBookings as DataTable;
 }
-<div class="container my-4">
 
-    <a class="btn btn-outline-danger mb-3" href="/HoTro/KhieuNai">Gửi và theo dõi khiếu nại</a>
-    <div class="row g-3">
-        <div class="col-lg-4">
-            <div class="card card-modern p-3 mb-3">
-                <h6 class="fw-bold text-danger mb-2"><i class="bi bi-headset me-1"></i>Phòng hỗ trợ riêng của bạn (#@room?.MaPhong)</h6>
-                <div class="small text-muted mb-2">Mỗi khách hàng có duy nhất 1 hộp thư hỗ trợ bảo mật riêng, lưu toàn bộ lịch sử vĩnh viễn.</div>
-                <div class="small mb-1"><strong>Trạng thái:</strong> <span class="badge bg-primary" id="chatRoomStatus">@room?.TrangThai</span></div>
-                <div class="small mb-2"><strong>CSKH phụ trách:</strong> <span id="chatAssignedStaff">@(string.IsNullOrEmpty(room?.TenNVPhuTrach) ? "Đang chờ tiếp nhận (< 5 phút)" : room.TenNVPhuTrach)</span></div>
-                <form method="get" class="border-top pt-2 mt-2 small">
-                    <div class="mb-2">
-                        <label class="form-label fw-semibold mb-1">Chọn chủ đề &amp; gắn PNR</label>
-                        <select name="chuDe" class="form-select form-select-sm mb-1">
-                            @foreach (var cd in new[] { "Đặt vé", "Thanh toán", "Hủy / Đổi vé", "Hành lý", "Khác" })
-                            {
-                                <option value="@cd" selected="@(room?.ChuDe == cd)">@cd</option>
-                            }
-                        </select>
-                        <select name="pnr" class="form-select form-select-sm">
-                            <option value="">-- Gắn mã PNR (tùy chọn) --</option>
-                            @if (myBookings != null) { foreach (DataRow b in myBookings.Rows) { <option value="@b["MaDatCho"]" selected="@(room?.MaDatChoLienQuan == b["MaDatCho"].ToString())">@b["MaDatCho"] (@b["TrangThaiDonHang"])</option> } }
-                        </select>
+<div class="container my-4 sky-fade-section" style="max-width: 880px;">
+    <div class="card border-0 shadow-lg rounded-4 overflow-hidden d-flex flex-column" style="height: 640px;">
+        <!-- Header gọn gàng, dễ hiểu -->
+        <div class="px-4 py-3 text-white d-flex flex-wrap justify-content-between align-items-center gap-2"
+             style="background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 60%, #b91c1c 100%);">
+            <div class="d-flex align-items-center gap-3">
+                <div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center" style="width:42px;height:42px;font-size:1.25rem;">
+                    <i class="bi bi-headset"></i>
+                </div>
+                <div>
+                    <div class="fw-bold fs-6">Hộp thư hỗ trợ SkyVN Air</div>
+                    <div class="small opacity-75">
+                        CSKH phụ trách: <strong id="chatAssignedStaff">@(string.IsNullOrEmpty(room?.TenNVPhuTrach) ? "Đang kết nối CSKH..." : room.TenNVPhuTrach)</strong>
+                        @if (!string.IsNullOrWhiteSpace(room?.MaDatChoLienQuan))
+                        {
+                            <span class="ms-2 badge bg-warning text-dark">PNR: @room.MaDatChoLienQuan</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(room?.ChuDe))
+                        {
+                            <span class="ms-1 badge bg-light text-dark">@room.ChuDe</span>
+                        }
                     </div>
-                    <div class="input-group input-group-sm mb-2">
-                        <input type="text" name="q" value="@ViewBag.Search" class="form-control" placeholder="Tìm trong lịch sử tin nhắn..." />
-                        <button type="submit" class="btn btn-outline-danger">Cập nhật</button>
-                    </div>
-                </form>
+                </div>
             </div>
+            <div class="d-flex align-items-center gap-2">
+                <small class="text-warning fw-semibold" id="typingIndicator"></small>
+                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2" id="chatRoomStatus">@(room?.TrangThai ?? "Đang hỗ trợ")</span>
+            </div>
+        </div>
 
-            @if (room?.TrangThai == "Đã giải quyết" || room?.DanhGiaSao.HasValue == true)
+        <!-- Khung tin nhắn -->
+        <div id="chatMessagesBox" class="flex-grow-1 p-3 p-md-4 overflow-auto" style="background:#f8fafc;">
+            @if (msgs.Count == 0)
             {
-                <div class="card card-modern p-3">
-                    <h6 class="fw-bold mb-2">Đánh giá chất lượng hỗ trợ</h6>
-                    <form method="post" action="/HoTro/Rate" class="small">
-                        @Html.AntiForgeryToken()
-                        <select name="soSao" class="form-select form-select-sm mb-2">
-                            <option value="5" selected="@(room?.DanhGiaSao == 5)">★★★★★ Tuyệt vời (5 sao)</option>
-                            <option value="4" selected="@(room?.DanhGiaSao == 4)">★★★★☆ Hài lòng (4 sao)</option>
-                            <option value="3" selected="@(room?.DanhGiaSao == 3)">★★★☆☆ Bình thường (3 sao)</option>
-                            <option value="2" selected="@(room?.DanhGiaSao == 2)">★★☆☆☆ Cần cải thiện (2 sao)</option>
-                            <option value="1" selected="@(room?.DanhGiaSao == 1)">★☆☆☆☆ Chưa hài lòng (1 sao)</option>
-                        </select>
-                        <input type="text" name="nhanXet" value="@room?.NhanXet" class="form-control form-control-sm mb-2" placeholder="Nhận xét thêm..." />
-                        <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">Gửi đánh giá</button>
-                    </form>
+                <div class="text-center text-muted py-5">
+                    <i class="bi bi-chat-heart fs-1 text-danger opacity-50 d-block mb-2"></i>
+                    <div class="fw-semibold text-dark">Chào mừng bạn đến với Hộp thư hỗ trợ SkyVN Air</div>
+                    <div class="small">Hãy nhập câu hỏi hoặc đính kèm ảnh bên dưới, nhân viên CSKH sẽ phản hồi ngay.</div>
+                </div>
+            }
+            @foreach (var m in msgs)
+            {
+                bool isMe = m.NguoiGuiLoai == "KH";
+                bool isSys = m.NguoiGuiLoai == "HE_THONG";
+                <div class="d-flex mb-2 @(isSys ? "justify-content-center" : isMe ? "justify-content-end" : "justify-content-start")" data-matin="@m.MaTin">
+                    @if (isSys)
+                    {
+                        <div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2 rounded-pill">@m.NoiDung</div>
+                    }
+                    else
+                    {
+                        <div class="p-2 px-3 rounded-4 shadow-sm @(isMe ? "bg-danger text-white" : "bg-white border")" style="max-width:76%;">
+                            <div class="fw-bold" style="font-size:0.74rem;">@m.TenNguoiGui</div>
+                            <div class="small" style="white-space:pre-wrap;">@m.NoiDung</div>
+                            @if (!string.IsNullOrEmpty(m.TepDinhKemUrl))
+                            {
+                                <a href="@m.TepDinhKemUrl" target="_blank"><img src="@m.TepDinhKemUrl" class="img-fluid rounded-3 mt-1" style="max-height:180px;" /></a>
+                            }
+                            <div class="text-end opacity-75 mt-1" style="font-size:0.68rem;">
+                                @m.NgayGui.ToString("HH:mm dd/MM") @(isMe && m.DaXem ? "✓✓ Đã xem" : "")
+                            </div>
+                        </div>
+                    }
                 </div>
             }
         </div>
 
-        <div class="col-lg-8">
-            <div class="card card-modern d-flex flex-column" style="height: 600px;">
-                <div class="px-3 py-2 border-bottom bg-light d-flex justify-content-between align-items-center">
-                    <div class="fw-bold"><i class="bi bi-chat-dots-fill text-danger me-1"></i>Hội thoại trực tiếp với SkyVN Air CSKH</div>
-                    <small class="text-muted" id="typingIndicator"></small>
-                </div>
-                <div id="chatMessagesBox" class="flex-grow-1 p-3 overflow-auto" style="background:#f8fafc;">
-                    @foreach (var m in msgs)
-                    {
-                        bool isMe = m.NguoiGuiLoai == "KH";
-                        bool isSys = m.NguoiGuiLoai == "HE_THONG";
-                        <div class="d-flex mb-2 @(isSys ? "justify-content-center" : isMe ? "justify-content-end" : "justify-content-start")" data-matin="@m.MaTin">
-                            @if (isSys)
-                            {
-                                <div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2">@m.NoiDung</div>
-                            }
-                            else
-                            {
-                                <div class="p-2 px-3 rounded-4 shadow-sm @(isMe ? "bg-danger text-white" : "bg-white border")" style="max-width:75%;">
-                                    <div class="fw-bold" style="font-size:0.74rem;">@m.TenNguoiGui</div>
-                                    <div class="small" style="white-space:pre-wrap;">@m.NoiDung</div>
-                                    @if (!string.IsNullOrEmpty(m.TepDinhKemUrl))
-                                    {
-                                        <a href="@m.TepDinhKemUrl" target="_blank"><img src="@m.TepDinhKemUrl" class="img-fluid rounded mt-1" style="max-height:180px;" /></a>
-                                    }
-                                    <div class="text-end opacity-75 mt-1" style="font-size:0.68rem;">
-                                        @m.NgayGui.ToString("HH:mm dd/MM") @(isMe && m.DaXem ? "✓✓ Đã xem" : "")
-                                    </div>
-                                </div>
-                            }
-                        </div>
-                    }
-                </div>
-                <div id="chatReconnectBanner" class="bg-warning-subtle text-dark text-center small py-1 px-2 d-none border-bottom">
-                    <span class="spinner-border spinner-border-sm me-1"></span>Đang kết nối lại máy chủ chat trực tuyến...
-                </div>
-                <div class="p-2 border-top bg-white">
-                    <form id="chatSendForm" class="d-flex gap-2 align-items-center">
-                        @Html.AntiForgeryToken()
-                        <label class="btn btn-outline-secondary btn-sm mb-0" title="Đính kèm ảnh (≤5MB)">
-                            <i class="bi bi-image"></i>
-                            <input type="file" id="chatImageInput" accept=".jpg,.jpeg,.png,.webp" hidden />
-                        </label>
-                        <input type="text" id="chatInput" class="form-control form-control-sm" maxlength="2000" placeholder="Nhập tin nhắn hỗ trợ (tối đa 2.000 ký tự)..." autocomplete="off" />
-                        <button type="submit" class="btn btn-danger btn-sm px-3 fw-bold">Gửi</button>
-                    </form>
-                </div>
-            </div>
+        <div id="chatReconnectBanner" class="bg-warning-subtle text-dark text-center small py-1 px-2 d-none border-top">
+            <span class="spinner-border spinner-border-sm me-1"></span>Đang kết nối lại máy chủ chat trực tuyến...
+        </div>
+
+        <!-- Thanh nhập tin nhắn -->
+        <div class="p-3 border-top bg-white">
+            <form id="chatSendForm" class="d-flex gap-2 align-items-center">
+                @Html.AntiForgeryToken()
+                <label class="btn btn-outline-secondary rounded-pill px-3 mb-0" title="Đính kèm ảnh (≤5MB)">
+                    <i class="bi bi-image"></i>
+                    <input type="file" id="chatImageInput" accept=".jpg,.jpeg,.png,.webp" hidden />
+                </label>
+                <input type="text" id="chatInput" class="form-control rounded-pill px-3" maxlength="2000" placeholder="Nhập nội dung cần hỗ trợ..." autocomplete="off" />
+                <button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold">
+                    <i class="bi bi-send-fill me-1"></i>Gửi
+                </button>
+            </form>
         </div>
     </div>
+
+    @if (room?.TrangThai == "Đã giải quyết" || room?.DanhGiaSao.HasValue == true)
+    {
+        <div class="card border-0 shadow-sm rounded-4 p-3 mt-3">
+            <form method="post" action="/HoTro/Rate" class="d-flex flex-wrap align-items-center gap-2 small">
+                @Html.AntiForgeryToken()
+                <span class="fw-bold text-dark"><i class="bi bi-star-fill text-warning me-1"></i>Đánh giá hỗ trợ:</span>
+                <select name="soSao" class="form-select form-select-sm" style="width:auto;">
+                    <option value="5" selected="@(room?.DanhGiaSao == 5)">★★★★★ Tuyệt vời</option>
+                    <option value="4" selected="@(room?.DanhGiaSao == 4)">★★★★☆ Hài lòng</option>
+                    <option value="3" selected="@(room?.DanhGiaSao == 3)">★★★☆☆ Bình thường</option>
+                    <option value="2" selected="@(room?.DanhGiaSao == 2)">★★☆☆☆ Cần cải thiện</option>
+                    <option value="1" selected="@(room?.DanhGiaSao == 1)">★☆☆☆☆ Chưa hài lòng</option>
+                </select>
+                <input type="text" name="nhanXet" value="@room?.NhanXet" class="form-control form-control-sm flex-grow-1" placeholder="Nhận xét thêm (tùy chọn)..." />
+                <button type="submit" class="btn btn-warning btn-sm fw-bold rounded-pill px-3">Gửi đánh giá</button>
+            </form>
+        </div>
+    }
 </div>
 
 @section Scripts {
@@ -127,12 +130,12 @@
             div.dataset.matin = m.maTin;
             if (m.nguoiGuiLoai === 'HE_THONG') {
                 div.className = 'd-flex mb-2 justify-content-center';
-                div.innerHTML = `<div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2">${escapeHtml(m.noiDung)}</div>`;
+                div.innerHTML = `<div class="badge bg-secondary-subtle text-dark fw-normal text-wrap px-3 py-2 rounded-pill">${escapeHtml(m.noiDung)}</div>`;
             } else {
                 const isMe = m.nguoiGuiLoai === 'KH';
                 div.className = `d-flex mb-2 ${isMe ? 'justify-content-end' : 'justify-content-start'}`;
-                const imgHtml = m.tepDinhKemUrl ? `<a href="${escapeHtml(m.tepDinhKemUrl)}" target="_blank"><img src="${escapeHtml(m.tepDinhKemUrl)}" class="img-fluid rounded mt-1" style="max-height:180px;"/></a>` : '';
-                div.innerHTML = `<div class="p-2 px-3 rounded-4 shadow-sm ${isMe ? 'bg-danger text-white' : 'bg-white border'}" style="max-width:75%;">
+                const imgHtml = m.tepDinhKemUrl ? `<a href="${escapeHtml(m.tepDinhKemUrl)}" target="_blank"><img src="${escapeHtml(m.tepDinhKemUrl)}" class="img-fluid rounded-3 mt-1" style="max-height:180px;"/></a>` : '';
+                div.innerHTML = `<div class="p-2 px-3 rounded-4 shadow-sm ${isMe ? 'bg-danger text-white' : 'bg-white border'}" style="max-width:76%;">
                     <div class="fw-bold" style="font-size:0.74rem;">${escapeHtml(m.tenNguoiGui)}</div>
                     <div class="small" style="white-space:pre-wrap;">${escapeHtml(m.noiDung)}</div>
                     ${imgHtml}
@@ -186,7 +189,7 @@
         function showRetryBubble(text) {
             const div = document.createElement('div');
             div.className = 'd-flex mb-2 justify-content-end';
-            div.innerHTML = `<div class="p-2 px-3 rounded-4 bg-danger-subtle text-danger border border-danger-subtle" style="max-width:75%;">
+            div.innerHTML = `<div class="p-2 px-3 rounded-4 bg-danger-subtle text-danger border border-danger-subtle" style="max-width:76%;">
                 <div class="small" style="white-space:pre-wrap;">${escapeHtml(text)}</div>
                 <div class="d-flex justify-content-between align-items-center gap-2 mt-1" style="font-size:0.72rem;">
                     <span><i class="bi bi-exclamation-circle me-1"></i>Chưa gửi được</span>

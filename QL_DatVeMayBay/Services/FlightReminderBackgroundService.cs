@@ -17,6 +17,15 @@ namespace QL_DatVeMayBay.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -30,7 +39,11 @@ namespace QL_DatVeMayBay.Services
                     _logger.LogError(ex, "Lỗi trong FlightReminderBackgroundService.");
                 }
 
-                await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+                }
+                catch (OperationCanceledException) { break; }
             }
         }
 
@@ -60,12 +73,14 @@ namespace QL_DatVeMayBay.Services
                           WHERE g.MaVe = v.MaVe
                             AND g.LoaiNhac = CASE WHEN DATEDIFF(MINUTE, GETDATE(), cb.NgayGioBay) <= 180 THEN '3H' ELSE '24H' END
                       );";
-                using var cmd = new SqlCommand(sql, conn);
-                using var rd = await cmd.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct))
+                using (var cmd = new SqlCommand(sql, conn))
+                using (var rd = await cmd.ExecuteReaderAsync(ct))
                 {
-                    due.Add((rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.GetString(3),
-                             rd.GetDateTime(4), rd.GetString(5), rd.GetString(6), rd.GetString(7)));
+                    while (await rd.ReadAsync(ct))
+                    {
+                        due.Add((rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.GetString(3),
+                                 rd.GetDateTime(4), rd.GetString(5), rd.GetString(6), rd.GetString(7)));
+                    }
                 }
 
                 foreach (var d in due)
@@ -86,9 +101,9 @@ namespace QL_DatVeMayBay.Services
                 if (d.LoaiNhac == "24H")
                 {
                     await notif.GuiAsync("KH", d.MaKH, "NHAC_CHUYEN_BAY_24H",
-                        $"Đã mở Check-in online cho chuyến {d.MaCB}!",
-                        $"Chuyến bay {d.MaCB} khởi hành lúc {d.GioBay:HH:mm dd/MM/yyyy} (Nhà ga {d.NhaGa}). Quý khách có thể làm thủ tục Check-in trực tuyến và chọn thẻ lên tàu ngay bây giờ.",
-                        $"/CheckIn?maDatCho={d.MaDatCho}", d.MaVe, "Thông tin", guiEmail: true);
+                        $"Nhắc lịch bay: Chuyến {d.MaCB} khởi hành sau 24 giờ",
+                        $"Chuyến bay {d.MaCB} khởi hành lúc {d.GioBay:HH:mm dd/MM/yyyy} (Nhà ga {d.NhaGa}). Quý khách vui lòng chuẩn bị bản gốc CCCD/Hộ chiếu và có mặt tại quầy thủ tục sân bay trước giờ bay 90 phút.",
+                        $"/Booking/MyBookings", d.MaVe, "Thông tin", guiEmail: true);
                 }
                 else
                 {
@@ -119,10 +134,12 @@ namespace QL_DatVeMayBay.Services
                       AND cb.TrangThai = N'Đang mở bán' AND cb.SoGheTrong > 0
                     GROUP BY t.MaTheoDoi, t.MaKH, t.MaSanBayDi, t.MaSanBayDen, t.NgayBay, t.GiaMucTieu
                     HAVING MIN(cb.GiaVeCoBan) <= t.GiaMucTieu;";
-                using var cmd = new SqlCommand(sql, conn);
-                using var rd = await cmd.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct))
-                    matched.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetDateTime(4), rd.GetDecimal(5)));
+                using (var cmd = new SqlCommand(sql, conn))
+                using (var rd = await cmd.ExecuteReaderAsync(ct))
+                {
+                    while (await rd.ReadAsync(ct))
+                        matched.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetDateTime(4), rd.GetDecimal(5)));
+                }
 
                 foreach (var m in matched)
                 {
